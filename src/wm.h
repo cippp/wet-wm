@@ -260,7 +260,12 @@ enum binding_action {
 	BIND_WORKSPACE,
 	// arg: the workspace to send the focused window to
 	BIND_SEND,
+	// command: what to run
+	BIND_SPAWN,
 };
+
+/* How long a command a binding runs may be */
+#define BINDING_COMMAND 128
 
 /* One binding: Super, plus Shift if it says so, plus a key. The table is a
  * plain array because it is ten entries and a linear scan is nothing. */
@@ -269,6 +274,8 @@ struct keybinding {
 	xkb_keysym_t sym;
 	enum binding_action action;
 	int arg;
+	// BIND_SPAWN's command line, run through /bin/sh
+	char command[BINDING_COMMAND];
 };
 
 /* How many bindings a config file may have, the defaults included */
@@ -281,6 +288,15 @@ struct config {
 	char names[WORKSPACES][WORKSPACE_NAME];
 	struct keybinding bindings[MAX_BINDINGS];
 	int binding_count;
+
+	// The effects, as the control channel's commands set them. 0 everywhere is
+	// "no effects": the nodes are destroyed, not drawn invisible
+	int blur_passes;
+	int blur_radius;
+	float shadow_sigma;
+	int border_width;
+	int animations_ms;
+	struct fx_corner_radii corner_radii;
 };
 
 /* How the windows are placed. A scenario starts in FLOAT, which is what every
@@ -620,6 +636,7 @@ void client_apply_focus(struct client *client);
 bool client_visible(struct wm *wm, struct client *client);
 
 /* wm.c */
+void spawn_command(const char *command);
 int workspace_top(struct wm *wm);
 void wm_set_focus(struct wm *wm, int id);
 
@@ -829,6 +846,10 @@ void cmd_gaps(struct control *control, int argc, char **argv, void *data);
 /* wm.c */
 void toggle_floating(struct wm *wm);
 void arrange(struct wm *wm);
+
+/* effects.c */
+void effects_refresh(struct wm *wm);
+
 
 /* config.c */
 void config_start(struct wm *wm);

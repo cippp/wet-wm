@@ -290,6 +290,29 @@ void focus_last(struct wm *wm) {
 
 /* Super, as on every other compositor of this family: the keys shadowed here are
  * not sent to the client, and everything else is. */
+/* A command a binding runs: its own session, so it outlives the compositor's
+ * process group, and through /bin/sh, so the line is a command line and not one
+ * program with the arguments already split. The child is not waited for — it is
+ * not the compositor's — and a command that cannot be executed exits 127 in a
+ * process nobody sees. */
+void spawn_command(const char *command) {
+	pid_t pid = fork();
+	if (pid < 0) {
+		wlr_log(WLR_ERROR, "new-wm: cannot fork for %s", command);
+		return;
+	}
+	if (pid == 0) {
+		setsid();
+		// The compositor's signal mask is inherited otherwise, and a client that
+		// blocks everything gets nothing
+		sigset_t signals;
+		sigemptyset(&signals);
+		sigprocmask(SIG_SETMASK, &signals, NULL);
+		execl("/bin/sh", "/bin/sh", "-c", command, NULL);
+		_exit(127);
+	}
+}
+
 /* One binding, done. The actions are the whole vocabulary of a key: whatever the
  * config file binds, it binds one of these. */
 static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
@@ -316,6 +339,9 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_SEND:
 		// The focused window, which is the one the WM acts on everywhere else
 		workspace_move(wm, find_client(wm, wm->focused), binding->arg);
+		break;
+	case BIND_SPAWN:
+		spawn_command(binding->command);
 		break;
 	case BIND_RELOAD: {
 		char err[256];

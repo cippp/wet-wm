@@ -514,16 +514,7 @@ void cmd_corner_radii(struct control *control, int argc, char **argv,
 
 	wm->corner_radii = corner_radii_new(atoi(argv[1]), atoi(argv[2]),
 		atoi(argv[3]), atoi(argv[4]));
-	struct client *client;
-	wl_list_for_each(client, &wm->clients, link) {
-		client_apply_effects(client);
-	}
-	// A notification rounds with the same radii the windows do
-	struct layer_surface *layer_surface;
-	wl_list_for_each(layer_surface, &wm->layer_surfaces, link) {
-		layer_surface_apply_effects(layer_surface);
-		layer_surface_update_blur(layer_surface);
-	}
+	effects_refresh(wm);
 
 	control_reply_ok(control, argv[0]);
 }
@@ -988,10 +979,7 @@ void cmd_border(struct control *control, int argc, char **argv,
 	}
 
 	wm->border_width = width;
-	struct client *client;
-	wl_list_for_each(client, &wm->clients, link) {
-		client_apply_effects(client);
-	}
+	effects_refresh(wm);
 
 	control_reply_ok(control, argv[0]);
 }
@@ -1288,32 +1276,7 @@ void cmd_set_effects(struct control *control, int argc, char **argv,
 		}
 	}
 
-	// The scene's parameters drive every blur node, including the ones created
-	// later, so this is set once per change. The post-processing parameters are
-	// the neutral ones (no noise, no gain, no contrast or saturation change) and
-	// not zeros: a brightness of 0 switches the post-processing pass on and
-	// multiplies the whole blur by it, which drew a black blur under every
-	// window for as long as this was passed as 0.
-	wlr_scene_set_blur_data(wm->scene, wm->blur_passes, wm->blur_radius, 0.0f,
-		1.0f, 1.0f, 1.0f);
-
-	struct client *client;
-	wl_list_for_each(client, &wm->clients, link) {
-		client_apply_effects(client);
-	}
-	// Menus follow the same rule: a popup whose parent has a blur gets one of
-	// its own, and turning the blur off takes it away
-	struct popup_watch *watch;
-	wl_list_for_each(watch, &wm->popup_watches, link) {
-		popup_apply_effects(watch);
-	}
-	// ...and so do the layer surfaces: a notification blurs the wallpaper
-	// behind it while the blur is on, and nothing when it is off
-	struct layer_surface *layer_surface;
-	wl_list_for_each(layer_surface, &wm->layer_surfaces, link) {
-		layer_surface_apply_effects(layer_surface);
-		layer_surface_update_blur(layer_surface);
-	}
+	effects_refresh(wm);
 
 	control_reply_ok(control, argv[0]);
 }

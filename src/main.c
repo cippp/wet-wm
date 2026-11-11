@@ -108,10 +108,6 @@ int main(int argc, char **argv) {
 	// The workspace that is on screen when it starts, and the only one anything
 	// is on until a keybinding moves a window
 	wm.workspace = 1;
-	// The keys and the gaps: defaults, then whatever the config file says. The
-	// file is read here rather than by a caller so that `new-wm` with no
-	// arguments is the compositor the config describes
-	config_start(&wm);
 
 	wm.display = wl_display_create();
 	if (wm.display == NULL) {
@@ -289,6 +285,13 @@ int main(int argc, char **argv) {
 	wm.new_output.notify = handle_new_output;
 	wl_signal_add(&wm.backend->events.new_output, &wm.new_output);
 	wm.new_output_added = true;
+
+	// The keys, the gaps and the effects: defaults, then whatever the config
+	// file says. Here rather than earlier because applying them touches the
+	// scene and asks the renderer what it can animate, and rather than by a
+	// caller so that `new-wm` with no arguments is the compositor the file
+	// describes
+	config_start(&wm);
 
 	if (wm_mode && !wm_input_init(&wm)) {
 		wlr_log(WLR_ERROR, "fx-test: cannot set up the input");

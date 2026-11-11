@@ -28,6 +28,9 @@
 void config_defaults(struct config *config) {
 	memset(config, 0, sizeof(*config));
 	config->gaps = 0;
+	// The effects are off unless the file turns them on; the border is the one
+	// that exists by default, because it is what says who has the focus
+	config->border_width = BORDER_WIDTH;
 
 	config->bindings[config->binding_count++] =
 		(struct keybinding){ .sym = XKB_KEY_Escape, .action = BIND_QUIT };
@@ -95,20 +98,22 @@ static bool binding_put(struct config *config, const struct keybinding *binding,
 }
 
 /* "workspace 2", "send 3", "quit": an action and its argument, if it has one. */
-static bool action_parse(const char *text, enum binding_action *action,
-		int *arg, char *err, size_t errlen) {
+static bool action_parse(const char *text, struct keybinding *binding,
+		char *err, size_t errlen) {
 	struct {
 		const char *name;
 		enum binding_action action;
-		bool takes_arg;
+		// 0: no argument, 1: a workspace, 2: a command line
+		int argument;
 	} actions[] = {
-		{ "quit", BIND_QUIT, false },
-		{ "close", BIND_CLOSE, false },
-		{ "swap", BIND_SWAP, false },
-		{ "float", BIND_FLOAT, false },
-		{ "reload", BIND_RELOAD, false },
-		{ "workspace", BIND_WORKSPACE, true },
-		{ "send", BIND_SEND, true },
+		{ "quit", BIND_QUIT, 0 },
+		{ "close", BIND_CLOSE, 0 },
+		{ "swap", BIND_SWAP, 0 },
+		{ "float", BIND_FLOAT, 0 },
+		{ "reload", BIND_RELOAD, 0 },
+		{ "workspace", BIND_WORKSPACE, 1 },
+		{ "send", BIND_SEND, 1 },
+		{ "spawn", BIND_SPAWN, 2 },
 	};
 
 	for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++) {
@@ -117,27 +122,38 @@ static bool action_parse(const char *text, enum binding_action *action,
 			continue;
 		}
 		const char *rest = text + len;
-		if (!actions[i].takes_arg) {
+		if (actions[i].argument == 0) {
 			if (*rest != '\0') {
 				continue;
 			}
-			*action = actions[i].action;
-			*arg = 0;
+			binding->action = actions[i].action;
+			binding->arg = 0;
 			return true;
 		}
 		if (*rest != ' ') {
 			continue;
 		}
+		rest++;
+		if (actions[i].argument == 2) {
+			if (*rest == '\0' || strlen(rest) >= BINDING_COMMAND) {
+				snprintf(err, errlen, "spawn needs a command of at most %d "
+					"characters", BINDING_COMMAND - 1);
+				return false;
+			}
+			binding->action = actions[i].action;
+			snprintf(binding->command, BINDING_COMMAND, "%s", rest);
+			return true;
+		}
 		char *end = NULL;
-		long value = strtol(rest + 1, &end, 10);
-		if (end == rest + 1 || *end != '\0' || value < 1
+		long value = strtol(rest, &end, 10);
+		if (end == rest || *end != '\0' || value < 1
 				|| value > WORKSPACES) {
 			snprintf(err, errlen, "a workspace is a number 1..%d",
 				WORKSPACES);
 			return false;
 		}
-		*action = actions[i].action;
-		*arg = (int)value;
+		binding->action = actions[i].action;
+		binding->arg = (int)value;
 		return true;
 	}
 	snprintf(err, errlen, "unknown action '%s'", text);
@@ -173,6 +189,30 @@ static bool binding_parse(const char *text, struct keybinding *binding,
 		snprintf(err, errlen, "unknown key '%s'", plus + 1);
 		return false;
 	}
+	return true;
+}
+
+/* A whole number in a range, with nothing after it: a config value is not a
+ * prefix of something else. */
+static bool parse_int(const char *text, int min, int max, int *out) {
+	char *end = NULL;
+	long value = strtol(text, &end, 10);
+	if (end == text || *end != '\0' || value < min || value > max) {
+		return false;
+	}
+	*out = (int)value;
+	return true;
+}
+
+/* The same for a float: sigma is one, and the post-processing parameters are
+ * not configurable, so this is the only one. */
+static bool parse_float(const char *text, float min, float max, float *out) {
+	char *end = NULL;
+	float value = strtof(text, &end);
+	if (end == text || *end != '\0' || value < min || value > max) {
+		return false;
+	}
+	*out = value;
 	return true;
 }
 
@@ -252,9 +292,62 @@ static bool config_parse(const char *path, struct config *config, char *err,
 			struct keybinding binding = {0};
 			good = binding_parse(trim(key + 5), &binding, detail,
 				sizeof(detail))
-				&& action_parse(value, &binding.action, &binding.arg,
-					detail, sizeof(detail))
+				&& action_parse(value, &binding, detail, sizeof(detail))
 				&& binding_put(config, &binding, detail, sizeof(detail));
+		} else if (strcmp(key, "blur") == 0) {
+			int passes = 0;
+			int radius = 0;
+			char extra[8] = "";
+			good = sscanf(value, "%d %d %7s", &passes, &radius, extra) == 2
+				&& passes >= 0 && passes <= 8
+				&& radius >= 0 && radius <= 64;
+			if (good) {
+				config->blur_passes = passes;
+				config->blur_radius = radius;
+			} else {
+				snprintf(detail, sizeof(detail),
+					"blur = <passes 0..8> <radius 0..64>");
+			}
+		} else if (strcmp(key, "shadow") == 0) {
+			good = parse_float(value, 0.0f, 200.0f, &config->shadow_sigma);
+			if (!good) {
+				snprintf(detail, sizeof(detail),
+					"shadow = <sigma 0..200>");
+			}
+		} else if (strcmp(key, "border") == 0) {
+			good = parse_int(value, 0, 64, &config->border_width);
+			if (!good) {
+				snprintf(detail, sizeof(detail), "border = <px 0..64>");
+			}
+		} else if (strcmp(key, "radius") == 0) {
+			int radius = 0;
+			good = parse_int(value, 0, 200, &radius);
+			if (good) {
+				config->corner_radii = corner_radii_all(radius);
+			} else {
+				snprintf(detail, sizeof(detail), "radius = <px 0..200>");
+			}
+		} else if (strcmp(key, "corner_radii") == 0) {
+			int radii[4] = {0};
+			char extra[8] = "";
+			good = sscanf(value, "%d %d %d %d %7s", &radii[0], &radii[1],
+				&radii[2], &radii[3], extra) == 4;
+			for (int i = 0; good && i < 4; i++) {
+				good = radii[i] >= 0 && radii[i] <= 200;
+			}
+			if (good) {
+				config->corner_radii = corner_radii_new(radii[0], radii[1],
+					radii[2], radii[3]);
+			} else {
+				snprintf(detail, sizeof(detail),
+					"corner_radii = <tl> <tr> <br> <bl>, each 0..200");
+			}
+		} else if (strcmp(key, "animations") == 0) {
+			good = parse_int(value, 0, 10000, &config->animations_ms);
+			if (!good) {
+				snprintf(detail, sizeof(detail),
+					"animations = <ms 0..10000>");
+			}
 		} else {
 			good = false;
 			snprintf(detail, sizeof(detail), "unknown key '%s'", key);
@@ -273,12 +366,32 @@ static bool config_parse(const char *path, struct config *config, char *err,
  * that changes the picture without a window doing anything, so a change lays the
  * windows out again. */
 void config_apply(struct wm *wm, const struct config *config) {
-	bool gaps_changed = config->gaps != wm->gaps;
+	// The gap and the border are part of the box a window is given, so a change
+	// in either is a change of the layout; the rest is a change of what is drawn
+	// on that box
+	bool relayout = config->gaps != wm->gaps
+		|| config->border_width != wm->border_width;
 	wm->gaps = config->gaps;
+	wm->border_width = config->border_width;
+	wm->blur_passes = config->blur_passes;
+	wm->blur_radius = config->blur_radius;
+	wm->shadow_sigma = config->shadow_sigma;
+	wm->corner_radii = config->corner_radii;
+	// A renderer with no animation pass draws the built-in fades only on Vulkan;
+	// a config that asks for one where there is none keeps the compositor
+	// working and says so, instead of refusing the whole file
+	if (config->animations_ms > 0 && !wm->animation_supported) {
+		wlr_log(WLR_INFO, "new-wm: animations = %d ignored, the renderer has "
+			"no animation pass", config->animations_ms);
+		wm->animations_ms = 0;
+	} else {
+		wm->animations_ms = config->animations_ms;
+	}
 	memcpy(wm->workspace_name, config->names, sizeof(wm->workspace_name));
 	memcpy(wm->bindings, config->bindings, sizeof(wm->bindings));
 	wm->binding_count = config->binding_count;
-	if (gaps_changed) {
+	effects_refresh(wm);
+	if (relayout) {
 		arrange(wm);
 	}
 }

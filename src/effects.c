@@ -397,6 +397,40 @@ void layer_surface_apply_effects(struct layer_surface *layer_surface) {
  * places (`mark_optimized_blur_dirty()`), and a cache nobody invalidates keeps
  * showing a wallpaper that is gone.
  */
+/* A change of blur, shadow, border or radius is a change for what is already on
+ * screen, not only for what maps next: the scene's blur parameters (which drive
+ * every blur node, including the ones created later) and the nodes of every
+ * window, popup and layer surface. The control channel's effect commands and the
+ * config file both come through here, so there is one list of what an effect
+ * setting touches.
+ *
+ * The post-processing parameters are the neutral ones (no noise, no gain, no
+ * contrast or saturation change) and not zeros: a brightness of 0 switches the
+ * post-processing pass on and multiplies the whole blur by it, which drew a
+ * black blur under every window for as long as this was passed as 0. */
+void effects_refresh(struct wm *wm) {
+	wlr_scene_set_blur_data(wm->scene, wm->blur_passes, wm->blur_radius, 0.0f,
+		1.0f, 1.0f, 1.0f);
+
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		client_apply_effects(client);
+	}
+	// Menus follow the same rule: a popup whose parent has a blur gets one of
+	// its own, and turning the blur off takes it away
+	struct popup_watch *watch;
+	wl_list_for_each(watch, &wm->popup_watches, link) {
+		popup_apply_effects(watch);
+	}
+	// ...and so do the layer surfaces: a notification blurs the wallpaper behind
+	// it while the blur is on, and nothing when it is off
+	struct layer_surface *layer_surface;
+	wl_list_for_each(layer_surface, &wm->layer_surfaces, link) {
+		layer_surface_apply_effects(layer_surface);
+		layer_surface_update_blur(layer_surface);
+	}
+}
+
 void mark_blur_caches_dirty(struct wm *wm) {
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {

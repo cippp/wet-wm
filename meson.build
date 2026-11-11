@@ -85,16 +85,22 @@ new_wm_exe = executable(
 )
 
 # The scenarios that need this compositor and not the fixture: the fixture has no
-# config file, so `config` cannot run there. The test client is fx-test's, taken
-# as a path at configure time (`-Dtest-client=.../fx-test/build/test-toplevel`)
-# rather than built twice.
+# config file, so none of these can run there. The test client is fx-test's,
+# taken as a path at configure time
+# (`-Dtest_client=.../fx-test/build/test-toplevel`) rather than built twice.
 test_client = get_option('test_client')
 if test_client != ''
-	test(
-		'config',
-		python3,
-		args: [files('test/config.py'), new_wm_exe.full_path(), test_client],
-		suite: 'gpu',
-		timeout: 120,
-	)
+	foreach scenario : ['config', 'config_spawn', 'config_effects']
+		test(
+			scenario,
+			python3,
+			args: [
+				files('test' / (scenario + '.py')),
+				new_wm_exe.full_path(),
+				test_client,
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
+	endforeach
 endif
