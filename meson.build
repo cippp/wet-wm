@@ -57,7 +57,8 @@ layer_shell_server_header = custom_target(
 
 # One file per thing the compositor does, and one header for what they share:
 # the WM, a client's life, popups, layer surfaces, outputs, the effects, the
-# card, the animation, the control channel's commands, and main.
+# card, the animation, the control channel's commands, the config file, and
+# main.
 sources = files(
 	'src/main.c',
 	'src/wm.c',
@@ -69,7 +70,10 @@ sources = files(
 	'src/effects.c',
 	'src/animation.c',
 	'src/control.c',
+	'src/config.c',
 )
+
+python3 = find_program('python3')
 
 new_wm_exe = executable(
 	'new-wm',
@@ -79,3 +83,18 @@ new_wm_exe = executable(
 	include_directories: include_directories('src', control_dir),
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep],
 )
+
+# The scenarios that need this compositor and not the fixture: the fixture has no
+# config file, so `config` cannot run there. The test client is fx-test's, taken
+# as a path at configure time (`-Dtest-client=.../fx-test/build/test-toplevel`)
+# rather than built twice.
+test_client = get_option('test_client')
+if test_client != ''
+	test(
+		'config',
+		python3,
+		args: [files('test/config.py'), new_wm_exe.full_path(), test_client],
+		suite: 'gpu',
+		timeout: 120,
+	)
+endif

@@ -4,8 +4,6 @@
  */
 #include "wm.h"
 
-
-
 void card_track_outputs(struct wl_listener *listener, void *data) {
 	struct card_track *track = wl_container_of(listener, track, outputs_update);
 	struct wlr_scene_outputs_update_event *event = data;
@@ -23,8 +21,6 @@ void card_track_outputs(struct wl_listener *listener, void *data) {
 	}
 }
 
-
-
 void card_track_destroy(struct wl_listener *listener, void *data) {
 	struct card_track *track = wl_container_of(listener, track, destroy);
 
@@ -32,8 +28,6 @@ void card_track_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&track->destroy.link);
 	track->buffer = NULL;
 }
-
-
 
 void card_track_buffer(struct card_track *track,
 		struct wlr_scene_buffer *buffer) {
@@ -63,8 +57,6 @@ void card_track_buffer(struct card_track *track,
 	}
 	track->updates = 0;
 }
-
-
 
 /* One part per buffer the scene draws: the window's surface, its subsurfaces,
  * and anything else a client put in the window's tree. The buffer is the one
@@ -122,8 +114,6 @@ void add_card_part(struct wlr_scene_buffer *source, int sx, int sy,
 	build->empty = false;
 }
 
-
-
 /* A card is up or it is not; both commands go through here, so the window is
  * never left disabled with nothing standing for it. */
 void card_clear(struct wm *wm) {
@@ -137,8 +127,6 @@ void card_clear(struct wm *wm) {
 	}
 	wm->card_client = 0;
 }
-
-
 
 /* Builds the card's tree from the buffers the window draws right now, at the
  * rect the compositor last asked for. Called again on every commit of a carded

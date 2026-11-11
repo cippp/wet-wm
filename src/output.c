@@ -4,8 +4,6 @@
  */
 #include "wm.h"
 
-
-
 /* Takes the reading out of a slot and gives the slot back. The duration is only
  * there once the GPU has finished that frame; waiting for it here, inside the
  * benchmark, is what turns "the GPU was still running" into a sample instead of
@@ -33,8 +31,6 @@ void perf_timer_release(struct wm *wm, struct perf_timer *slot) {
 		wm->perf_samples[wm->perf_sample_count++] = duration;
 	}
 }
-
-
 
 void handle_output_frame(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, frame);
@@ -74,8 +70,6 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 		wlr_output_schedule_frame(output->wlr_output);
 	}
 }
-
-
 
 /*
  * The pixels of a rendered frame, as PPM (P6): simple, dependency-free, and
@@ -152,8 +146,6 @@ bool write_ppm(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
 	return written;
 }
 
-
-
 /* The answer to "settle" and to "dump_framebuffer": the frame they were waiting
  * for has been committed, so everything the harness did before is on screen. */
 void handle_output_commit(struct wl_listener *listener, void *data) {
@@ -201,8 +193,6 @@ void handle_output_commit(struct wl_listener *listener, void *data) {
 	}
 }
 
-
-
 void handle_output_destroy(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, destroy);
 	if (output->wm->settle_output == output->wlr_output) {
@@ -221,15 +211,11 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	free(output);
 }
 
-
-
 void wallpaper_buffer_destroy(struct wlr_buffer *wlr_buffer) {
 	struct wallpaper_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
 	free(buffer->pixels);
 	free(buffer);
 }
-
-
 
 bool wallpaper_buffer_begin_data_ptr_access(
 		struct wlr_buffer *wlr_buffer, uint32_t flags, void **data,
@@ -241,20 +227,14 @@ bool wallpaper_buffer_begin_data_ptr_access(
 	return true;
 }
 
-
-
 void wallpaper_buffer_end_data_ptr_access(struct wlr_buffer *wlr_buffer) {
 }
-
-
 
 static const struct wlr_buffer_impl wallpaper_buffer_impl = {
 	.destroy = wallpaper_buffer_destroy,
 	.begin_data_ptr_access = wallpaper_buffer_begin_data_ptr_access,
 	.end_data_ptr_access = wallpaper_buffer_end_data_ptr_access,
 };
-
-
 
 /* Builds one output's wallpaper: a single scene buffer, filled here, rather than
  * a node per cell (1280x720 of 16 px cells would be 3600 rects drawn every
@@ -296,8 +276,6 @@ struct wlr_scene_buffer *wallpaper_create(struct wm *wm,
 	wlr_scene_node_lower_to_bottom(&scene_buffer->node);
 	return scene_buffer;
 }
-
-
 
 void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	struct output *output = calloc(1, sizeof(*output));
@@ -375,8 +353,6 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 
 	wl_list_insert(&wm->outputs, &output->link);
 }
-
-
 
 void handle_new_output(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, new_output);

@@ -5,7 +5,6 @@
  */
 #include "wm.h"
 
-
 static const float BORDER_FOCUSED[4] = {0.0f, 0.33f, 0.47f, 1.0f};
 
    // #005577
@@ -22,21 +21,15 @@ static const float BORDER_UNFOCUSED[4] = {0.27f, 0.27f, 0.27f, 1.0f};
 // scenario written for one compositor can then assert its numbers on the other.
 static const float SHADOW_COLOR[4] = {0.0f, 0.0f, 1.0f, 1.0f};
 
-
-
 void set_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
 		void *data) {
 	wlr_scene_buffer_set_corner_radii(buffer, *(const struct fx_corner_radii *)data);
 }
 
-
-
 bool corner_radii_is_empty(struct fx_corner_radii radii) {
 	return radii.top_left == 0 && radii.top_right == 0 &&
 		radii.bottom_right == 0 && radii.bottom_left == 0;
 }
-
-
 
 /* The frame's radii are the window's, one border width further out, so the ring
  * has the same width around every arc. */
@@ -45,8 +38,6 @@ struct fx_corner_radii corner_radii_grow(struct fx_corner_radii radii,
 	return corner_radii_new(radii.top_left + grow, radii.top_right + grow,
 		radii.bottom_right + grow, radii.bottom_left + grow);
 }
-
-
 
 /* Destroys the effect nodes of a client. "The effect is off" means the nodes are
  * gone, not that they draw nothing: an invisible blur still sits in the render
@@ -61,8 +52,6 @@ void client_clear_border(struct client *client) {
 	client->border_count = 0;
 }
 
-
-
 void client_clear_effects(struct client *client) {
 	client_clear_border(client);
 	if (client->blur != NULL) {
@@ -74,8 +63,6 @@ void client_clear_effects(struct client *client) {
 		client->shadow = NULL;
 	}
 }
-
-
 
 /* The border is the only feedback the focus has, so it is redrawn from the
  * focused id every time it might have changed. */
@@ -91,8 +78,6 @@ void client_apply_focus(struct client *client) {
 		wlr_scene_node_raise_to_top(&client->group->node);
 	}
 }
-
-
 
 /* The box a window occupies, in the surface's own coordinates.
  *
@@ -115,8 +100,6 @@ struct wlr_box client_box(struct client *client) {
 	return (struct wlr_box){ .width = surface->current.width,
 		.height = surface->current.height };
 }
-
-
 
 /* The area the frame goes around: everything the client paints, not only the box
  * it calls its window.
@@ -156,8 +139,6 @@ struct wlr_box client_frame_box(struct client *client) {
 	return (struct wlr_box){ .x = left, .y = top, .width = right - left,
 		.height = bottom - top };
 }
-
-
 
 void client_apply_effects(struct client *client) {
 	struct wm *wm = client->wm;
@@ -287,8 +268,6 @@ void client_apply_effects(struct client *client) {
 	client->effect_box = box;
 }
 
-
-
 /* A popup is configured by the compositor, not by its initial commit: without
  * this the client never gets a size and never draws one. The configure waits for
  * the initial commit, because the xdg surface is not initialized before it (and
@@ -313,8 +292,6 @@ void popup_update_blur(struct popup_watch *watch) {
 	}
 	wlr_scene_blur_set_size(watch->blur, geometry.width, geometry.height);
 }
-
-
 
 /* Called whenever the effects change: the popup's blur exists only while the
  * blur does, the same rule the windows follow. */
@@ -343,8 +320,6 @@ void popup_apply_effects(struct popup_watch *watch) {
 	popup_update_blur(watch);
 }
 
-
-
 /* The blur is sized from the surface, and the surface has no size before its
  * first configure */
 void layer_surface_update_blur(struct layer_surface *layer_surface) {
@@ -363,8 +338,6 @@ void layer_surface_update_blur(struct layer_surface *layer_surface) {
 	wlr_scene_blur_set_size(layer_surface->blur, width, height);
 	wlr_scene_node_set_position(&layer_surface->blur->node, 0, 0);
 }
-
-
 
 /* Called whenever the effects change: a layer surface takes the same corner
  * radius a window does, applied to its own buffer, and a blur only while the
@@ -418,8 +391,6 @@ void layer_surface_apply_effects(struct layer_surface *layer_surface) {
 		wm->blur_cache);
 	layer_surface_update_blur(layer_surface);
 }
-
-
 
 /* The cached backdrop is a picture of what is below it, so anything that changes
  * what is below has to say so: dwl marks its `blur_layer` dirty from the same

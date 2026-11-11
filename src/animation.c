@@ -4,8 +4,6 @@
  */
 #include "wm.h"
 
-
-
 /* The open animation: the window fades in from black. At progress 1 this is the
  * frame the window has with no animation at all, which is why the slot is taken
  * off at that point instead of being drawn with a no-op program. */
@@ -15,8 +13,6 @@ const char *animation_source =
 	"  return vec4(src.rgb * umbriel_clamped_progress, src.a);\n"
 	"}\n";
 
-
-
 /* The close animation is the same fade the other way round: at progress 0 the
  * frame is the window as it stands, and the last frame of it is black. */
 const char *animation_close_source =
@@ -24,8 +20,6 @@ const char *animation_close_source =
 	"  vec4 src = umbriel_sample(uv);\n"
 	"  return vec4(src.rgb * (1.0 - umbriel_clamped_progress), src.a);\n"
 	"}\n";
-
-
 
 int64_t animation_now(struct wm *wm) {
 	if (wm->animation_clock_pinned) {
@@ -35,8 +29,6 @@ int64_t animation_now(struct wm *wm) {
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
-
-
 
 /* Moves every running animation to the current clock, and returns whether any is
  * still running. The slot is the whole state: the scene draws it, and the
@@ -59,8 +51,6 @@ void animation_set_slot(struct wm *wm, struct wlr_scene_node *node,
 		closing ? FX_ANIMATION_BUILTIN_FADE_OUT : FX_ANIMATION_BUILTIN_FADE_IN,
 		parameters);
 }
-
-
 
 bool animation_update(struct wm *wm) {
 	if (!wm->animation_supported) {
@@ -107,8 +97,6 @@ bool animation_update(struct wm *wm) {
 	}
 	return running;
 }
-
-
 
 /*
  * animate [<id> open|close [duration_ms]]

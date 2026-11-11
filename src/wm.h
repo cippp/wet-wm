@@ -19,6 +19,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <drm_fourcc.h>
+#include <limits.h>
 #include <wayland-server-core.h>
 #include <wlr/backend/headless.h>
 #include <wlr/interfaces/wlr_buffer.h>
@@ -50,21 +51,14 @@
 #include <wlr/util/log.h>
 #include "control.h"
 
-
-
 #define DEFAULT_WIDTH 1280
-
 
 #define DEFAULT_HEIGHT 720
 
-
 #define DEFAULT_CONTROL "/tmp/fx-test-control.sock"
-
 
 // The open animation's length, in milliseconds
 #define DEFAULT_ANIMATION_MS 200
-
-
 
 // Focus is the only decoration this WM has, and it has to be visible in a
 // capture: the border of the focused window is blue, every other is grey.
@@ -76,8 +70,6 @@
 // wide it is decides how much of the backdrop the fill cannot find.
 #define BORDER_WIDTH 4
 
-
-
 /* A frame's timer can only be read once the GPU has finished that frame, and on
  * a slow GPU that is more than one frame later. With one timer the commit of the
  * next frame finished it before anything was read, the reading came back -1 and
@@ -88,14 +80,10 @@
  * used it, so the queue cannot grow while the numbers are being taken. */
 #define PERF_TIMERS 4
 
-
-
 /* How many workspaces there are, 1-based: the digits on the keyboard, as dwl's
  * tags 1..9 are. They all exist from the start — an empty one is an empty
  * screen — so switching never has to create anything */
 #define WORKSPACES 9
-
-
 
 /* The backdrop, generated rather than decoded from an image: a scenario needs
  * cells it knows to the pixel, and a test binary has no business pulling an
@@ -109,19 +97,13 @@ struct wallpaper {
 	uint32_t b;
 };
 
-
-
 struct wm;
-
-
 
 struct perf_timer {
 	struct wlr_scene_timer timer;
 	// The frame this timer measured is on the GPU, waiting to be read
 	bool measuring;
 };
-
-
 
 struct output {
 	struct wm *wm;
@@ -151,8 +133,6 @@ struct output {
 
 	struct wl_list link; // wm.outputs
 };
-
-
 
 /* A mapped toplevel, with the id the control channel gives it: a scenario moves,
  * focuses and kills windows by that id, never by the order they happened to
@@ -241,8 +221,6 @@ struct client {
 	struct wl_list focus_link; // wm.focus_order
 };
 
-
-
 /* The output membership of one card buffer, as the scene reports it. A client
  * sees it as its wl_surface entering and leaving outputs, and a clip that takes
  * the card off an output has to move the buffer off it too -- the membership is
@@ -257,8 +235,6 @@ struct card_track {
 	char names[128];
 };
 
-
-
 /* The drag in progress, Super and a mouse button (dwl's mousebind: MODKEY+left
  * moves, MODKEY+right resizes): the window is where the grab found it, and the
  * pointer moves it by how far it has travelled since, not to where it is. */
@@ -268,7 +244,44 @@ enum cursor_mode {
 	CURSOR_RESIZE,
 };
 
+/* A workspace has a number, and a name if the config gives it one: the number is
+ * the key that shows it, the name is what a person calls it. */
+#define WORKSPACE_NAME 32
 
+/* What a key binding does. The actions are the whole vocabulary: the config file
+ * picks a key for one, and the WM has no other use for a key. */
+enum binding_action {
+	BIND_QUIT,
+	BIND_CLOSE,
+	BIND_SWAP,
+	BIND_FLOAT,
+	BIND_RELOAD,
+	// arg: the workspace to show
+	BIND_WORKSPACE,
+	// arg: the workspace to send the focused window to
+	BIND_SEND,
+};
+
+/* One binding: Super, plus Shift if it says so, plus a key. The table is a
+ * plain array because it is ten entries and a linear scan is nothing. */
+struct keybinding {
+	bool shift;
+	xkb_keysym_t sym;
+	enum binding_action action;
+	int arg;
+};
+
+/* How many bindings a config file may have, the defaults included */
+#define MAX_BINDINGS 64
+
+/* A config file, parsed: everything the file can set, and nothing else. It is
+ * built from the defaults first, so a file only says what it changes. */
+struct config {
+	int gaps;
+	char names[WORKSPACES][WORKSPACE_NAME];
+	struct keybinding bindings[MAX_BINDINGS];
+	int binding_count;
+};
 
 /* How the windows are placed. A scenario starts in FLOAT, which is what every
  * other scenario and the fixture rely on: the size the client asked for, one
@@ -277,8 +290,6 @@ enum layout {
 	LAYOUT_FLOAT,
 	LAYOUT_TILE,
 };
-
-
 
 struct wm {
 	struct wl_display *display;
@@ -319,6 +330,14 @@ struct wm {
 	double pointer_x, pointer_y;
 	// The workspace on screen, 1-based; the digit keys switch it
 	int workspace;
+	// What a person calls each workspace, from the config; empty means the
+	// number is the name
+	char workspace_name[WORKSPACES][WORKSPACE_NAME];
+	// The keys, defaults plus whatever the config file rebound
+	struct keybinding bindings[MAX_BINDINGS];
+	int binding_count;
+	// The config file this compositor read, and the one `reload` reads again
+	char config_path[PATH_MAX];
 	// Super held, from the keyboard's modifiers: a drag needs it, and the device
 	// path reads it from the same place a keybinding does
 	bool super_held;
@@ -474,8 +493,6 @@ struct wm {
 	struct wlr_scene_blur *blur_rect;
 };
 
-
-
 /* The wallpaper's pixels, in main memory. The compositor's allocator is the
  * renderer's (a GBM one here), and its buffers cannot be mapped by the CPU: a
  * pattern has to be written before it is uploaded, so this is a buffer of its
@@ -485,8 +502,6 @@ struct wallpaper_buffer {
 	uint32_t *pixels;
 	size_t stride;
 };
-
-
 
 /* Each popup is watched until it is gone: `wait_popups` reports how many of
  * them are alive, and a scenario that closes a menu waits for that number
@@ -511,8 +526,6 @@ struct popup_watch {
 	struct wl_listener destroy;
 	struct wl_list link; // wm.popup_watches
 };
-
-
 
 /*
  * Layer surfaces: a notification or a panel, which dwl's scenarios draw as one
@@ -539,8 +552,6 @@ struct layer_surface {
 	struct wl_list link; // wm.layer_surfaces
 };
 
-
-
 struct card_build {
 	struct wm *wm;
 	struct wlr_scene_tree *tree;
@@ -549,8 +560,6 @@ struct card_build {
 	int width, height;
 	bool empty;
 };
-
-
 
 /* --- input (`--wm`) ------------------------------------------------------ */
 
@@ -821,9 +830,19 @@ void cmd_gaps(struct control *control, int argc, char **argv, void *data);
 void toggle_floating(struct wm *wm);
 void arrange(struct wm *wm);
 
+/* config.c */
+void config_start(struct wm *wm);
+void config_defaults(struct config *config);
+void config_apply(struct wm *wm, const struct config *config);
+bool config_reload(struct wm *wm, char *err, size_t errlen);
+bool key_from_name(const char *name, xkb_keysym_t *sym);
+const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,
+		bool shift);
+
 /* control.c */
 void cmd_animations(struct control *control, int argc, char **argv,
 		void *data);
+void cmd_reload(struct control *control, int argc, char **argv, void *data);
 void cmd_layout(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_pointer(struct control *control, int argc, char **argv,

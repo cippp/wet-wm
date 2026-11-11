@@ -5,8 +5,6 @@
  */
 #include "wm.h"
 
-
-
 /* Starts a program the way a scenario needs it: its own process group, so it can
  * be killed as a tree, and Wayland backends pinned for the toolkits that would
  * otherwise pick X11 underneath a test compositor. */
@@ -49,8 +47,6 @@ void cmd_spawn_client(struct control *control, int argc, char **argv,
 	// No reply here: the ACK is the id, and only the window knows it
 }
 
-
-
 /* Answers at the next committed frame: when the ACK arrives, everything the
  * harness asked for before it is on screen. */
 void cmd_settle(struct control *control, int argc, char **argv, void *data) {
@@ -82,8 +78,6 @@ void cmd_settle(struct control *control, int argc, char **argv, void *data) {
 	wlr_output_schedule_frame(output->wlr_output);
 }
 
-
-
 struct client *find_client(struct wm *wm, int id) {
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
@@ -93,8 +87,6 @@ struct client *find_client(struct wm *wm, int id) {
 	}
 	return NULL;
 }
-
-
 
 /*
  * signal_client <id> <USR1|USR2|HUP|TERM|number> [commit]
@@ -170,8 +162,6 @@ void cmd_signal_client(struct control *control, int argc, char **argv,
 	}
 }
 
-
-
 /* Puts a window at a position, decorations included: they are children of the
  * client's group, so they follow without a second command. */
 void cmd_move(struct control *control, int argc, char **argv, void *data) {
@@ -192,8 +182,6 @@ void cmd_move(struct control *control, int argc, char **argv, void *data) {
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /* Rounding towards the nearest pixel, symmetric for negative offsets: at scale
  * 1 (from == to) it is the identity, which is what makes a card at the window's
  * own rect exact rather than nearly exact. */
@@ -207,8 +195,6 @@ int scale_round(int value, int from, int to) {
 	}
 	return (int)-((-scaled + from / 2) / from);
 }
-
-
 
 /* `card <id> <x> <y> <w> <h>`: the window's content at that rect, with the
  * window itself hidden — the overview's primitive. At `w`x`h` equal to the
@@ -266,8 +252,6 @@ void cmd_card(struct control *control, int argc, char **argv, void *data) {
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /* `card_clear`: the card goes and the window comes back as it was */
 void cmd_card_clear(struct control *control, int argc, char **argv,
 		void *data) {
@@ -280,8 +264,6 @@ void cmd_card_clear(struct control *control, int argc, char **argv,
 	card_clear(wm);
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /* `card_outputs`: where the card's first buffer stands, as the scene reports it
  * -- how many outputs it is on, how many times that changed, and the names now.
@@ -305,8 +287,6 @@ void cmd_card_outputs(struct control *control, int argc, char **argv,
 		track->outputs, track->updates, track->names);
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /* `card_clip <x> <y> <w> <h>` / `card_clip off`: the card, cut to that rect in
  * its own coordinates. The card's root is a tree, so the clip goes on the tree's
@@ -352,8 +332,6 @@ void cmd_card_clip(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /* Answers when the client has actually mapped, not when it exists: spawn_client
  * returns on the toplevel, and a window only has pixels after its first buffer.
  * A scenario that captures straight after spawn_client would otherwise capture
@@ -389,8 +367,6 @@ void cmd_wait_mapped(struct control *control, int argc, char **argv,
 	// Answered at the map, by handle_client_map()
 }
 
-
-
 /* Answers at the client's next surface commit. `signal_client` returns when the
  * signal has been sent, not when the client has redrawn itself, so a scenario
  * that wants to look at the damage of the new buffer waits for this first. */
@@ -417,8 +393,6 @@ void cmd_wait_committed(struct control *control, int argc, char **argv,
 	// Answered at the commit, by handle_client_commit()
 }
 
-
-
 /* The two buttons that mean something to a scenario, by name: the numbers are
  * the kernel's (272, 273) and nobody remembers those */
 uint32_t parse_button(const char *name) {
@@ -430,8 +404,6 @@ uint32_t parse_button(const char *name) {
 	}
 	return (uint32_t)atoi(name);
 }
-
-
 
 void cmd_pointer_press(struct control *control, int argc, char **argv,
 		void *data) {
@@ -458,8 +430,6 @@ void cmd_pointer_press(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 void cmd_pointer_motion(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
@@ -476,8 +446,6 @@ void cmd_pointer_motion(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 void cmd_pointer_release(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
@@ -491,8 +459,6 @@ void cmd_pointer_release(struct control *control, int argc, char **argv,
 		WL_POINTER_BUTTON_STATE_RELEASED);
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /*
  * wait_popups <count>
@@ -525,8 +491,6 @@ void cmd_wait_popups(struct control *control, int argc, char **argv,
 	// arrives (check_popup_wait())
 	check_popup_wait(wm);
 }
-
-
 
 /* The window's corners separately: `corner_radii <tl> <tr> <br> <bl>`. With all
  * four equal (every real window) `set_effects radius` is enough; a scenario that
@@ -564,8 +528,6 @@ void cmd_corner_radii(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /* Rotates every output. The scene is not touched: the renderer maps scene
  * coordinates into the rotated buffer, and with them the corner radii. */
 bool transform_from_name(const char *name, enum wl_output_transform *out) {
@@ -590,8 +552,6 @@ bool transform_from_name(const char *name, enum wl_output_transform *out) {
 	}
 	return false;
 }
-
-
 
 void cmd_output_transform(struct control *control, int argc, char **argv,
 		void *data) {
@@ -632,8 +592,6 @@ void cmd_output_transform(struct control *control, int argc, char **argv,
 
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /* The device pixels one logical unit of the output is worth. Everything this
  * compositor is configured with — a window's size, a corner radius, a blur
@@ -698,8 +656,6 @@ void cmd_output_scale(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /* Parses a #RRGGBB (the # is optional) into XRGB8888. */
 bool parse_rgb(const char *text, uint32_t *out) {
 	const char *digits = text[0] == '#' ? text + 1 : text;
@@ -711,8 +667,6 @@ bool parse_rgb(const char *text, uint32_t *out) {
 	*out = (uint32_t)value;
 	return true;
 }
-
-
 
 /*
  * set_wallpaper solid <RRGGBB>
@@ -782,8 +736,6 @@ void cmd_set_wallpaper(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /*
  * kill_wallpaper
  *
@@ -814,8 +766,6 @@ void cmd_kill_wallpaper(struct control *control, int argc, char **argv,
 
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /*
  * perf_start
@@ -859,8 +809,6 @@ void cmd_perf_start(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 void cmd_perf_frame(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
@@ -900,8 +848,6 @@ void cmd_perf_frame(struct control *control, int argc, char **argv,
 	wlr_output_schedule_frame(output->wlr_output);
 }
 
-
-
 void cmd_perf_stop(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
@@ -934,8 +880,6 @@ void cmd_perf_stop(struct control *control, int argc, char **argv,
 	control_reply(control, "%s: %d samples\n", argv[0], wm->perf_sample_count);
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /*
  * blur_cache <0|1>
@@ -1020,8 +964,6 @@ void cmd_blur_cache(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /*
  * border <px>
  *
@@ -1053,8 +995,6 @@ void cmd_border(struct control *control, int argc, char **argv,
 
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /*
  * blur_rect <x> <y> <w> <h>
@@ -1104,8 +1044,6 @@ void cmd_blur_rect(struct control *control, int argc, char **argv,
 
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /*
  * frame_stats [output]
@@ -1174,8 +1112,6 @@ void cmd_frame_stats(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /* Gives the focus to a client: its border turns blue, it goes to the top of the
  * stack, and every other border turns grey. 0 drops the focus entirely. */
 void cmd_focus(struct control *control, int argc, char **argv, void *data) {
@@ -1194,8 +1130,6 @@ void cmd_focus(struct control *control, int argc, char **argv, void *data) {
 	wm_set_focus(wm, id);
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /* Another headless output, placed by the layout next to the ones there already.
  * Each one has its own scene output, its own damage and its own commit, so a
@@ -1227,8 +1161,6 @@ void cmd_add_output(struct control *control, int argc, char **argv,
 	control_reply(control, "output %s\n", output->name);
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /*
  * dump_framebuffer <output|-> <path>   (also reachable as `dump`)
@@ -1303,13 +1235,9 @@ void cmd_dump_common(struct control *control, int argc, char **argv,
 	// Answered at the commit, with the pixels
 }
 
-
-
 void cmd_dump(struct control *control, int argc, char **argv, void *data) {
 	cmd_dump_common(control, argc, argv, data, false);
 }
-
-
 
 /* Like `dump`, but the frame keeps the damage the compositor produced by
  * itself: a scenario compares it with the full render of the same state. */
@@ -1317,8 +1245,6 @@ void cmd_dump_partial(struct control *control, int argc, char **argv,
 		void *data) {
 	cmd_dump_common(control, argc, argv, data, true);
 }
-
-
 
 /*
  * set_effects [blur <passes> <radius>] [shadow <sigma>] [radius <pixels>]
@@ -1392,8 +1318,6 @@ void cmd_set_effects(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 void cmd_animate(struct control *control, int argc, char **argv, void *data) {
 	struct wm *wm = data;
 
@@ -1449,8 +1373,6 @@ void cmd_animate(struct control *control, int argc, char **argv, void *data) {
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /*
  * animation_clock <ms|now>
  *
@@ -1477,8 +1399,6 @@ void cmd_animation_clock(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /* What the compositor thinks its outputs are. A scenario needs the size, and a
  * smoke test needs to see that the scene has an output at all. */
 void cmd_outputs(struct control *control, int argc, char **argv, void *data) {
@@ -1493,16 +1413,12 @@ void cmd_outputs(struct control *control, int argc, char **argv, void *data) {
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 void cmd_quit(struct control *control, int argc, char **argv, void *data) {
 	struct wm *wm = data;
 	control_reply_ok(control, argv[0]);
 	// The reply is flushed before the loop stops, so the harness sees the ACK
 	wl_display_terminate(wm->display);
 }
-
-
 
 /* key <name>: one of the keys this WM binds, run through the handler the
  * keyboard runs. A scenario has no keyboard — the fixture has no input at all —
@@ -1522,26 +1438,8 @@ void cmd_key(struct control *control, int argc, char **argv, void *data) {
 		shift = true;
 		name += 6;
 	}
-	xkb_keysym_t sym = 0;
-	if (name[0] >= '1' && name[0] <= '9' && name[1] == '\0') {
-		sym = XKB_KEY_1 + (name[0] - '1');
-	} else {
-		static const struct {
-			const char *name;
-			xkb_keysym_t sym;
-		} keys[] = {
-			{ "tab", XKB_KEY_Tab },
-			{ "escape", XKB_KEY_Escape },
-			{ "q", XKB_KEY_q },
-			{ "f", XKB_KEY_f },
-		};
-		for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-			if (strcmp(name, keys[i].name) == 0) {
-				sym = keys[i].sym;
-			}
-		}
-	}
-	if (sym == 0) {
+	xkb_keysym_t sym = XKB_KEY_NoSymbol;
+	if (!key_from_name(name, &sym)) {
 		control_reply_err(control, argv[0], "unknown key %s", argv[1]);
 		return;
 	}
@@ -1560,8 +1458,6 @@ void cmd_key(struct control *control, int argc, char **argv, void *data) {
 	control_reply_ok(control, argv[0]);
 }
 
-
-
 /* One function from (clients, outputs) to geometry, the step a scenario can call
  * and assert on: dwl's tile() and arrange() walk the monitor list while they
  * change the clients' state, and nothing outside them can ask for the result. */
@@ -1576,7 +1472,12 @@ void cmd_workspace(struct control *control, int argc, char **argv,
 	struct wm *wm = data;
 
 	if (argc == 1) {
-		control_reply(control, "workspace %d\n", wm->workspace);
+		const char *name = wm->workspace_name[wm->workspace - 1];
+		if (name[0] != '\0') {
+			control_reply(control, "workspace %d %s\n", wm->workspace, name);
+		} else {
+			control_reply(control, "workspace %d\n", wm->workspace);
+		}
 		control_reply_ok(control, argv[0]);
 		return;
 	}
@@ -1601,7 +1502,29 @@ void cmd_workspace(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
+/* reload: the config file again. Nothing changes unless all of it parses, and
+ * the reply names the line that does not. */
+void cmd_reload(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
 
+	if (argc != 1) {
+		control_reply_err(control, argv[0], "usage: %s", argv[0]);
+		return;
+	}
+	char err[256] = "";
+	if (!config_reload(wm, err, sizeof(err))) {
+		control_reply_err(control, argv[0], "%s", err);
+		return;
+	}
+	if (wm->arrange_pending > 0) {
+		// A gap that changed lays the windows out again, and the reply waits for
+		// them, as `gaps` does
+		wm->arrange_reply_pending = true;
+		snprintf(wm->arrange_reply, sizeof(wm->arrange_reply), "%s", argv[0]);
+		return;
+	}
+	control_reply_ok(control, argv[0]);
+}
 
 void cmd_gaps(struct control *control, int argc, char **argv, void *data) {
 	struct wm *wm = data;
@@ -1626,8 +1549,6 @@ void cmd_gaps(struct control *control, int argc, char **argv, void *data) {
 	}
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /* layout <tile|float>: the arrangement as a command, so a scenario says what the
  * geometry must be instead of inferring it from a key press. */
@@ -1655,8 +1576,6 @@ void cmd_animations(struct control *control, int argc, char **argv,
 	wm->animations_ms = ms;
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 void cmd_layout(struct control *control, int argc, char **argv,
 		void *data) {
@@ -1686,8 +1605,6 @@ void cmd_layout(struct control *control, int argc, char **argv,
 	}
 	control_reply_ok(control, argv[0]);
 }
-
-
 
 /* The hit-test and the click at a point, through the handlers the devices go
  * through: a scenario cannot move a mouse, and the parts that can be wrong are

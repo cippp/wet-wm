@@ -5,8 +5,6 @@
  */
 #include "wm.h"
 
-
-
 struct layer_surface *find_layer_surface(struct wm *wm, int id) {
 	struct layer_surface *layer_surface;
 	wl_list_for_each(layer_surface, &wm->layer_surfaces, link) {
@@ -16,8 +14,6 @@ struct layer_surface *find_layer_surface(struct wm *wm, int id) {
 	}
 	return NULL;
 }
-
-
 
 /* The scene draws in insertion order, and the layer trees are created before
  * the windows: a surface in the top or the overlay layer has to be over them,
@@ -31,8 +27,6 @@ void layer_tree_raise(struct wm *wm, uint32_t layer) {
 	wlr_scene_node_raise_to_top(
 		&wm->layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]->node);
 }
-
-
 
 /* Where a layer surface goes: wlroots positions the scene tree from the
  * surface's size, its anchor and its margin inside the output, and takes an
@@ -78,8 +72,6 @@ void arrange_layers(struct wm *wm, struct wlr_output *output) {
 	}
 }
 
-
-
 void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 	struct layer_surface *layer_surface =
 		wl_container_of(listener, layer_surface, map);
@@ -101,8 +93,6 @@ void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 		control_reply_send(layer_surface->wm->control);
 	}
 }
-
-
 
 void handle_layer_surface_commit(struct wl_listener *listener,
 		void *data) {
@@ -143,8 +133,6 @@ void handle_layer_surface_commit(struct wl_listener *listener,
 	layer_tree_raise(wm, ls->current.layer);
 }
 
-
-
 void handle_layer_surface_destroy(struct wl_listener *listener,
 		void *data) {
 	struct layer_surface *layer_surface =
@@ -159,4 +147,65 @@ void handle_layer_surface_destroy(struct wl_listener *listener,
 		wm->map_wait = 0;
 	}
 	free(layer_surface);
+}
+
+void handle_new_layer_surface(struct wl_listener *listener, void *data) {
+	struct wm *wm = wl_container_of(listener, wm, new_layer_surface);
+	struct wlr_layer_surface_v1 *ls = data;
+
+	if (ls->output == NULL) {
+		if (wl_list_empty(&wm->outputs)) {
+			wlr_layer_surface_v1_destroy(ls);
+			return;
+		}
+		struct output *output = wl_container_of(wm->outputs.next, output, link);
+		ls->output = output->wlr_output;
+	}
+
+	struct layer_surface *layer_surface = calloc(1, sizeof(*layer_surface));
+	if (layer_surface == NULL) {
+		return;
+	}
+	layer_surface->wm = wm;
+	layer_surface->id = ++wm->next_client_id;
+	layer_surface->layer_surface = ls;
+	layer_surface->scene_layer = wlr_scene_layer_surface_v1_create(
+		wm->layer_trees[ls->pending.layer], ls);
+	if (layer_surface->scene_layer == NULL) {
+		free(layer_surface);
+		return;
+	}
+
+	layer_surface->commit.notify = handle_layer_surface_commit;
+	wl_signal_add(&ls->surface->events.commit, &layer_surface->commit);
+	layer_surface->map.notify = handle_layer_surface_map;
+	wl_signal_add(&ls->surface->events.map, &layer_surface->map);
+	layer_surface->destroy.notify = handle_layer_surface_destroy;
+	wl_signal_add(&ls->events.destroy, &layer_surface->destroy);
+	wl_list_insert(&wm->layer_surfaces, &layer_surface->link);
+	notify_preferred_scale(wm, ls->surface);
+
+	// The blur comes first: it ends up below the surface's own content
+	layer_surface_apply_effects(layer_surface);
+	layer_tree_raise(wm, ls->pending.layer);
+
+	wlr_surface_send_enter(ls->surface, ls->output);
+
+	// A layer surface is not a client: a spawn_client waiting for a window
+	// would wait forever (dwl's test_layer_created answers for it)
+	if (!wm->spawn_pending) {
+		return;
+	}
+	pid_t pid = 0;
+	if (ls->surface->resource != NULL) {
+		wl_client_get_credentials(wl_resource_get_client(ls->surface->resource),
+			&pid, NULL, NULL);
+	}
+	if (pid <= 0 || getpgid(pid) != wm->spawn_pgid) {
+		return;
+	}
+
+	wm->spawn_pending = false;
+	control_reply(wm->control, "OK spawn_client %d\n", layer_surface->id);
+	control_reply_send(wm->control);
 }

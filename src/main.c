@@ -5,8 +5,6 @@
  */
 #include "wm.h"
 
-
-
 /* Destroys whatever exists, in the order wlroots wants: no listener may be left
  * on an object that is being freed. */
 void wm_fini(struct wm *wm) {
@@ -63,8 +61,6 @@ void wm_fini(struct wm *wm) {
 	}
 }
 
-
-
 int env_int(const char *name, int fallback) {
 	const char *value = getenv(name);
 	if (value == NULL || *value == '\0') {
@@ -79,8 +75,6 @@ int env_int(const char *name, int fallback) {
 	}
 	return (int)parsed;
 }
-
-
 
 int main(int argc, char **argv) {
 	bool debug = false;
@@ -114,6 +108,10 @@ int main(int argc, char **argv) {
 	// The workspace that is on screen when it starts, and the only one anything
 	// is on until a keybinding moves a window
 	wm.workspace = 1;
+	// The keys and the gaps: defaults, then whatever the config file says. The
+	// file is read here rather than by a caller so that `new-wm` with no
+	// arguments is the compositor the config describes
+	config_start(&wm);
 
 	wm.display = wl_display_create();
 	if (wm.display == NULL) {
@@ -325,6 +323,7 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "layout", cmd_layout, &wm);
 	control_add_command(wm.control, "animations", cmd_animations, &wm);
 	control_add_command(wm.control, "workspace", cmd_workspace, &wm);
+	control_add_command(wm.control, "reload", cmd_reload, &wm);
 	control_add_command(wm.control, "gaps", cmd_gaps, &wm);
 	control_add_command(wm.control, "card", cmd_card, &wm);
 	control_add_command(wm.control, "card_clear", cmd_card_clear, &wm);

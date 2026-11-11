@@ -4,8 +4,6 @@
  */
 #include "wm.h"
 
-
-
 void check_popup_wait(struct wm *wm) {
 	if (wm->popup_wait < 0 || wm->popup_count != wm->popup_wait) {
 		return;
@@ -15,8 +13,6 @@ void check_popup_wait(struct wm *wm) {
 	control_reply_ok(wm->control, "wait_popups");
 	control_reply_send(wm->control);
 }
-
-
 
 void handle_popup_destroy(struct wl_listener *listener, void *data) {
 	struct popup_watch *watch = wl_container_of(listener, watch, destroy);
@@ -30,8 +26,6 @@ void handle_popup_destroy(struct wl_listener *listener, void *data) {
 	free(watch);
 	check_popup_wait(wm);
 }
-
-
 
 void handle_popup_initial_commit(struct wl_listener *listener,
 		void *data) {
@@ -56,8 +50,6 @@ void handle_popup_initial_commit(struct wl_listener *listener,
 		wlr_xdg_surface_schedule_configure(watch->popup->base);
 	}
 }
-
-
 
 struct popup_watch *watch_popup(struct wm *wm,
 		struct wlr_scene_tree *parent, struct wlr_xdg_popup *popup) {
@@ -89,15 +81,11 @@ struct popup_watch *watch_popup(struct wm *wm,
 	return watch;
 }
 
-
-
 void handle_new_popup(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, new_popup);
 
 	watch_popup(client->wm, client->scene_tree, data);
 }
-
-
 
 void handle_popup_new_child(struct wl_listener *listener, void *data) {
 	struct popup_watch *watch = wl_container_of(listener, watch, new_popup);

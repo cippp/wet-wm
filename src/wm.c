@@ -5,8 +5,6 @@
  */
 #include "wm.h"
 
-
-
 /* The window that takes the focus when a workspace comes on screen: the one in
  * it that was used most recently, as dwl takes the head of the stack. */
 int workspace_top(struct wm *wm) {
@@ -18,8 +16,6 @@ int workspace_top(struct wm *wm) {
 	}
 	return 0;
 }
-
-
 
 void wm_set_focus(struct wm *wm, int id) {
 	struct client *client;
@@ -46,144 +42,6 @@ void wm_set_focus(struct wm *wm, int id) {
 	}
 }
 
-
-
-/* A toplevel is a client from the moment it exists: it gets an id, a scene node
- * and an entry in the list, and a pending spawn_client is answered with that id.
- *
- * The spawn is matched by process group, not by "the next window to arrive": a
- * background client (a notification daemon, a portal) would otherwise take the
- * ACK and every scenario after it would talk about the wrong window. */
-void handle_new_toplevel(struct wl_listener *listener, void *data) {
-	struct wm *wm = wl_container_of(listener, wm, new_toplevel);
-	struct wlr_xdg_toplevel *toplevel = data;
-
-	struct client *client = calloc(1, sizeof(*client));
-	if (client == NULL) {
-		return;
-	}
-	client->wm = wm;
-	client->id = ++wm->next_client_id;
-	client->toplevel = toplevel;
-	client->pid = 0;
-	if (toplevel->base->surface->resource != NULL) {
-		wl_client_get_credentials(
-			wl_resource_get_client(toplevel->base->surface->resource),
-			&client->pid, NULL, NULL);
-	}
-	client->group = wlr_scene_tree_create(&wm->scene->tree);
-	if (client->group == NULL) {
-		free(client);
-		return;
-	}
-	client->scene_tree = wlr_scene_xdg_surface_create(client->group,
-		toplevel->base);
-	if (client->scene_tree == NULL) {
-		wlr_scene_node_destroy(&client->group->node);
-		free(client);
-		return;
-	}
-
-	client->new_popup.notify = handle_new_popup;
-	wl_signal_add(&toplevel->base->events.new_popup, &client->new_popup);
-	client->map.notify = handle_client_map;
-	wl_signal_add(&toplevel->base->surface->events.map, &client->map);
-	client->commit.notify = handle_client_commit;
-	wl_signal_add(&toplevel->base->surface->events.commit, &client->commit);
-	client->destroy.notify = handle_client_destroy;
-	wl_signal_add(&toplevel->events.destroy, &client->destroy);
-	client->initial_commit.notify = handle_client_initial_commit;
-	wl_signal_add(&toplevel->base->surface->events.commit,
-		&client->initial_commit);
-	client->initial_commit_added = true;
-	wl_list_insert(&wm->clients, &client->link);
-	wl_list_insert(&wm->focus_order, &client->focus_link);
-
-	// Before the client's first commit, so its first buffer is already the size
-	// the preferred scale asks for
-	notify_preferred_scale(wm, toplevel->base->surface);
-
-	wlr_log(WLR_DEBUG, "fx-test: client %d", client->id);
-
-	if (!wm->spawn_pending) {
-		return;
-	}
-
-	pid_t pid = client->pid;
-	if (pid <= 0 || getpgid(pid) != wm->spawn_pgid) {
-		return;
-	}
-
-	wm->spawn_pending = false;
-	control_reply(wm->control, "OK spawn_client %d\n", client->id);
-	control_reply_send(wm->control);
-}
-
-
-
-void handle_new_layer_surface(struct wl_listener *listener, void *data) {
-	struct wm *wm = wl_container_of(listener, wm, new_layer_surface);
-	struct wlr_layer_surface_v1 *ls = data;
-
-	if (ls->output == NULL) {
-		if (wl_list_empty(&wm->outputs)) {
-			wlr_layer_surface_v1_destroy(ls);
-			return;
-		}
-		struct output *output = wl_container_of(wm->outputs.next, output, link);
-		ls->output = output->wlr_output;
-	}
-
-	struct layer_surface *layer_surface = calloc(1, sizeof(*layer_surface));
-	if (layer_surface == NULL) {
-		return;
-	}
-	layer_surface->wm = wm;
-	layer_surface->id = ++wm->next_client_id;
-	layer_surface->layer_surface = ls;
-	layer_surface->scene_layer = wlr_scene_layer_surface_v1_create(
-		wm->layer_trees[ls->pending.layer], ls);
-	if (layer_surface->scene_layer == NULL) {
-		free(layer_surface);
-		return;
-	}
-
-	layer_surface->commit.notify = handle_layer_surface_commit;
-	wl_signal_add(&ls->surface->events.commit, &layer_surface->commit);
-	layer_surface->map.notify = handle_layer_surface_map;
-	wl_signal_add(&ls->surface->events.map, &layer_surface->map);
-	layer_surface->destroy.notify = handle_layer_surface_destroy;
-	wl_signal_add(&ls->events.destroy, &layer_surface->destroy);
-	wl_list_insert(&wm->layer_surfaces, &layer_surface->link);
-	notify_preferred_scale(wm, ls->surface);
-
-	// The blur comes first: it ends up below the surface's own content
-	layer_surface_apply_effects(layer_surface);
-	layer_tree_raise(wm, ls->pending.layer);
-
-	wlr_surface_send_enter(ls->surface, ls->output);
-
-	// A layer surface is not a client: a spawn_client waiting for a window
-	// would wait forever (dwl's test_layer_created answers for it)
-	if (!wm->spawn_pending) {
-		return;
-	}
-	pid_t pid = 0;
-	if (ls->surface->resource != NULL) {
-		wl_client_get_credentials(wl_resource_get_client(ls->surface->resource),
-			&pid, NULL, NULL);
-	}
-	if (pid <= 0 || getpgid(pid) != wm->spawn_pgid) {
-		return;
-	}
-
-	wm->spawn_pending = false;
-	control_reply(wm->control, "OK spawn_client %d\n", layer_surface->id);
-	control_reply_send(wm->control);
-}
-
-
-
 /* The keys are delivered by the seat to the surface that has the focus, so the
  * focus moving means telling the seat where it went (and with which keyboard
  * state, or a client receives the keys and not the modifiers). */
@@ -200,8 +58,6 @@ void seat_set_focus_keyboard(struct wm *wm, struct client *client) {
 		client->toplevel->base->surface, keyboard->keycodes,
 		keyboard->num_keycodes, &keyboard->modifiers);
 }
-
-
 
 void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 		uint32_t time_msec) {
@@ -227,13 +83,9 @@ void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 	wlr_seat_pointer_notify_motion(wm->seat, time_msec, sx, sy);
 }
 
-
-
 void process_cursor_motion(struct wm *wm, uint32_t time_msec) {
 	process_cursor_motion_at(wm, wm->cursor->x, wm->cursor->y, time_msec);
 }
-
-
 
 /* A button press or release from any source. The one rule here is click to
  * focus: the press goes to the window under the pointer and that window takes
@@ -255,8 +107,6 @@ struct client *grabbable_at(struct wm *wm, double lx, double ly,
 	geo->height = client->toplevel->base->surface->current.height;
 	return client;
 }
-
-
 
 /* dwl's moveresize(): Super and the left button drags the window, Super and the
  * right one resizes it. The window leaves the layout on the first press, as
@@ -284,8 +134,6 @@ void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
 		mode == CURSOR_MOVE ? "moving" : "resizing", wm->grab_x, wm->grab_y,
 		button);
 }
-
-
 
 /* A button press or release from any source. The one rule here is click to
  * focus: the press goes to the window under the pointer and that window takes
@@ -316,8 +164,6 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 	}
 	wlr_seat_pointer_notify_button(wm->seat, time_msec, button, state);
 }
-
-
 
 /* The pointer moved, and a drag is on: the window follows it. A move puts the
  * group where the pointer is minus the distance the grab started at; a resize
@@ -352,8 +198,6 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 		wm->grab_geo.y + (wm->grab_top ? dy : 0));
 }
 
-
-
 void handle_cursor_motion(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, cursor_motion);
 	struct wlr_pointer_motion_event *event = data;
@@ -361,8 +205,6 @@ void handle_cursor_motion(struct wl_listener *listener, void *data) {
 		event->delta_y);
 	process_cursor_motion(wm, event->time_msec);
 }
-
-
 
 void handle_cursor_motion_absolute(struct wl_listener *listener,
 		void *data) {
@@ -373,15 +215,11 @@ void handle_cursor_motion_absolute(struct wl_listener *listener,
 	process_cursor_motion(wm, event->time_msec);
 }
 
-
-
 void handle_cursor_button(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, cursor_button);
 	struct wlr_pointer_button_event *event = data;
 	pointer_button(wm, event->time_msec, event->button, event->state);
 }
-
-
 
 void handle_cursor_axis(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, cursor_axis);
@@ -391,14 +229,10 @@ void handle_cursor_axis(struct wl_listener *listener, void *data) {
 		event->source, event->relative_direction);
 }
 
-
-
 void handle_cursor_frame(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, cursor_frame);
 	wlr_seat_pointer_notify_frame(wm->seat);
 }
-
-
 
 /* Swap with the window used before this one — alt+tab's one press. The head of
  * the focus order is the window in front, so the second entry is the one the
@@ -424,8 +258,6 @@ void workspace_switch(struct wm *wm, int index) {
 	arrange(wm);
 }
 
-
-
 /* Super+Shift+<n>: send the focused window there. It leaves this workspace
  * entirely, so if it had the focus, the focus stays here with what is left. */
 void workspace_move(struct wm *wm, struct client *client, int index) {
@@ -444,8 +276,6 @@ void workspace_move(struct wm *wm, struct client *client, int index) {
 	arrange(wm);
 }
 
-
-
 void focus_last(struct wm *wm) {
 	// The window used before this one, among the ones that are on screen: a
 	// workspace's windows swap with each other and never with a hidden one
@@ -458,43 +288,56 @@ void focus_last(struct wm *wm) {
 	}
 }
 
-
-
 /* Super, as on every other compositor of this family: the keys shadowed here are
  * not sent to the client, and everything else is. */
-bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, bool shift) {
-	if (sym >= XKB_KEY_1 && sym <= XKB_KEY_9) {
-		int index = (int)(sym - XKB_KEY_1) + 1;
-		if (shift) {
-			// The focused window, which is the one the WM acts on everywhere else
-			workspace_move(wm, find_client(wm, wm->focused), index);
-		} else {
-			workspace_switch(wm, index);
-		}
-		return true;
-	}
-	switch (sym) {
-	case XKB_KEY_Escape:
+/* One binding, done. The actions are the whole vocabulary of a key: whatever the
+ * config file binds, it binds one of these. */
+static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
+	switch (binding->action) {
+	case BIND_QUIT:
 		wl_display_terminate(wm->display);
-		return true;
-	case XKB_KEY_q: {
+		break;
+	case BIND_CLOSE: {
 		struct client *client = find_client(wm, wm->focused);
 		if (client != NULL) {
 			wlr_xdg_toplevel_send_close(client->toplevel);
 		}
-		return true;
+		break;
 	}
-	case XKB_KEY_Tab:
+	case BIND_SWAP:
 		focus_last(wm);
-		return true;
-	case XKB_KEY_f:
+		break;
+	case BIND_FLOAT:
 		toggle_floating(wm);
-		return true;
+		break;
+	case BIND_WORKSPACE:
+		workspace_switch(wm, binding->arg);
+		break;
+	case BIND_SEND:
+		// The focused window, which is the one the WM acts on everywhere else
+		workspace_move(wm, find_client(wm, wm->focused), binding->arg);
+		break;
+	case BIND_RELOAD: {
+		char err[256];
+		if (!config_reload(wm, err, sizeof(err))) {
+			wlr_log(WLR_ERROR, "new-wm: reload: %s", err);
+		}
+		break;
 	}
-	return false;
+	}
 }
 
-
+/* The binding on this key, if the config has one. Super is required to get here
+ * at all; Shift is part of what the binding says, so Super+q and Super+Shift+q
+ * are two different keys. */
+bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, bool shift) {
+	const struct keybinding *binding = keybinding_find(wm, sym, shift);
+	if (binding == NULL) {
+		return false;
+	}
+	keybinding_run(wm, binding);
+	return true;
+}
 
 void handle_keyboard_modifiers(struct wl_listener *listener,
 		void *data) {
@@ -509,8 +352,6 @@ void handle_keyboard_modifiers(struct wl_listener *listener,
 	wlr_seat_keyboard_notify_modifiers(keyboard->wm->seat,
 		&keyboard->wlr_keyboard->modifiers);
 }
-
-
 
 void handle_keyboard_key(struct wl_listener *listener, void *data) {
 	struct keyboard *keyboard = wl_container_of(listener, keyboard, key);
@@ -540,8 +381,6 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 	}
 }
 
-
-
 void handle_keyboard_destroy(struct wl_listener *listener, void *data) {
 	struct keyboard *keyboard = wl_container_of(listener, keyboard, destroy);
 	wl_list_remove(&keyboard->modifiers.link);
@@ -550,8 +389,6 @@ void handle_keyboard_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&keyboard->link);
 	free(keyboard);
 }
-
-
 
 void keyboard_create(struct wm *wm, struct wlr_input_device *device) {
 	struct wlr_keyboard *wlr_keyboard = wlr_keyboard_from_input_device(device);
@@ -588,8 +425,6 @@ void keyboard_create(struct wm *wm, struct wlr_input_device *device) {
 	wlr_seat_set_keyboard(wm->seat, wlr_keyboard);
 }
 
-
-
 void handle_new_input(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, new_input);
 	struct wlr_input_device *device = data;
@@ -618,8 +453,6 @@ void handle_new_input(struct wl_listener *listener, void *data) {
 	}
 	wlr_seat_set_capabilities(wm->seat, capabilities);
 }
-
-
 
 /* Wires the seat to the devices the backend provides. Called before the backend
  * starts, so the devices it announces during `wlr_backend_start()` reach
@@ -658,8 +491,6 @@ bool wm_input_init(struct wm *wm) {
 	return true;
 }
 
-
-
 /* Floating and cascaded: the window keeps the size it asked for and lands 40 px
  * off the one before it. This is what an unplaced window does, and it stays the
  * whole placement when the layout is floating. */
@@ -674,8 +505,6 @@ void place_client(struct wm *wm, struct client *client) {
 	wlr_scene_node_set_position(&client->group->node, box.x + offset,
 		box.y + offset);
 }
-
-
 
 /* The output a window belongs to: the one under the centre of its box, or the
  * first one when that centre is off the layout, so a window dragged half off an
@@ -702,8 +531,6 @@ struct output *output_of_client(struct wm *wm, struct client *client) {
 	}
 	return wl_container_of(wm->outputs.next, output, link);
 }
-
-
 
 /* One output's windows, dwl's tile(): one master column on the left at the
  * default mfact, the rest stacked in equal rows on the right, and the last row
@@ -790,8 +617,6 @@ void arrange_output(struct wm *wm, struct output *output) {
 	}
 }
 
-
-
 /* Super+f: the focused window leaves the layout, or joins it again. It keeps the
  * geometry it had, as dwl's togglefloating() does — a floating window that wants
  * another size is a window that is resized. */
@@ -807,8 +632,6 @@ void toggle_floating(struct wm *wm) {
 	}
 	arrange(wm);
 }
-
-
 
 void arrange(struct wm *wm) {
 	if (wm->shutting_down || wm->layout != LAYOUT_TILE) {

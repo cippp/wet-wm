@@ -5,8 +5,6 @@
  */
 #include "wm.h"
 
-
-
 /* What the scene is drawing, and therefore what can be focused, clicked, laid
  * out or swapped with: the window is mapped and it is on the workspace that is
  * on screen. Every decision about a window goes through this, so a hidden
@@ -14,8 +12,6 @@
 bool client_visible(struct wm *wm, struct client *client) {
 	return client->mapped && client->workspace == wm->workspace;
 }
-
-
 
 /* Applies the effects the scenario asked for to one window, in rendering order:
  * the blur of the backdrop, then the shadow, then the border, then the window
@@ -37,8 +33,6 @@ void notify_preferred_scale(struct wm *wm, struct wlr_surface *surface) {
 	struct output *output = wl_container_of(wm->outputs.next, output, link);
 	wlr_fractional_scale_v1_notify_scale(surface, output->wlr_output->scale);
 }
-
-
 
 void handle_client_map(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, map);
@@ -75,8 +69,6 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		control_reply_send(client->wm->control);
 	}
 }
-
-
 
 /* Every commit of the client's surface, counted, so that `wait_committed` can
  * answer at the next one. The scene's own listener was registered first, so the
@@ -134,8 +126,6 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 	}
 }
 
-
-
 /* A client does not map until it has been configured. The toplevel exists before
  * the client's initial commit, and wlr_xdg_surface_schedule_configure() asserts
  * on an uninitialized surface — so the configure is sent on that commit, which
@@ -155,8 +145,6 @@ struct client *client_for_toplevel(struct wm *wm,
 	}
 	return NULL;
 }
-
-
 
 /* The client asked for a decoration; this compositor answers with the server
  * side, so the window gives up its title bar and the border around the box is the
@@ -179,8 +167,6 @@ void client_apply_decoration_mode(struct client *client) {
 	wlr_log(WLR_DEBUG, "fx-test: client %d: decorations server side", client->id);
 }
 
-
-
 /* data is NULL here: wlroots emits request_mode with no argument, so the
  * decoration and the window come from the listener the client owns */
 void handle_decoration_request_mode(struct wl_listener *listener,
@@ -189,8 +175,6 @@ void handle_decoration_request_mode(struct wl_listener *listener,
 		decoration_request_mode);
 	client_apply_decoration_mode(client);
 }
-
-
 
 void handle_decoration_destroy(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, decoration_destroy);
@@ -204,8 +188,6 @@ void handle_decoration_destroy(struct wl_listener *listener, void *data) {
 	client->decoration = NULL;
 	client->decoration_mode = WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_NONE;
 }
-
-
 
 void handle_new_decoration(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, new_decoration);
@@ -227,8 +209,6 @@ void handle_new_decoration(struct wl_listener *listener, void *data) {
 	client_apply_decoration_mode(client);
 }
 
-
-
 void handle_client_initial_commit(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, initial_commit);
 
@@ -246,8 +226,6 @@ void handle_client_initial_commit(struct wl_listener *listener, void *data) {
 	wlr_xdg_toplevel_set_size(client->toplevel, 0, 0);
 	wlr_xdg_surface_schedule_configure(client->toplevel->base);
 }
-
-
 
 void handle_client_destroy(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, destroy);
@@ -326,8 +304,6 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 	free(client);
 }
 
-
-
 /* The topmost window under a point in layout coordinates, and the surface inside
  * it: a popup or a subsurface belongs to its window and gets the pointer events.
  * The scene decides the order — the focused window was raised — so the node under
@@ -366,4 +342,75 @@ struct client *client_at(struct wm *wm, double lx, double ly,
 		return client;
 	}
 	return NULL;
+}
+
+/* A toplevel is a client from the moment it exists: it gets an id, a scene node
+ * and an entry in the list, and a pending spawn_client is answered with that id.
+ *
+ * The spawn is matched by process group, not by "the next window to arrive": a
+ * background client (a notification daemon, a portal) would otherwise take the
+ * ACK and every scenario after it would talk about the wrong window. */
+void handle_new_toplevel(struct wl_listener *listener, void *data) {
+	struct wm *wm = wl_container_of(listener, wm, new_toplevel);
+	struct wlr_xdg_toplevel *toplevel = data;
+
+	struct client *client = calloc(1, sizeof(*client));
+	if (client == NULL) {
+		return;
+	}
+	client->wm = wm;
+	client->id = ++wm->next_client_id;
+	client->toplevel = toplevel;
+	client->pid = 0;
+	if (toplevel->base->surface->resource != NULL) {
+		wl_client_get_credentials(
+			wl_resource_get_client(toplevel->base->surface->resource),
+			&client->pid, NULL, NULL);
+	}
+	client->group = wlr_scene_tree_create(&wm->scene->tree);
+	if (client->group == NULL) {
+		free(client);
+		return;
+	}
+	client->scene_tree = wlr_scene_xdg_surface_create(client->group,
+		toplevel->base);
+	if (client->scene_tree == NULL) {
+		wlr_scene_node_destroy(&client->group->node);
+		free(client);
+		return;
+	}
+
+	client->new_popup.notify = handle_new_popup;
+	wl_signal_add(&toplevel->base->events.new_popup, &client->new_popup);
+	client->map.notify = handle_client_map;
+	wl_signal_add(&toplevel->base->surface->events.map, &client->map);
+	client->commit.notify = handle_client_commit;
+	wl_signal_add(&toplevel->base->surface->events.commit, &client->commit);
+	client->destroy.notify = handle_client_destroy;
+	wl_signal_add(&toplevel->events.destroy, &client->destroy);
+	client->initial_commit.notify = handle_client_initial_commit;
+	wl_signal_add(&toplevel->base->surface->events.commit,
+		&client->initial_commit);
+	client->initial_commit_added = true;
+	wl_list_insert(&wm->clients, &client->link);
+	wl_list_insert(&wm->focus_order, &client->focus_link);
+
+	// Before the client's first commit, so its first buffer is already the size
+	// the preferred scale asks for
+	notify_preferred_scale(wm, toplevel->base->surface);
+
+	wlr_log(WLR_DEBUG, "fx-test: client %d", client->id);
+
+	if (!wm->spawn_pending) {
+		return;
+	}
+
+	pid_t pid = client->pid;
+	if (pid <= 0 || getpgid(pid) != wm->spawn_pgid) {
+		return;
+	}
+
+	wm->spawn_pending = false;
+	control_reply(wm->control, "OK spawn_client %d\n", client->id);
+	control_reply_send(wm->control);
 }
