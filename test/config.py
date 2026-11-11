@@ -110,9 +110,11 @@ def main():
                       % (CLIENT, WIN_W, WIN_H))
         compositor.ok("wait_mapped 2")
 
-        # The gap is between the master's tile and the stack's, so it is green
-        wide = compositor.dump("-")
-        check_pixel(wide, 200, 300, "inside the master's tile", want=WHITE)
+        # The gap is between the master's tile and the stack's, so it is green.
+        # The first frame after `layout tile` is waited for rather than
+        # assumed: the windows commit the sizes it asked for, and until they
+        # have, what the frame shows is the cascade they mapped in
+        wide = pump(compositor, 200, 300, WHITE, "inside the master's tile")
         check_pixel(wide, MASTER - GAP // 2, 300, "the gap from the config",
                     want=BACKGROUND)
         check_pixel(wide, MASTER + 1, 300, "the stack's border past the gap",
