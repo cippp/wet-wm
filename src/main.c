@@ -1,0 +1,415 @@
+/*
+ * New-wm's own file: the backend, the display, the seat's devices' first
+ * setup, and the loop. Everything with a policy is in another file; this one only
+ * starts things and stops them.
+ */
+#include "wm.h"
+
+
+
+/* Destroys whatever exists, in the order wlroots wants: no listener may be left
+ * on an object that is being freed. */
+void wm_fini(struct wm *wm) {
+	// The display destroys the clients below, and each one re-arranges
+	wm->shutting_down = true;
+	if (wm->new_output_added) {
+		wl_list_remove(&wm->new_output.link);
+	}
+	if (wm->new_toplevel_added) {
+		wl_list_remove(&wm->new_toplevel.link);
+	}
+	if (wm->decoration_manager != NULL) {
+		// The manager asserts on the way out that nobody listens any more
+		wl_list_remove(&wm->new_decoration.link);
+	}
+	if (wm->new_layer_surface_added) {
+		wl_list_remove(&wm->new_layer_surface.link);
+	}
+	if (wm->new_input_added) {
+		wl_list_remove(&wm->new_input.link);
+	}
+	control_destroy(wm->control);
+	if (wm->cursor_mgr != NULL) {
+		wlr_xcursor_manager_destroy(wm->cursor_mgr);
+	}
+	if (wm->cursor != NULL) {
+		// wlr_cursor_destroy() refuses a cursor that still has listeners
+		wl_list_remove(&wm->cursor_motion.link);
+		wl_list_remove(&wm->cursor_motion_absolute.link);
+		wl_list_remove(&wm->cursor_button.link);
+		wl_list_remove(&wm->cursor_axis.link);
+		wl_list_remove(&wm->cursor_frame.link);
+		wlr_cursor_destroy(wm->cursor);
+	}
+	if (wm->backend != NULL) {
+		wlr_backend_destroy(wm->backend);
+	}
+	// After the backend: it is what opened the session
+	if (wm->session != NULL) {
+		wlr_session_destroy(wm->session);
+	}
+	if (wm->allocator != NULL) {
+		wlr_allocator_destroy(wm->allocator);
+	}
+	// Before the renderer: the last reference deletes the GL program, and that
+	// needs the context the renderer owns
+	wlr_fx_effect_shader_unref(wm->animation_shader);
+	wlr_fx_effect_shader_unref(wm->animation_close_shader);
+	if (wm->renderer != NULL) {
+		wlr_renderer_destroy(wm->renderer);
+	}
+	if (wm->display != NULL) {
+		wl_display_destroy(wm->display);
+	}
+}
+
+
+
+int env_int(const char *name, int fallback) {
+	const char *value = getenv(name);
+	if (value == NULL || *value == '\0') {
+		return fallback;
+	}
+	char *end = NULL;
+	long parsed = strtol(value, &end, 10);
+	if (end == value || parsed <= 0 || parsed > 16384) {
+		wlr_log(WLR_ERROR, "%s=%s is not a size, using %d", name, value,
+			fallback);
+		return fallback;
+	}
+	return (int)parsed;
+}
+
+
+
+int main(int argc, char **argv) {
+	bool debug = false;
+	bool wm_mode = false;
+	for (int i = 1; i < argc; i++) {
+		if (strcmp(argv[i], "-d") == 0) {
+			debug = true;
+		} else if (strcmp(argv[i], "--wm") == 0) {
+			wm_mode = true;
+		} else {
+			fprintf(stderr, "usage: %s [-d] [--wm]\n", argv[0]);
+			return 1;
+		}
+	}
+	wlr_log_init(debug ? WLR_DEBUG : WLR_INFO, NULL);
+
+	struct wm wm = {0};
+	wm.wm_mode = wm_mode;
+	wl_list_init(&wm.outputs);
+	wl_list_init(&wm.clients);
+	wl_list_init(&wm.focus_order);
+	wl_list_init(&wm.keyboards);
+	wl_list_init(&wm.layer_surfaces);
+	wl_list_init(&wm.popup_watches);
+	wm.popup_wait = -1;
+	// Solid green, as the rect this replaced was: a scenario that wants a
+	// backdrop with something to blur asks for the checker
+	wm.wallpaper = (struct wallpaper){ .cell = 0, .a = 0x00ff00, .b = 0xffffff };
+	wm.wallpaper_set = true;
+	wm.border_width = BORDER_WIDTH;
+	// The workspace that is on screen when it starts, and the only one anything
+	// is on until a keybinding moves a window
+	wm.workspace = 1;
+
+	wm.display = wl_display_create();
+	if (wm.display == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create a display");
+		return 1;
+	}
+
+	if (wm_mode) {
+		// The backend the user runs it on: a nested Wayland window, an X11 window,
+		// or the seat itself (drm), chosen with WLR_BACKENDS as usual
+		wm.backend = wlr_backend_autocreate(wl_display_get_event_loop(wm.display),
+			&wm.session);
+	} else {
+		wm.backend = wlr_headless_backend_create(
+			wl_display_get_event_loop(wm.display));
+	}
+	if (wm.backend == NULL) {
+		if (wm_mode) {
+			wlr_log(WLR_ERROR, "fx-test: cannot create a backend (see "
+				"WLR_BACKENDS)");
+		} else {
+			wlr_log(WLR_ERROR, "fx-test: cannot create the headless backend");
+		}
+		goto error_display;
+	}
+
+	wm.renderer = wlr_renderer_autocreate(wm.backend);
+	if (wm.renderer == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: no renderer (is a DRM node available?)");
+		goto error_backend;
+	}
+	wlr_renderer_init_wl_display(wm.renderer, wm.display);
+
+	// The open animation's program, compiled here: an effect program needs the
+	// renderer's context, and the one the renderer just made current is still
+	// this thread's. There is no program on a renderer without the pass, and then
+	// `animate` refuses instead of drawing nothing.
+	if (wlr_renderer_is_gles2(wm.renderer)) {
+		wm.animation_shader = wlr_fx_effect_shader_create(wm.renderer,
+			FX_EFFECT_WINDOW, animation_source, "fx-test: open");
+		wm.animation_close_shader = wlr_fx_effect_shader_create(wm.renderer,
+			FX_EFFECT_WINDOW, animation_close_source, "fx-test: close");
+		if (wm.animation_shader == NULL || wm.animation_close_shader == NULL) {
+			wlr_log(WLR_ERROR, "fx-test: the animations' programs did not "
+				"build");
+			goto error_renderer;
+		}
+	}
+	// Vulkan draws the built-in fades from the pass, with no program at all
+	wm.animation_supported = wm.animation_shader != NULL ||
+		wlr_renderer_is_vk(wm.renderer);
+
+	wm.allocator = wlr_allocator_autocreate(wm.backend, wm.renderer);
+	if (wm.allocator == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create the allocator");
+		goto error_renderer;
+	}
+
+	// Version 6: the surface role and the buffer release events the effects'
+	// tests use
+	struct wlr_compositor *compositor = wlr_compositor_create(wm.display, 6,
+		wm.renderer);
+	if (compositor == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create wl_compositor");
+		goto error_allocator;
+	}
+
+	// The clipboard and the primary selection. A terminal asks for the global
+	// before it draws anything and refuses to start without it (`foot`: "no
+	// clipboard available"), and drag and drop needs it as well.
+	if (wlr_data_device_manager_create(wm.display) == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create wl_data_device_manager");
+		goto error_allocator;
+	}
+
+	// A window can be more than one surface: without the global a client cannot
+	// make a subsurface, and the scene's subsurface trees never have anything to
+	// draw (`--subsurface` on the test client, and a card has to cover them)
+	if (wlr_subcompositor_create(wm.display) == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create wl_subcompositor");
+		goto error_allocator;
+	}
+
+	// A capture is only worth comparing if it is the composed frame. With direct
+	// scanout on, the committed buffer is the client's, whose size can differ
+	// from the output's — the headless backend accepts any size, so a 800x600
+	// window ends up as the "output" buffer of a 400x300 screen. An existing
+	// value wins, so a scenario can still ask for the scanout path.
+	if (getenv("WLR_SCENE_DISABLE_DIRECT_SCANOUT") == NULL) {
+		setenv("WLR_SCENE_DISABLE_DIRECT_SCANOUT", "1", 0);
+	}
+
+	wm.output_layout = wlr_output_layout_create(wm.display);
+	wm.scene = wlr_scene_create();
+	if (wm.output_layout == NULL || wm.scene == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create the scene");
+		goto error_allocator;
+	}
+	wm.scene_layout = wlr_scene_attach_output_layout(wm.scene, wm.output_layout);
+
+	// One tree per layer, in the order the protocol names them. The windows come
+	// after these, so the top and the overlay layers are raised when they are
+	// used (layer_tree_raise())
+	for (int i = 0; i <= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; i++) {
+		wm.layer_trees[i] = wlr_scene_tree_create(&wm.scene->tree);
+		if (wm.layer_trees[i] == NULL) {
+			wlr_log(WLR_ERROR, "fx-test: cannot create the layer trees");
+			goto error_allocator;
+		}
+	}
+
+	wm.seat = wlr_seat_create(wm.display, "seat0");
+	if (wm.seat == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create the seat");
+		goto error_allocator;
+	}
+
+	struct wlr_xdg_shell *xdg_shell = wlr_xdg_shell_create(wm.display, 6);
+	if (xdg_shell == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create xdg-shell");
+		goto error_allocator;
+	}
+	wm.new_toplevel.notify = handle_new_toplevel;
+	wl_signal_add(&xdg_shell->events.new_toplevel, &wm.new_toplevel);
+	wm.new_toplevel_added = true;
+
+	// Server-side decorations, both protocols. xdg-decoration is the one foot
+	// and alacritty speak; GTK never adopted it and asks through the obsolete
+	// KDE protocol instead, which is why both are here (see docs/new-wm.md). The
+	// KDE one has no answer to give: its default mode is what a client is told
+	// when it creates the object, and a later request from the client is what
+	// the client gets.
+	wm.decoration_manager = wlr_xdg_decoration_manager_v1_create(wm.display, 1);
+	if (wm.decoration_manager == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create the decoration manager");
+		goto error_allocator;
+	}
+	wm.new_decoration.notify = handle_new_decoration;
+	wl_signal_add(&wm.decoration_manager->events.new_toplevel_decoration,
+		&wm.new_decoration);
+	wm.kde_decoration_manager = wlr_server_decoration_manager_create(wm.display);
+	if (wm.kde_decoration_manager == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create the KDE decoration manager");
+		goto error_allocator;
+	}
+	wlr_server_decoration_manager_set_default_mode(wm.kde_decoration_manager,
+		WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
+
+	// 4 is what this compositor arranges: the layers, the anchor, the margin,
+	// the size, the exclusive zone and the keyboard interactivity
+	struct wlr_layer_shell_v1 *layer_shell = wlr_layer_shell_v1_create(wm.display,
+		4);
+	if (layer_shell == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create the layer shell");
+		goto error_allocator;
+	}
+	wm.new_layer_surface.notify = handle_new_layer_surface;
+	wl_signal_add(&layer_shell->events.new_surface, &wm.new_layer_surface);
+	wm.new_layer_surface_added = true;
+
+	// ext-background-effect-v1: the capability says this compositor blurs a
+	// backdrop. The effect is applied here by hand from the committed region
+	// (surface_blur_region()); F3 is wlroots doing it for the common case.
+	if (wlr_ext_background_effect_manager_v1_create(wm.display, 1,
+			EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create the background-effect manager");
+		goto error_allocator;
+	}
+
+	// wp-fractional-scale-v1: the client speaks it, and the preferred scale it
+	// hears is the one output_scale sets. Without this global a client that asks
+	// for it has nothing to bind
+	(void)wlr_fractional_scale_manager_v1_create(wm.display, 1);
+
+	wm.new_output.notify = handle_new_output;
+	wl_signal_add(&wm.backend->events.new_output, &wm.new_output);
+	wm.new_output_added = true;
+
+	if (wm_mode && !wm_input_init(&wm)) {
+		wlr_log(WLR_ERROR, "fx-test: cannot set up the input");
+		goto error_allocator;
+	}
+
+	if (!wlr_backend_start(wm.backend)) {
+		wlr_log(WLR_ERROR, "fx-test: the backend did not start");
+		goto error_allocator;
+	}
+
+	// In `--wm` the channel is not the one the tests drive, so a compositor a
+	// scenario runs and one you use do not fight over the same socket
+	const char *control_path = getenv("FX_TEST_CONTROL");
+	char wm_control_path[256];
+	if (control_path == NULL && wm_mode) {
+		const char *runtime = getenv("XDG_RUNTIME_DIR");
+		snprintf(wm_control_path, sizeof(wm_control_path), "%s/fx-test-wm.sock",
+			runtime != NULL ? runtime : "/tmp");
+		control_path = wm_control_path;
+	}
+	wm.control = control_create(wm.display,
+		control_path != NULL ? control_path : DEFAULT_CONTROL);
+	if (wm.control == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot start the control channel");
+		goto error_allocator;
+	}
+	control_add_command(wm.control, "outputs", cmd_outputs, &wm);
+	control_add_command(wm.control, "spawn_client", cmd_spawn_client, &wm);
+	control_add_command(wm.control, "settle", cmd_settle, &wm);
+	control_add_command(wm.control, "move", cmd_move, &wm);
+	control_add_command(wm.control, "layout", cmd_layout, &wm);
+	control_add_command(wm.control, "animations", cmd_animations, &wm);
+	control_add_command(wm.control, "workspace", cmd_workspace, &wm);
+	control_add_command(wm.control, "gaps", cmd_gaps, &wm);
+	control_add_command(wm.control, "card", cmd_card, &wm);
+	control_add_command(wm.control, "card_clear", cmd_card_clear, &wm);
+	control_add_command(wm.control, "card_clip", cmd_card_clip, &wm);
+	control_add_command(wm.control, "card_outputs", cmd_card_outputs, &wm);
+	control_add_command(wm.control, "signal_client", cmd_signal_client, &wm);
+	control_add_command(wm.control, "focus", cmd_focus, &wm);
+	control_add_command(wm.control, "key", cmd_key, &wm);
+	control_add_command(wm.control, "pointer", cmd_pointer, &wm);
+	control_add_command(wm.control, "pointer_press", cmd_pointer_press, &wm);
+	control_add_command(wm.control, "pointer_motion", cmd_pointer_motion, &wm);
+	control_add_command(wm.control, "pointer_release", cmd_pointer_release,
+		&wm);
+	control_add_command(wm.control, "wait_mapped", cmd_wait_mapped, &wm);
+	control_add_command(wm.control, "wait_committed", cmd_wait_committed, &wm);
+	control_add_command(wm.control, "wait_popups", cmd_wait_popups, &wm);
+	control_add_command(wm.control, "add_output", cmd_add_output, &wm);
+	control_add_command(wm.control, "set_effects", cmd_set_effects, &wm);
+	control_add_command(wm.control, "animate", cmd_animate, &wm);
+	control_add_command(wm.control, "animation_clock", cmd_animation_clock, &wm);
+	control_add_command(wm.control, "set_wallpaper", cmd_set_wallpaper, &wm);
+	control_add_command(wm.control, "kill_wallpaper", cmd_kill_wallpaper, &wm);
+	control_add_command(wm.control, "blur_cache", cmd_blur_cache, &wm);
+	control_add_command(wm.control, "border", cmd_border, &wm);
+	control_add_command(wm.control, "blur_rect", cmd_blur_rect, &wm);
+	control_add_command(wm.control, "perf_start", cmd_perf_start, &wm);
+	control_add_command(wm.control, "perf_frame", cmd_perf_frame, &wm);
+	control_add_command(wm.control, "perf_stop", cmd_perf_stop, &wm);
+	control_add_command(wm.control, "corner_radii", cmd_corner_radii, &wm);
+	control_add_command(wm.control, "frame_stats", cmd_frame_stats, &wm);
+	control_add_command(wm.control, "output_transform", cmd_output_transform, &wm);
+	control_add_command(wm.control, "output_scale", cmd_output_scale, &wm);
+	// The harness and the old scenarios say dump_framebuffer; a scenario written
+	// for this project should not have to
+	control_add_command(wm.control, "dump_framebuffer", cmd_dump, &wm);
+	control_add_command(wm.control, "dump", cmd_dump, &wm);
+	// The frame it captures keeps the natural damage: the companion of `dump`
+	control_add_command(wm.control, "dump_partial", cmd_dump_partial, &wm);
+	control_add_command(wm.control, "quit", cmd_quit, &wm);
+
+	// The output is created after the listeners, so it goes through add_output().
+	// In `--wm` the backend brings its own, drawn in a window or on a connector
+	if (!wm_mode) {
+		struct wlr_output *wlr_output = wlr_headless_add_output(wm.backend,
+			env_int("FX_TEST_WIDTH", DEFAULT_WIDTH),
+			env_int("FX_TEST_HEIGHT", DEFAULT_HEIGHT));
+		if (wlr_output == NULL) {
+			wlr_log(WLR_ERROR, "fx-test: cannot create the headless output");
+			goto error_allocator;
+		}
+	}
+
+	const char *socket = wl_display_add_socket_auto(wm.display);
+	if (socket == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create the wayland socket");
+		goto error_allocator;
+	}
+	// A client started from here connects to this compositor, also when it was
+	// started inside another session and inherited that one's socket name
+	if (setenv("WAYLAND_DISPLAY", socket, 1) != 0) {
+		wlr_log(WLR_ERROR, "fx-test: cannot set WAYLAND_DISPLAY");
+		goto error_allocator;
+	}
+	// The harness reads this line to know where to connect
+	printf("fx-test: wayland %s, control %s\n", socket,
+		control_get_socket_path(wm.control));
+	fflush(stdout);
+
+	wl_display_run(wm.display);
+
+	wm_fini(&wm);
+	return 0;
+
+error_allocator:
+	wm_fini(&wm);
+	return 1;
+
+error_renderer:
+	wm_fini(&wm);
+	return 1;
+
+error_backend:
+	wm_fini(&wm);
+	return 1;
+
+error_display:
+	return 1;
+}

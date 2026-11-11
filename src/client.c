@@ -1,0 +1,369 @@
+/*
+ * A toplevel's life: the client from the moment its surface exists to the
+ * moment it goes, its decorations (server side, both protocols), and the commits
+ * that resize it or change it.
+ */
+#include "wm.h"
+
+
+
+/* What the scene is drawing, and therefore what can be focused, clicked, laid
+ * out or swapped with: the window is mapped and it is on the workspace that is
+ * on screen. Every decision about a window goes through this, so a hidden
+ * workspace needs no second list of windows — it is the same one, filtered. */
+bool client_visible(struct wm *wm, struct client *client) {
+	return client->mapped && client->workspace == wm->workspace;
+}
+
+
+
+/* Applies the effects the scenario asked for to one window, in rendering order:
+ * the blur of the backdrop, then the shadow, then the border, then the window
+ * itself. The group's children are re-created in that order every time, because
+ * the scene renders them in insertion order — and the order is dwl's, where the
+ * blur is lowered below the shadow: the blur then samples the backdrop and not
+ * the shadow, which is what makes a capture of a blurred window mean the same
+ * thing in both compositors. */
+/* wp-fractional-scale-v1: the preferred scale is the output's, and it is said to
+ * every surface that exists when the output's scale changes (cmd_output_scale)
+ * and to every surface that appears after it. wlroots remembers the scale of a
+ * surface it has seen, but a client that binds the object later starts from
+ * nothing, so this is called on each commit — notify_scale() does nothing when
+ * the value has not moved. */
+void notify_preferred_scale(struct wm *wm, struct wlr_surface *surface) {
+	if (wl_list_empty(&wm->outputs)) {
+		return;
+	}
+	struct output *output = wl_container_of(wm->outputs.next, output, link);
+	wlr_fractional_scale_v1_notify_scale(surface, output->wlr_output->scale);
+}
+
+
+
+void handle_client_map(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, map);
+	// A window that maps belongs to the workspace on screen: there is no other
+	// way to get it where you can see it, and a client that unmaps and maps
+	// again comes back to the one you are looking at
+	client->workspace = client->wm->workspace;
+	// A buffer is what gives the surface a size, and the effects are sized from it
+	wlr_log(WLR_DEBUG, "fx-test: client %d mapped (%dx%d)", client->id,
+		client->toplevel->base->surface->current.width,
+		client->toplevel->base->surface->current.height);
+	client->mapped = true;
+	if (client->wm->wm_mode && !client->placed) {
+		client->placed = true;
+		place_client(client->wm, client);
+	}
+	// A tiled window takes its place in the layout, and the others make room:
+	// the cascade is only where an unplaced window would land
+	if (client->wm->layout == LAYOUT_TILE) {
+		arrange(client->wm);
+	}
+	client_apply_effects(client);
+	// A new window fades in, if the compositor was asked to animate them
+	if (client->wm->animations_ms > 0 && client->wm->animation_supported) {
+		client_start_animation(client->wm, client, false,
+			client->wm->animations_ms);
+	}
+	// A new window takes the focus, and a scenario says otherwise with `focus`
+	wm_set_focus(client->wm, client->id);
+
+	if (client->wm->map_wait == client->id) {
+		client->wm->map_wait = 0;
+		control_reply_ok(client->wm->control, "wait_mapped");
+		control_reply_send(client->wm->control);
+	}
+}
+
+
+
+/* Every commit of the client's surface, counted, so that `wait_committed` can
+ * answer at the next one. The scene's own listener was registered first, so the
+ * damage of the commit has already been applied when this runs. */
+void handle_client_commit(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, commit);
+	struct wm *wm = client->wm;
+
+	client->commit_count++;
+
+	if (client->arrange_pending) {
+		// Its ack of the configure: the window is the size the layout asked for
+		client->arrange_pending = false;
+		if (--wm->arrange_pending == 0 && wm->arrange_reply_pending) {
+			wm->arrange_reply_pending = false;
+			control_reply_ok(wm->control, wm->arrange_reply);
+			control_reply_send(wm->control);
+		}
+	}
+
+	// The blur region of a surface with an effect object is the scene's business
+	// (F3): it follows the commit by itself, node and size. What is left for this
+	// compositor is the object appearing or going away, because that decides
+	// whether it keeps a whole-surface blur of its own — and only when it really
+	// changed, since the decorations are destroyed and rebuilt on every call and
+	// a client commits on every frame it draws
+	if (client->mapped) {
+		struct wlr_surface *surface = client->toplevel->base->surface;
+		bool has_effect = wlr_ext_background_effect_v1_get_surface_state(
+			surface) != NULL;
+		// A client that resizes (a terminal draws its own title bar, and a
+		// tiled one is configured) needs its decorations cut again for the new
+		// box: the border sized for the first one is a frame around a window that
+		// outgrew it. The box follows the window geometry, so a client that moves
+		// its own title bar counts as a change too
+		struct wlr_box box = client_frame_box(client);
+		bool resized = !wlr_box_equal(&client->effect_box, &box);
+		if (has_effect != client->has_effect_object || resized) {
+			client->has_effect_object = has_effect;
+			client_apply_effects(client);
+		}
+	}
+	// A carded window that draws again has a new picture, so the card follows
+	// it: an overview shows what the window draws, not the frame it had when
+	// the card was made. Only the window's own commits — a card does not commit
+	if (wm->card_client == client->id && client->mapped) {
+		card_build(wm, client);
+	}
+
+	if (wm->commit_wait == client->id &&
+			client->commit_count > wm->commit_wait_count) {
+		wm->commit_wait = 0;
+		control_reply_ok(wm->control, "wait_committed");
+		control_reply_send(wm->control);
+	}
+}
+
+
+
+/* A client does not map until it has been configured. The toplevel exists before
+ * the client's initial commit, and wlr_xdg_surface_schedule_configure() asserts
+ * on an uninitialized surface — so the configure is sent on that commit, which
+ * is the first moment it is legal.
+ *
+ * Without it every client waits forever, nothing maps, and the effects have
+ * nothing to attach to: a capture would only ever see an empty scene. */
+/* The client a toplevel or a surface belongs to. Both decoration protocols carry
+ * a surface, and the two are the same window. */
+struct client *client_for_toplevel(struct wm *wm,
+		struct wlr_xdg_toplevel *toplevel) {
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->toplevel == toplevel) {
+			return client;
+		}
+	}
+	return NULL;
+}
+
+
+
+/* The client asked for a decoration; this compositor answers with the server
+ * side, so the window gives up its title bar and the border around the box is the
+ * only frame. What the client paints then is the window itself, which is what
+ * makes a border at the box edge visible instead of buried under the client's own
+ * frame (docs/new-wm.md).
+ *
+ * The answer cannot be given when the decoration is created. foot and alacritty
+ * ask before their first commit, the surface is not initialized then, and
+ * wlr_xdg_surface_schedule_configure() asserts on that — the compositor dies of
+ * it. dwl guards the same call the same way (`c->surface.xdg->initialized`). The
+ * reply goes out at the first commit instead, and again whenever the client asks
+ * a second time. */
+void client_apply_decoration_mode(struct client *client) {
+	if (client->decoration == NULL || !client->toplevel->base->initialized) {
+		return;
+	}
+	client->decoration_mode = wlr_xdg_toplevel_decoration_v1_set_mode(
+		client->decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+	wlr_log(WLR_DEBUG, "fx-test: client %d: decorations server side", client->id);
+}
+
+
+
+/* data is NULL here: wlroots emits request_mode with no argument, so the
+ * decoration and the window come from the listener the client owns */
+void handle_decoration_request_mode(struct wl_listener *listener,
+		void *data) {
+	struct client *client = wl_container_of(listener, client,
+		decoration_request_mode);
+	client_apply_decoration_mode(client);
+}
+
+
+
+void handle_decoration_destroy(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, decoration_destroy);
+	// wlroots asserts both signal lists are empty right after this event, so a
+	// listener that stays is a crash, decoration or client destroyed first
+	if (client->decoration_listeners_added) {
+		wl_list_remove(&client->decoration_request_mode.link);
+		wl_list_remove(&client->decoration_destroy.link);
+		client->decoration_listeners_added = false;
+	}
+	client->decoration = NULL;
+	client->decoration_mode = WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_NONE;
+}
+
+
+
+void handle_new_decoration(struct wl_listener *listener, void *data) {
+	struct wm *wm = wl_container_of(listener, wm, new_decoration);
+	struct wlr_xdg_toplevel_decoration_v1 *decoration = data;
+
+	struct client *client = client_for_toplevel(wm, decoration->toplevel);
+	if (client == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: a decoration for an unknown toplevel");
+		return;
+	}
+	client->decoration = decoration;
+	client->decoration_request_mode.notify = handle_decoration_request_mode;
+	wl_signal_add(&decoration->events.request_mode,
+		&client->decoration_request_mode);
+	client->decoration_destroy.notify = handle_decoration_destroy;
+	wl_signal_add(&decoration->events.destroy, &client->decoration_destroy);
+	client->decoration_listeners_added = true;
+
+	client_apply_decoration_mode(client);
+}
+
+
+
+void handle_client_initial_commit(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, initial_commit);
+
+	if (!client->toplevel->base->initialized) {
+		return;
+	}
+	wl_list_remove(&client->initial_commit.link);
+	client->initial_commit_added = false;
+
+	// The surface exists now, so the decoration can be answered (a configure
+	// before this point is not allowed)
+	client_apply_decoration_mode(client);
+
+	// 0x0 is "size yourself": this WM does not arrange anything
+	wlr_xdg_toplevel_set_size(client->toplevel, 0, 0);
+	wlr_xdg_surface_schedule_configure(client->toplevel->base);
+}
+
+
+
+void handle_client_destroy(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, destroy);
+	if (client->initial_commit_added) {
+		wl_list_remove(&client->initial_commit.link);
+	}
+	if (client->decoration_listeners_added) {
+		wl_list_remove(&client->decoration_request_mode.link);
+		wl_list_remove(&client->decoration_destroy.link);
+		client->decoration_listeners_added = false;
+	}
+	wl_list_remove(&client->new_popup.link);
+	wl_list_remove(&client->map.link);
+	wl_list_remove(&client->commit.link);
+	wl_list_remove(&client->destroy.link);
+
+	// Who takes over: the window that had the focus before this one is the head
+	// of the focus order once the dead one is out of it, and it is what moves
+	// into the master column when the master is the window that went away
+	struct wm *wm = client->wm;
+	struct client *successor = NULL;
+	struct client *other;
+	wl_list_for_each(other, &wm->focus_order, focus_link) {
+		if (other != client && client_visible(wm, other)) {
+			successor = other;
+			break;
+		}
+	}
+	bool was_master = wm->clients.next == &client->link;
+
+	wl_list_remove(&client->focus_link);
+	wl_list_remove(&client->link);
+	if (was_master && successor != NULL) {
+		wl_list_remove(&successor->link);
+		wl_list_insert(&wm->clients, &successor->link);
+	}
+	if (client->arrange_pending) {
+		// Nothing will ack that configure now; the command cannot wait for it
+		client->arrange_pending = false;
+		if (--client->wm->arrange_pending == 0 &&
+				client->wm->arrange_reply_pending) {
+			client->wm->arrange_reply_pending = false;
+			control_reply_ok(client->wm->control, client->wm->arrange_reply);
+			control_reply_send(client->wm->control);
+		}
+	}
+	if (!client->wm->shutting_down && client->wm->layout == LAYOUT_TILE) {
+		// The space it had is the space the others share now
+		arrange(client->wm);
+	}
+	if (client->wm->map_wait == client->id) {
+		// The window it was waiting for is gone; the command can only be told
+		client->wm->map_wait = 0;
+	}
+	if (client->wm->commit_wait == client->id) {
+		client->wm->commit_wait = 0;
+	}
+	if (wm->focused == client->id) {
+		// The focus goes to the window that had it before this one — the same
+		// window that just moved into the master column — and to nobody when
+		// there is nothing left
+		wm_set_focus(wm, successor != NULL ? successor->id : 0);
+	}
+	if (client->wm->card_client == client->id) {
+		// A card of a window that is gone has nothing left to stand for
+		card_clear(client->wm);
+	}
+	// The group is the window and its effects. Its scene tree goes with the xdg
+	// surface, which wlroots destroys on its own, but the border, the shadow and
+	// the blur are nodes this compositor made: a client that dies — a crash, not
+	// a tidy unmap — left its frame drawn over whatever was behind it
+	if (client->group != NULL) {
+		wlr_scene_node_destroy(&client->group->node);
+		client->group = NULL;
+	}
+	free(client);
+}
+
+
+
+/* The topmost window under a point in layout coordinates, and the surface inside
+ * it: a popup or a subsurface belongs to its window and gets the pointer events.
+ * The scene decides the order — the focused window was raised — so the node under
+ * the cursor names the group the window lives in, and the group names the client.
+ * The surface comes back NULL over a decoration (a border or a shadow), which is
+ * still a window to click on. */
+struct client *client_at(struct wm *wm, double lx, double ly,
+		struct wlr_surface **surface, double *sx, double *sy) {
+	struct wlr_scene_node *node = wlr_scene_node_at(&wm->scene->tree.node,
+		lx, ly, NULL, NULL);
+	if (node == NULL) {
+		return NULL;
+	}
+	while (node->parent != NULL && node->parent != &wm->scene->tree) {
+		node = &node->parent->node;
+	}
+
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (&client->group->node != node) {
+			continue;
+		}
+		int gx, gy;
+		if (!wlr_scene_node_coords(&client->group->node, &gx, &gy)) {
+			return NULL;
+		}
+		// The group starts at the window's box, and the surface inside it may
+		// start somewhere else: the scene puts a client's surface tree at
+		// (-geometry.x, -geometry.y) so that the box is the window's frame. The
+		// point has to come back to the surface's own coordinates, or a client
+		// that draws its title bar above its buffer gets every pointer event a
+		// title bar too low — and a click at the bottom lands outside it
+		struct wlr_box box = client_box(client);
+		*surface = wlr_xdg_surface_surface_at(client->toplevel->base,
+			lx - gx + box.x, ly - gy + box.y, sx, sy);
+		return client;
+	}
+	return NULL;
+}

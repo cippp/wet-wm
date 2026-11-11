@@ -1,0 +1,81 @@
+project(
+	'new-wm',
+	'c',
+	version: '0.1.0',
+	license: 'MIT',
+	meson_version: '>=1.0.0',
+	default_options: [
+		# c23, like wlroots: its logging macros use __VA_OPT__, and with an
+		# older standard a wlr_log() call without arguments is a pedantic error
+		'c_std=c23',
+		'warning_level=3',
+		'werror=true',
+	],
+)
+
+cc = meson.get_compiler('c')
+
+wlroots_dep = dependency('wlroots-0.21')
+wayland_server_dep = dependency('wayland-server')
+pixman_dep = dependency('pixman-1')
+xkbcommon_dep = dependency('xkbcommon')
+
+add_project_arguments(
+	'-D_POSIX_C_SOURCE=200809L',
+	'-DWLR_USE_UNSTABLE',
+	'-Wno-unused-parameter',
+	language: 'c',
+)
+
+# The control channel, shared with fx-test: one library, two compositors. It
+# lives in fx-test because that is where it was written and where its own tests
+# are; the sources are compiled here directly rather than through a subproject,
+# so the two builds cannot drift into two versions of the protocol.
+control_dir = '../fx-test/lib/control'
+control_sources = files(
+	control_dir / 'control.c',
+)
+
+# wlr-layer-shell is not an upstream wayland-protocols protocol: it lives in
+# wlroots, and the server header has to be generated because wlroots' own
+# `wlr/types/wlr_layer_shell_v1.h` includes it, and the headers of an
+# uninstalled wlroots are only reachable through its pkg-config flags, which do
+# not name the directory its build puts that header in.
+wayland_protos = dependency('wayland-protocols')
+wayland_scanner_dep = dependency('wayland-scanner', native: true)
+wayland_scanner = find_program(
+	wayland_scanner_dep.get_variable('wayland_scanner'),
+	native: true,
+)
+layer_shell_xml = files('../fx-test/protocols/wlr-layer-shell-unstable-v1.xml')
+layer_shell_server_header = custom_target(
+	'wlr-layer-shell-server-header',
+	input: layer_shell_xml,
+	output: 'wlr-layer-shell-unstable-v1-protocol.h',
+	command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
+)
+
+# One file per thing the compositor does, and one header for what they share:
+# the WM, a client's life, popups, layer surfaces, outputs, the effects, the
+# card, the animation, the control channel's commands, and main.
+sources = files(
+	'src/main.c',
+	'src/wm.c',
+	'src/client.c',
+	'src/popup.c',
+	'src/layer.c',
+	'src/output.c',
+	'src/card.c',
+	'src/effects.c',
+	'src/animation.c',
+	'src/control.c',
+)
+
+new_wm_exe = executable(
+	'new-wm',
+	sources,
+	layer_shell_server_header,
+	control_sources,
+	include_directories: include_directories('src', control_dir),
+	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep],
+)

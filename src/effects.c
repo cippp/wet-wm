@@ -1,0 +1,436 @@
+/*
+ * The effects, built on the window's own node: the border that says who has
+ * the focus, the shadow, the blur of the backdrop, the rounded corners — and the
+ * boxes they are built from.
+ */
+#include "wm.h"
+
+
+static const float BORDER_FOCUSED[4] = {0.0f, 0.33f, 0.47f, 1.0f};
+
+   // #005577
+static const float BORDER_UNFOCUSED[4] = {0.27f, 0.27f, 0.27f, 1.0f};
+
+ // #444444
+// The backdrop defaults to #00ff00 (see struct wallpaper for the pattern a
+// scenario can ask for instead)
+// Blue, like dwl's test configuration, for the same reason it is blue there: a
+// black shadow on a green background cannot be told from the green channel, and
+// a scenario written for one compositor can then run on the other.
+// Blue, like dwl's test configuration, for the reason it is blue there: over a
+// green background only the blue channel says where the shadow is, and a
+// scenario written for one compositor can then assert its numbers on the other.
+static const float SHADOW_COLOR[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+
+
+
+void set_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
+		void *data) {
+	wlr_scene_buffer_set_corner_radii(buffer, *(const struct fx_corner_radii *)data);
+}
+
+
+
+bool corner_radii_is_empty(struct fx_corner_radii radii) {
+	return radii.top_left == 0 && radii.top_right == 0 &&
+		radii.bottom_right == 0 && radii.bottom_left == 0;
+}
+
+
+
+/* The frame's radii are the window's, one border width further out, so the ring
+ * has the same width around every arc. */
+struct fx_corner_radii corner_radii_grow(struct fx_corner_radii radii,
+		int grow) {
+	return corner_radii_new(radii.top_left + grow, radii.top_right + grow,
+		radii.bottom_right + grow, radii.bottom_left + grow);
+}
+
+
+
+/* Destroys the effect nodes of a client. "The effect is off" means the nodes are
+ * gone, not that they draw nothing: an invisible blur still sits in the render
+ * list and still blocks direct scanout. */
+void client_clear_border(struct client *client) {
+	for (int i = 0; i < client->border_count; i++) {
+		if (client->border[i] != NULL) {
+			wlr_scene_node_destroy(&client->border[i]->node);
+			client->border[i] = NULL;
+		}
+	}
+	client->border_count = 0;
+}
+
+
+
+void client_clear_effects(struct client *client) {
+	client_clear_border(client);
+	if (client->blur != NULL) {
+		wlr_scene_node_destroy(&client->blur->node);
+		client->blur = NULL;
+	}
+	if (client->shadow != NULL) {
+		wlr_scene_node_destroy(&client->shadow->node);
+		client->shadow = NULL;
+	}
+}
+
+
+
+/* The border is the only feedback the focus has, so it is redrawn from the
+ * focused id every time it might have changed. */
+void client_apply_focus(struct client *client) {
+	bool focused = client->id == client->wm->focused;
+	for (int i = 0; i < client->border_count; i++) {
+		wlr_scene_rect_set_color(client->border[i],
+			focused ? BORDER_FOCUSED : BORDER_UNFOCUSED);
+	}
+	if (focused) {
+		// Stacking follows the focus, as in any WM: the window you are working
+		// in is not covered by the one you are not
+		wlr_scene_node_raise_to_top(&client->group->node);
+	}
+}
+
+
+
+/* The box a window occupies, in the surface's own coordinates.
+ *
+ * It is the xdg window geometry, not the surface: a client that draws its own
+ * frame (there is no xdg-decoration here, so every client does) puts the title
+ * bar and the frame in subsurfaces that hang outside the toplevel's buffer, and
+ * says so with a window geometry larger than the surface and starting above it.
+ * foot, for one, commits 700x462 and declares (0, -26, 700, 488). The frame
+ * around the *surface* is then a frame around three quarters of the window: the
+ * title bar sticks out at the top and the client's own bottom bar at the
+ * bottom. wlroots keeps this intersection for us (update_geometry() in
+ * types/xdg_shell/wlr_xdg_surface.c), and it falls back to the surface extents
+ * for a client that never sets a geometry — which is every test client. */
+struct wlr_box client_box(struct client *client) {
+	struct wlr_xdg_surface *xdg = client->toplevel->base;
+	if (!wlr_box_empty(&xdg->geometry)) {
+		return xdg->geometry;
+	}
+	struct wlr_surface *surface = xdg->surface;
+	return (struct wlr_box){ .width = surface->current.width,
+		.height = surface->current.height };
+}
+
+
+
+/* The area the frame goes around: everything the client paints, not only the box
+ * it calls its window.
+ *
+ * A client-side decoration is a title bar in subsurfaces (foot puts them above
+ * its surface, outside the window) or a shadow drawn in the surface around the
+ * window (GTK does that, and rounds the window's corners as well). The frame
+ * around the *box* then lands inside the client's own frame: over the title bar,
+ * or inside the shadow where the client's rounded corner leaves a wedge of
+ * wallpaper between the arc and our square corner. Around the extents the frame
+ * touches none of that — the title bar is outside it, and the wedge is filled by
+ * the client's own shadow, so the rounded corner reads as deliberate.
+ *
+ * The coordinates are the group's, which start at the box: the extents are in
+ * surface coordinates, and the surface tree sits at (-geometry.x, -geometry.y)
+ * (scene_xdg_surface_update_position()). */
+struct wlr_box client_frame_box(struct client *client) {
+	struct wlr_xdg_surface *xdg = client->toplevel->base;
+	struct wlr_box frame = client_box(client);
+	frame.x = 0;
+	frame.y = 0;
+
+	struct wlr_box extents;
+	wlr_surface_get_extents(xdg->surface, &extents);
+	if (wlr_box_empty(&extents)) {
+		return frame;
+	}
+	extents.x -= xdg->geometry.x;
+	extents.y -= xdg->geometry.y;
+
+	int left = frame.x < extents.x ? frame.x : extents.x;
+	int top = frame.y < extents.y ? frame.y : extents.y;
+	int right = frame.x + frame.width > extents.x + extents.width
+		? frame.x + frame.width : extents.x + extents.width;
+	int bottom = frame.y + frame.height > extents.y + extents.height
+		? frame.y + frame.height : extents.y + extents.height;
+	return (struct wlr_box){ .x = left, .y = top, .width = right - left,
+		.height = bottom - top };
+}
+
+
+
+void client_apply_effects(struct client *client) {
+	struct wm *wm = client->wm;
+	struct wlr_surface *surface = client->toplevel->base->surface;
+	// The group is where the window box starts, not the surface: the scene puts
+	// the surface's own tree at (-geometry.x, -geometry.y) (see
+	// scene_xdg_surface_update_position() in types/scene/xdg_shell.c), so a node
+	// at (0,0) in the group is the window's top-left, title bar included. The
+	// frame may reach outside that box, which is why every node below is placed
+	// at the frame's own corner.
+	struct wlr_box box = client_frame_box(client);
+	int width = box.width;
+	int height = box.height;
+
+	client_clear_effects(client);
+	if (width <= 0 || height <= 0) {
+		return;
+	}
+
+	if (wm->shadow_sigma > 0.0f) {
+		// The node is the window grown by one sigma on each side and moved in by
+		// one: the blur ramps down inside that ring, so the shadow is strongest
+		// at the window and gone at the node's edge. dwl places its shadow the
+		// same way, which is what lets one scenario's numbers mean something on
+		// both.
+		// The shadow rounds with the window's corners, per corner: a window with
+		// one rounded corner has a shadow with one rounded corner
+		int sigma = (int)(wm->shadow_sigma + 0.5f);
+		client->shadow = wlr_scene_shadow_create(&wm->scene->tree,
+			width + 2 * sigma, height + 2 * sigma, 0, wm->shadow_sigma,
+			SHADOW_COLOR);
+		if (client->shadow != NULL) {
+			wlr_scene_shadow_set_corner_radii(client->shadow, wm->corner_radii);
+			// The window's own box is carved out of the node, as dwl carves it
+			// (patches.c, update_client_decorations()): a shadow is the ring
+			// around a window, not a plate under it. Without this the plate is
+			// opaque behind a translucent window and hides the blur, which is
+			// how a fully transparent window came out solid shadow-blue.
+			wlr_scene_shadow_set_clipped_region(client->shadow,
+				(struct clipped_region) {
+					.area = { sigma, sigma, width, height },
+					.corners = wm->corner_radii,
+				});
+			// It belongs to the window's group, behind everything else in it
+			wlr_scene_node_reparent(&client->shadow->node, client->group);
+			wlr_scene_node_set_position(&client->shadow->node,
+				box.x - sigma, box.y - sigma);
+		}
+	}
+
+	if (wm->blur_passes > 0 && wm->blur_radius > 0) {
+		// ext-background-effect-v1 is wlroots' job now: a surface with an effect
+		// object gets its blur node from the scene, the size and place of the
+		// region the client committed, and this compositor draws nothing for it
+		// (F3, types/scene/surface.c). The whole surface is the blur this WM
+		// keeps for the surfaces that did not ask for one — every other scenario
+		// draws a window like that.
+		bool has_effect = wlr_ext_background_effect_v1_get_surface_state(surface)
+			!= NULL;
+		if (!has_effect) {
+			client->blur = wlr_scene_blur_create(client->group, width, height);
+			if (client->blur != NULL) {
+				wlr_scene_node_set_position(&client->blur->node, box.x, box.y);
+			}
+		}
+		if (client->blur != NULL) {
+			// Below the shadow, as in dwl: a blur that sampled the shadow would
+			// blur the window's own shadow into its backdrop
+			wlr_scene_node_lower_to_bottom(&client->blur->node);
+			// With the cache on, the window samples the cached backdrop; without
+			// it, the scene below it, frame by frame
+			wlr_scene_blur_set_should_only_blur_bottom_layer(client->blur,
+				wm->blur_cache);
+		}
+	}
+
+	// Above the blur (a frame that is part of the backdrop makes no sense) and
+	// below the window, which is raised last.
+	const float *border_color = client->id == wm->focused ? BORDER_FOCUSED
+		: BORDER_UNFOCUSED;
+	int border = wm->border_width;
+	if (border > 0 && !corner_radii_is_empty(wm->corner_radii)) {
+		// One rect the size of the window and its border, with the window's own
+		// rounded rect cut out of it: the interior is a hole, not a plate, so a
+		// translucent window does not show the border through itself. The outer
+		// radius is the inner one plus the border width, so the ring keeps the
+		// same width all the way round, corners included. dwl draws its rounded
+		// border the same way (dwl/patches.c, update_client_decorations()).
+		struct wlr_scene_rect *ring = wlr_scene_rect_create(client->group,
+			width + 2 * border, height + 2 * border, border_color);
+		if (ring != NULL) {
+			wlr_scene_node_set_position(&ring->node,
+				box.x - border, box.y - border);
+			wlr_scene_rect_set_corner_radii(ring,
+				corner_radii_grow(wm->corner_radii, border));
+			wlr_scene_rect_set_clipped_region(ring, (struct clipped_region) {
+				.area = { border, border, width, height },
+				.corners = wm->corner_radii,
+			});
+			client->border[client->border_count++] = ring;
+		}
+	} else if (border > 0) {
+		const int strips[4][4] = {
+			// x, y, width, height, relative to the window box
+			{-border, -border, width + 2 * border, border},
+			{-border, height, width + 2 * border, border},
+			{-border, 0, border, height},
+			{width, 0, border, height},
+		};
+		for (size_t i = 0; i < sizeof(strips) / sizeof(strips[0]); i++) {
+			struct wlr_scene_rect *strip = wlr_scene_rect_create(client->group,
+				strips[i][2], strips[i][3], border_color);
+			if (strip == NULL) {
+				continue;
+			}
+			wlr_scene_node_set_position(&strip->node, box.x + strips[i][0],
+				box.y + strips[i][1]);
+			client->border[client->border_count++] = strip;
+		}
+	}
+
+	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_corner_radii,
+		&wm->corner_radii);
+
+	// The window is created before the effects, so it has to stay on top
+	wlr_scene_node_raise_to_top(&client->scene_tree->node);
+	client->effect_box = box;
+}
+
+
+
+/* A popup is configured by the compositor, not by its initial commit: without
+ * this the client never gets a size and never draws one. The configure waits for
+ * the initial commit, because the xdg surface is not initialized before it (and
+ * schedule_configure() asserts on that). */
+/* The blur follows the popup's geometry: the surface has none before its first
+ * configure, and a scenario resizes a menu the same way it resizes a window. */
+void popup_update_blur(struct popup_watch *watch) {
+	if (watch->blur == NULL) {
+		return;
+	}
+	// The popup's own geometry, relative to the parent's: the menu is what it
+	// covers. A client that draws its menu in a subsurface leaves the popup's
+	// surface with a small or empty buffer, and before the first configure
+	// there is no geometry at all — then there is nothing to size it from
+	struct wlr_box geometry = watch->popup->current.geometry;
+	if (geometry.width <= 0 || geometry.height <= 0) {
+		geometry.width = watch->popup->base->surface->current.width;
+		geometry.height = watch->popup->base->surface->current.height;
+	}
+	if (geometry.width <= 0 || geometry.height <= 0) {
+		return;
+	}
+	wlr_scene_blur_set_size(watch->blur, geometry.width, geometry.height);
+}
+
+
+
+/* Called whenever the effects change: the popup's blur exists only while the
+ * blur does, the same rule the windows follow. */
+void popup_apply_effects(struct popup_watch *watch) {
+	struct wm *wm = watch->wm;
+	bool wanted = wm->blur_passes > 0 && wm->blur_radius > 0;
+
+	if (!wanted) {
+		if (watch->blur != NULL) {
+			wlr_scene_node_destroy(&watch->blur->node);
+			watch->blur = NULL;
+		}
+		return;
+	}
+
+	if (watch->blur == NULL) {
+		watch->blur = wlr_scene_blur_create(watch->tree, 0, 0);
+		if (watch->blur == NULL) {
+			return;
+		}
+		// Below the popup's content: the menu is what is drawn over the blur
+		wlr_scene_node_lower_to_bottom(&watch->blur->node);
+	}
+	wlr_scene_blur_set_should_only_blur_bottom_layer(watch->blur,
+		wm->blur_cache);
+	popup_update_blur(watch);
+}
+
+
+
+/* The blur is sized from the surface, and the surface has no size before its
+ * first configure */
+void layer_surface_update_blur(struct layer_surface *layer_surface) {
+	if (layer_surface->blur == NULL) {
+		return;
+	}
+	struct wlr_surface *surface = layer_surface->layer_surface->surface;
+	int width = surface->current.width;
+	int height = surface->current.height;
+	if (width <= 0 || height <= 0) {
+		return;
+	}
+	// A notification can ask for a background effect too, and then the scene owns
+	// the node (layer_surface_apply_effects() keeps this one out of the way); the
+	// whole surface is what the rest get
+	wlr_scene_blur_set_size(layer_surface->blur, width, height);
+	wlr_scene_node_set_position(&layer_surface->blur->node, 0, 0);
+}
+
+
+
+/* Called whenever the effects change: a layer surface takes the same corner
+ * radius a window does, applied to its own buffer, and a blur only while the
+ * blur is on and only in the layers dwl gives one to (the top and the overlay:
+ * a background layer surface sits behind the wallpaper, so there is nothing
+ * under it to sample). */
+void layer_surface_apply_effects(struct layer_surface *layer_surface) {
+	struct wm *wm = layer_surface->wm;
+
+	// All four corners: a notification floats away from the screen edges. dwl
+	// squares the corners a panel has *on* an edge (layer_corner_radii()),
+	// which this compositor does not do yet — its layer surfaces are the ones a
+	// scenario places with a margin.
+	wlr_scene_node_for_each_buffer(&layer_surface->scene_layer->tree->node,
+		set_corner_radii, &wm->corner_radii);
+
+	bool wanted = wm->blur_passes > 0 && wm->blur_radius > 0
+		&& layer_surface->layer_surface->pending.layer
+			>= ZWLR_LAYER_SHELL_V1_LAYER_TOP;
+
+	if (!wanted) {
+		if (layer_surface->blur != NULL) {
+			wlr_scene_node_destroy(&layer_surface->blur->node);
+			layer_surface->blur = NULL;
+		}
+		return;
+	}
+
+	// A surface with an effect object has asked for a blur of its own: the scene
+	// creates and sizes that node (F3), and this one would be a second blur of
+	// the same backdrop, so it goes
+	struct wlr_surface *surface = layer_surface->layer_surface->surface;
+	if (wlr_ext_background_effect_v1_get_surface_state(surface) != NULL) {
+		if (layer_surface->blur != NULL) {
+			wlr_scene_node_destroy(&layer_surface->blur->node);
+			layer_surface->blur = NULL;
+		}
+		return;
+	}
+
+	if (layer_surface->blur == NULL) {
+		layer_surface->blur = wlr_scene_blur_create(
+			layer_surface->scene_layer->tree, 0, 0);
+		if (layer_surface->blur == NULL) {
+			return;
+		}
+		// Below the surface's own content, which the scene created first
+		wlr_scene_node_lower_to_bottom(&layer_surface->blur->node);
+	}
+	wlr_scene_blur_set_should_only_blur_bottom_layer(layer_surface->blur,
+		wm->blur_cache);
+	layer_surface_update_blur(layer_surface);
+}
+
+
+
+/* The cached backdrop is a picture of what is below it, so anything that changes
+ * what is below has to say so: dwl marks its `blur_layer` dirty from the same
+ * places (`mark_optimized_blur_dirty()`), and a cache nobody invalidates keeps
+ * showing a wallpaper that is gone.
+ */
+void mark_blur_caches_dirty(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->blur_cache != NULL) {
+			wlr_scene_optimized_blur_mark_dirty(output->blur_cache);
+		}
+	}
+}

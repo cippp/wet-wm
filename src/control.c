@@ -1,0 +1,1721 @@
+/*
+ * The control channel's commands, one function per command: the fixture's
+ * remote control. A command parses its arguments, asks the WM to do something and
+ * answers on the channel; the policy it asks for lives in the other files.
+ */
+#include "wm.h"
+
+
+
+/* Starts a program the way a scenario needs it: its own process group, so it can
+ * be killed as a tree, and Wayland backends pinned for the toolkits that would
+ * otherwise pick X11 underneath a test compositor. */
+void cmd_spawn_client(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc < 2) {
+		control_reply_err(control, argv[0], "usage: spawn_client <command>");
+		return;
+	}
+
+	char command[4096] = {0};
+	size_t len = 0;
+	for (int i = 1; i < argc; i++) {
+		int n = snprintf(command + len, sizeof(command) - len, "%s%s",
+			i > 1 ? " " : "", argv[i]);
+		if (n < 0 || (size_t)n >= sizeof(command) - len) {
+			control_reply_err(control, argv[0], "command too long");
+			return;
+		}
+		len += (size_t)n;
+	}
+
+	pid_t pid = fork();
+	if (pid < 0) {
+		control_reply_err(control, argv[0], "fork failed");
+		return;
+	}
+	if (pid == 0) {
+		setsid();
+		setenv("GDK_BACKEND", "wayland", 1);
+		setenv("MOZ_ENABLE_WAYLAND", "1", 1);
+		execl("/bin/sh", "/bin/sh", "-c", command, NULL);
+		_exit(127);
+	}
+
+	wm->spawn_pending = true;
+	wm->spawn_pgid = pid;
+	// No reply here: the ACK is the id, and only the window knows it
+}
+
+
+
+/* Answers at the next committed frame: when the ACK arrives, everything the
+ * harness asked for before it is on screen. */
+void cmd_settle(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (wm->settle_pending) {
+		control_reply_err(control, argv[0], "a settle is already pending");
+		return;
+	}
+	if (wl_list_empty(&wm->outputs)) {
+		control_reply_err(control, argv[0], "no output");
+		return;
+	}
+
+	struct output *output = wl_container_of(wm->outputs.next, output, link);
+
+	// Damage the whole output: a frame with nothing damaged is not committed at
+	// all, so "wait for the next commit" would never answer. The damage is also
+	// what the harness wants — when the ACK arrives, everything before it has
+	// been rendered.
+	pixman_region32_t whole;
+	pixman_region32_init_rect(&whole, 0, 0, output->wlr_output->width,
+		output->wlr_output->height);
+	wlr_scene_output_damage(output->scene_output, &whole);
+	pixman_region32_fini(&whole);
+
+	wm->settle_pending = true;
+	wm->settle_output = output->wlr_output;
+	wlr_output_schedule_frame(output->wlr_output);
+}
+
+
+
+struct client *find_client(struct wm *wm, int id) {
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->id == id) {
+			return client;
+		}
+	}
+	return NULL;
+}
+
+
+
+/*
+ * signal_client <id> <USR1|USR2|HUP|TERM|number> [commit]
+ *
+ * The test client commits a buffer of another color on SIGUSR1: this is how a
+ * scenario changes the content of a window without depending on time. The
+ * signal goes to the process, not to its group, so a client that forked keeps
+ * its own handler.
+ *
+ * `commit` makes the command answer at the client's next commit instead of
+ * immediately. A separate `wait_committed` is a race: the commit that the
+ * signal triggers can reach the compositor between the reply and the next
+ * command, and the wait would then be for a commit that has already happened.
+ */
+void cmd_signal_client(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 3 && argc != 4) {
+		control_reply_err(control, argv[0],
+			"usage: %s <id> <USR1|USR2|HUP|TERM|number> [commit]", argv[0]);
+		return;
+	}
+	bool wait_commit = argc == 4 && strcmp(argv[3], "commit") == 0;
+	if (argc == 4 && !wait_commit) {
+		control_reply_err(control, argv[0], "unknown argument: %s", argv[3]);
+		return;
+	}
+	struct client *client = find_client(wm, atoi(argv[1]));
+	if (client == NULL) {
+		control_reply_err(control, argv[0], "no client %s", argv[1]);
+		return;
+	}
+
+	int signo;
+	if (strcmp(argv[2], "USR1") == 0) {
+		signo = SIGUSR1;
+	} else if (strcmp(argv[2], "USR2") == 0) {
+		signo = SIGUSR2;
+	} else if (strcmp(argv[2], "HUP") == 0) {
+		signo = SIGHUP;
+	} else if (strcmp(argv[2], "TERM") == 0) {
+		signo = SIGTERM;
+	} else {
+		signo = atoi(argv[2]);
+	}
+	if (signo <= 0) {
+		control_reply_err(control, argv[0], "unknown signal: %s", argv[2]);
+		return;
+	}
+	if (client->pid <= 0) {
+		control_reply_err(control, argv[0], "client %s has no pid", argv[1]);
+		return;
+	}
+	if (wait_commit) {
+		if (wm->commit_wait != 0) {
+			control_reply_err(control, argv[0],
+				"another commit is already waited for");
+			return;
+		}
+		// Armed before the signal, and answered by handle_client_commit()
+		wm->commit_wait = client->id;
+		wm->commit_wait_count = client->commit_count;
+	}
+	if (kill(client->pid, signo) != 0) {
+		wm->commit_wait = 0;
+		control_reply_err(control, argv[0], "%d: %s", client->pid,
+			strerror(errno));
+		return;
+	}
+	if (!wait_commit) {
+		control_reply_ok(control, argv[0]);
+	}
+}
+
+
+
+/* Puts a window at a position, decorations included: they are children of the
+ * client's group, so they follow without a second command. */
+void cmd_move(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 4) {
+		control_reply_err(control, argv[0], "usage: move <id> <x> <y>");
+		return;
+	}
+	struct client *client = find_client(wm, atoi(argv[1]));
+	if (client == NULL) {
+		control_reply_err(control, argv[0], "no client %s", argv[1]);
+		return;
+	}
+
+	wlr_scene_node_set_position(&client->group->node, atoi(argv[2]),
+		atoi(argv[3]));
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* Rounding towards the nearest pixel, symmetric for negative offsets: at scale
+ * 1 (from == to) it is the identity, which is what makes a card at the window's
+ * own rect exact rather than nearly exact. */
+int scale_round(int value, int from, int to) {
+	if (from <= 0) {
+		return value;
+	}
+	int64_t scaled = (int64_t)value * to;
+	if (scaled >= 0) {
+		return (int)((scaled + from / 2) / from);
+	}
+	return (int)-((-scaled + from / 2) / from);
+}
+
+
+
+/* `card <id> <x> <y> <w> <h>`: the window's content at that rect, with the
+ * window itself hidden — the overview's primitive. At `w`x`h` equal to the
+ * window's own size the card is the window picture for picture, and it stays
+ * live: every commit of the window rebuilds it at the same rect. This is what
+ * makes a zoom of cards a zoom of live content. */
+void cmd_card(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 6) {
+		control_reply_err(control, argv[0],
+			"usage: card <id> <x> <y> <w> <h>");
+		return;
+	}
+	struct client *client = find_client(wm, atoi(argv[1]));
+	if (client == NULL) {
+		control_reply_err(control, argv[0], "no client %s", argv[1]);
+		return;
+	}
+	int width = atoi(argv[4]);
+	int height = atoi(argv[5]);
+	if (width <= 0 || height <= 0) {
+		control_reply_err(control, argv[0],
+			"usage: card <id> <x> <y> <w> <h>");
+		return;
+	}
+
+	// The window's own extent is what the card's rect scales from: `--size` on
+	// the client, not the buffer, which a scaled surface makes larger
+	struct wlr_surface *surface = client->toplevel->base->surface;
+	int window_width = surface->current.width;
+	int window_height = surface->current.height;
+	if (window_width <= 0 || window_height <= 0) {
+		control_reply_err(control, argv[0],
+			"client %s has no size to make a card of", argv[1]);
+		return;
+	}
+
+	card_clear(wm);
+	wm->card_client = client->id;
+	wm->card_x = atoi(argv[2]);
+	wm->card_y = atoi(argv[3]);
+	wm->card_width = width;
+	wm->card_height = height;
+
+	// The window is the card now; hiding the group hides its effects with it
+	wlr_scene_node_set_enabled(&client->group->node, false);
+	if (!card_build(wm, client)) {
+		// Nothing was drawn yet, so there is no card to make
+		card_clear(wm);
+		control_reply_err(control, argv[0],
+			"client %s has no buffer to make a card of", argv[1]);
+		return;
+	}
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* `card_clear`: the card goes and the window comes back as it was */
+void cmd_card_clear(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 1) {
+		control_reply_err(control, argv[0], "usage: card_clear");
+		return;
+	}
+	card_clear(wm);
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* `card_outputs`: where the card's first buffer stands, as the scene reports it
+ * -- how many outputs it is on, how many times that changed, and the names now.
+ * This is what a client sees as enter/leave, so it is how a clip taking the card
+ * off an output is checked. */
+void cmd_card_outputs(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+	struct card_track *track = &wm->card_track;
+
+	if (argc != 1) {
+		control_reply_err(control, argv[0], "usage: card_outputs");
+		return;
+	}
+	if (track->buffer == NULL) {
+		control_reply_err(control, argv[0], "no card buffer to report");
+		return;
+	}
+
+	control_reply(control, "card outputs=%d updates=%d names=%s\n",
+		track->outputs, track->updates, track->names);
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* `card_clip <x> <y> <w> <h>` / `card_clip off`: the card, cut to that rect in
+ * its own coordinates. The card's root is a tree, so the clip goes on the tree's
+ * node and the whole card follows it — the snapshot cut to an output, without a
+ * node per part. The compositor keeps it, because a window commit rebuilds the
+ * card and the clip has to be back on the new tree. */
+void cmd_card_clip(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (wm->card == NULL) {
+		control_reply_err(control, argv[0], "no card");
+		return;
+	}
+
+	if (argc == 2 && strcmp(argv[1], "off") == 0) {
+		wm->card_clip_set = false;
+		wlr_scene_node_set_clip_region(&wm->card->node, NULL);
+		control_reply_ok(control, argv[0]);
+		return;
+	}
+
+	if (argc != 5 || atoi(argv[3]) <= 0 || atoi(argv[4]) <= 0) {
+		control_reply_err(control, argv[0],
+			"usage: card_clip <x> <y> <w> <h>|off");
+		return;
+	}
+
+	struct wlr_box clip = {
+		.x = atoi(argv[1]),
+		.y = atoi(argv[2]),
+		.width = atoi(argv[3]),
+		.height = atoi(argv[4]),
+	};
+	wm->card_clip = clip;
+	wm->card_clip_set = true;
+
+	pixman_region32_t region;
+	pixman_region32_init_rect(&region, clip.x, clip.y, clip.width,
+		clip.height);
+	wlr_scene_node_set_clip_region(&wm->card->node, &region);
+	pixman_region32_fini(&region);
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* Answers when the client has actually mapped, not when it exists: spawn_client
+ * returns on the toplevel, and a window only has pixels after its first buffer.
+ * A scenario that captures straight after spawn_client would otherwise capture
+ * an empty output and pass for the wrong reason. */
+void cmd_wait_mapped(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: wait_mapped <id>");
+		return;
+	}
+	int id = atoi(argv[1]);
+	struct client *client = find_client(wm, id);
+	// A layer surface is not a client, but a scenario waits for it the same way
+	struct layer_surface *layer_surface = client == NULL
+		? find_layer_surface(wm, id) : NULL;
+	if (client == NULL && layer_surface == NULL) {
+		control_reply_err(control, argv[0], "no client %s", argv[1]);
+		return;
+	}
+	if ((client != NULL && client->mapped)
+			|| (layer_surface != NULL && layer_surface->mapped)) {
+		control_reply_ok(control, argv[0]);
+		return;
+	}
+	if (wm->map_wait != 0) {
+		control_reply_err(control, argv[0], "another window is already waited for");
+		return;
+	}
+
+	wm->map_wait = id;
+	// Answered at the map, by handle_client_map()
+}
+
+
+
+/* Answers at the client's next surface commit. `signal_client` returns when the
+ * signal has been sent, not when the client has redrawn itself, so a scenario
+ * that wants to look at the damage of the new buffer waits for this first. */
+void cmd_wait_committed(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: wait_committed <id>");
+		return;
+	}
+	struct client *client = find_client(wm, atoi(argv[1]));
+	if (client == NULL) {
+		control_reply_err(control, argv[0], "no client %s", argv[1]);
+		return;
+	}
+	if (wm->commit_wait != 0) {
+		control_reply_err(control, argv[0], "another commit is already waited for");
+		return;
+	}
+
+	wm->commit_wait = client->id;
+	wm->commit_wait_count = client->commit_count;
+	// Answered at the commit, by handle_client_commit()
+}
+
+
+
+/* The two buttons that mean something to a scenario, by name: the numbers are
+ * the kernel's (272, 273) and nobody remembers those */
+uint32_t parse_button(const char *name) {
+	if (strcmp(name, "left") == 0) {
+		return BTN_LEFT;
+	}
+	if (strcmp(name, "right") == 0) {
+		return BTN_RIGHT;
+	}
+	return (uint32_t)atoi(name);
+}
+
+
+
+void cmd_pointer_press(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc < 4 || argc > 5) {
+		control_reply_err(control, argv[0],
+			"usage: %s <x> <y> <left|right|button> [super]" , argv[0]);
+		return;
+	}
+	int lx = atoi(argv[1]), ly = atoi(argv[2]);
+	uint32_t button = parse_button(argv[3]);
+	bool super = argc == 5 && strcmp(argv[4], "super") == 0;
+
+	if (wm->cursor != NULL) {
+		wlr_cursor_warp(wm->cursor, NULL, lx, ly);
+	}
+	process_cursor_motion_at(wm, lx, ly, 0);
+
+	bool held = wm->super_held;
+	wm->super_held = super;
+	pointer_button(wm, 0, button, WL_POINTER_BUTTON_STATE_PRESSED);
+	wm->super_held = held;
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+void cmd_pointer_motion(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 3) {
+		control_reply_err(control, argv[0], "usage: %s <x> <y>", argv[0]);
+		return;
+	}
+	int lx = atoi(argv[1]), ly = atoi(argv[2]);
+	if (wm->cursor != NULL) {
+		wlr_cursor_warp(wm->cursor, NULL, lx, ly);
+	}
+	process_cursor_motion_at(wm, lx, ly, 0);
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+void cmd_pointer_release(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0],
+			"usage: %s <left|right|button>", argv[0]);
+		return;
+	}
+	pointer_button(wm, 0, parse_button(argv[1]),
+		WL_POINTER_BUTTON_STATE_RELEASED);
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/*
+ * wait_popups <count>
+ *
+ * Answers when exactly that many popups are alive: a scenario that opens or
+ * closes a menu waits for the count, not for a sleep, because the client's
+ * change reaches the compositor asynchronously.
+ */
+void cmd_wait_popups(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: %s <count>", argv[0]);
+		return;
+	}
+	int count = atoi(argv[1]);
+	if (count < 0) {
+		control_reply_err(control, argv[0], "a popup count cannot be negative");
+		return;
+	}
+	if (wm->popup_wait >= 0) {
+		control_reply_err(control, argv[0],
+			"another popup count is already waited for");
+		return;
+	}
+
+	wm->popup_wait = count;
+	// Answered now if the count already matches, otherwise when a popup goes or
+	// arrives (check_popup_wait())
+	check_popup_wait(wm);
+}
+
+
+
+/* The window's corners separately: `corner_radii <tl> <tr> <br> <bl>`. With all
+ * four equal (every real window) `set_effects radius` is enough; a scenario that
+ * rotates the output needs them different, since a shape with four equal corners
+ * looks the same whichever way a corner is mapped. */
+void cmd_corner_radii(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 5) {
+		control_reply_err(control, argv[0], "usage: %s <tl> <tr> <br> <bl>",
+			argv[0]);
+		return;
+	}
+	for (int i = 1; i < 5; i++) {
+		if (atoi(argv[i]) < 0) {
+			control_reply_err(control, argv[0], "a radius cannot be negative");
+			return;
+		}
+	}
+
+	wm->corner_radii = corner_radii_new(atoi(argv[1]), atoi(argv[2]),
+		atoi(argv[3]), atoi(argv[4]));
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		client_apply_effects(client);
+	}
+	// A notification rounds with the same radii the windows do
+	struct layer_surface *layer_surface;
+	wl_list_for_each(layer_surface, &wm->layer_surfaces, link) {
+		layer_surface_apply_effects(layer_surface);
+		layer_surface_update_blur(layer_surface);
+	}
+
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* Rotates every output. The scene is not touched: the renderer maps scene
+ * coordinates into the rotated buffer, and with them the corner radii. */
+bool transform_from_name(const char *name, enum wl_output_transform *out) {
+	static const struct {
+		const char *name;
+		enum wl_output_transform transform;
+	} names[] = {
+		{"normal", WL_OUTPUT_TRANSFORM_NORMAL},
+		{"90", WL_OUTPUT_TRANSFORM_90},
+		{"180", WL_OUTPUT_TRANSFORM_180},
+		{"270", WL_OUTPUT_TRANSFORM_270},
+		{"flipped", WL_OUTPUT_TRANSFORM_FLIPPED},
+		{"flipped-90", WL_OUTPUT_TRANSFORM_FLIPPED_90},
+		{"flipped-180", WL_OUTPUT_TRANSFORM_FLIPPED_180},
+		{"flipped-270", WL_OUTPUT_TRANSFORM_FLIPPED_270},
+	};
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		if (strcmp(names[i].name, name) == 0) {
+			*out = names[i].transform;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+
+void cmd_output_transform(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+	enum wl_output_transform transform;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0],
+			"usage: output_transform <normal|90|180|270|flipped[-90|-180|-270]>");
+		return;
+	}
+	if (!transform_from_name(argv[1], &transform)) {
+		control_reply_err(control, argv[0], "no transform %s", argv[1]);
+		return;
+	}
+
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		struct wlr_output_state state;
+		wlr_output_state_init(&state);
+		wlr_output_state_set_transform(&state, transform);
+		if (!wlr_output_commit_state(output->wlr_output, &state)) {
+			wlr_output_state_finish(&state);
+			control_reply_err(control, argv[0], "%s: the transform was rejected",
+				output->wlr_output->name);
+			return;
+		}
+		wlr_output_state_finish(&state);
+
+		// The next frame is drawn from scratch: the transform changes every
+		// coordinate in the buffer, so nothing of the last one survives
+		pixman_region32_t whole;
+		pixman_region32_init_rect(&whole, 0, 0, output->wlr_output->width,
+			output->wlr_output->height);
+		wlr_scene_output_damage(output->scene_output, &whole);
+		pixman_region32_fini(&whole);
+	}
+
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* The device pixels one logical unit of the output is worth. Everything this
+ * compositor is configured with — a window's size, a corner radius, a blur
+ * region — is in logical coordinates, and the capture is made of device pixels,
+ * so this is what a scenario sets to make the two differ. Fractional on purpose:
+ * 1.5 is the scale a high-density screen asks for, and it is where a truncation
+ * shows as a corner that is a pixel short. */
+void cmd_output_scale(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: output_scale <scale>");
+		return;
+	}
+	char *end = NULL;
+	double scale = strtod(argv[1], &end);
+	if (end == argv[1] || *end != '\0' || scale < 0.5 || scale > 4.0) {
+		control_reply_err(control, argv[0], "%s is not a scale between 0.5 and 4",
+			argv[1]);
+		return;
+	}
+
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		struct wlr_output_state state;
+		wlr_output_state_init(&state);
+		wlr_output_state_set_scale(&state, scale);
+		if (!wlr_output_commit_state(output->wlr_output, &state)) {
+			wlr_output_state_finish(&state);
+			control_reply_err(control, argv[0], "%s: the scale was rejected",
+				output->wlr_output->name);
+			return;
+		}
+		wlr_output_state_finish(&state);
+
+		// Every logical coordinate lands on a different device pixel now
+		pixman_region32_t whole;
+		pixman_region32_init_rect(&whole, 0, 0, output->wlr_output->width,
+			output->wlr_output->height);
+		wlr_scene_output_damage(output->scene_output, &whole);
+		pixman_region32_fini(&whole);
+	}
+
+	// The clients that asked get told, the way a real compositor tells them: the
+	// preferred scale is the output's, and the client picks its buffer scale
+	// from it (test-toplevel's --fractional-scale)
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		wlr_fractional_scale_v1_notify_scale(
+			client->toplevel->base->surface, scale);
+	}
+	struct layer_surface *layer_surface;
+	wl_list_for_each(layer_surface, &wm->layer_surfaces, link) {
+		wlr_fractional_scale_v1_notify_scale(
+			layer_surface->layer_surface->surface, scale);
+	}
+
+	// The cached backdrop is a texture of a size it no longer has
+	mark_blur_caches_dirty(wm);
+
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* Parses a #RRGGBB (the # is optional) into XRGB8888. */
+bool parse_rgb(const char *text, uint32_t *out) {
+	const char *digits = text[0] == '#' ? text + 1 : text;
+	char *end = NULL;
+	unsigned long value = strtoul(digits, &end, 16);
+	if (*digits == '\0' || (end != NULL && *end != '\0') || value > 0xffffff) {
+		return false;
+	}
+	*out = (uint32_t)value;
+	return true;
+}
+
+
+
+/*
+ * set_wallpaper solid <RRGGBB>
+ * set_wallpaper checker <cell> <RRGGBB> <RRGGBB>
+ *
+ * Replaces the backdrop of every output. A blur of a uniform colour is a uniform
+ * colour: a scenario that wants to see whether the blur sampled what is behind a
+ * window needs a pattern, and the 16 px checker is dwl's test wallpaper.
+ *
+ * The old node is destroyed instead of being redrawn into: the scene then
+ * damages what it covered, and the blur sees the change as it sees any other
+ * backdrop change — a cached blur that does not refresh here is the finding, not
+ * something to paper over by invalidating the cache from the command.
+ */
+void cmd_set_wallpaper(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+	struct wallpaper wallpaper;
+
+	if (argc == 3 && strcmp(argv[1], "solid") == 0) {
+		if (!parse_rgb(argv[2], &wallpaper.a)) {
+			control_reply_err(control, argv[0], "%s is not #RRGGBB", argv[2]);
+			return;
+		}
+		wallpaper.cell = 0;
+		wallpaper.b = wallpaper.a;
+	} else if (argc == 5 && strcmp(argv[1], "checker") == 0) {
+		wallpaper.cell = atoi(argv[2]);
+		if (wallpaper.cell <= 0) {
+			control_reply_err(control, argv[0], "the cell must be positive");
+			return;
+		}
+		if (!parse_rgb(argv[3], &wallpaper.a)
+				|| !parse_rgb(argv[4], &wallpaper.b)) {
+			control_reply_err(control, argv[0], "the colours must be #RRGGBB");
+			return;
+		}
+	} else {
+		control_reply_err(control, argv[0],
+			"usage: %s solid <RRGGBB> | %s checker <cell> <RRGGBB> <RRGGBB>",
+			argv[0], argv[0]);
+		return;
+	}
+
+	wm->wallpaper = wallpaper;
+	wm->wallpaper_set = true;
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->background != NULL) {
+			wlr_scene_node_destroy(&output->background->node);
+			output->background = NULL;
+		}
+		struct wlr_box box;
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+		if (output->background_tree == NULL) {
+			continue;
+		}
+		output->background = wallpaper_create(wm, output->background_tree, &box);
+		if (output->background == NULL) {
+			control_reply_err(control, argv[0], "%s: the wallpaper was rejected",
+				output->wlr_output->name);
+			return;
+		}
+	}
+	mark_blur_caches_dirty(wm);
+
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/*
+ * kill_wallpaper
+ *
+ * Removes the backdrop without replacing it, which is what a scenario needs to
+ * test a blur cache: the screen goes black, and a cache that kept the old
+ * wallpaper is a picture of a screen that no longer exists. dwl has the same
+ * command for the same reason — its wallpaper is a layer-shell client that can
+ * die, and a cached blur kept its colours.
+ */
+void cmd_kill_wallpaper(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 1) {
+		control_reply_err(control, argv[0], "usage: %s", argv[0]);
+		return;
+	}
+
+	wm->wallpaper_set = false;
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->background != NULL) {
+			wlr_scene_node_destroy(&output->background->node);
+			output->background = NULL;
+		}
+	}
+	mark_blur_caches_dirty(wm);
+
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/*
+ * perf_start
+ * perf_frame <x> <y> <width> <height>
+ * perf_stop <path>
+ *
+ * What one frame costs, measured rather than guessed. `perf_frame` damages the
+ * given rectangle, schedules a frame and answers at its commit; the render time
+ * of that frame is the one the renderer reports, GPU included, and it is read on
+ * the frame after it. `perf_start` begins recording, `perf_stop` writes the
+ * samples (nanoseconds, one per line) and answers with how many there are.
+ *
+ * The same three commands as dwl's control channel, because a number is only
+ * comparable with another when the thing being timed is the same: a scenario
+ * here and a scenario there measure the renderer, not their own harness.
+ */
+void cmd_perf_start(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 1) {
+		control_reply_err(control, argv[0], "usage: %s", argv[0]);
+		return;
+	}
+
+	// The timers of the previous workload may still be in flight: wait for them
+	// and throw their readings away, so the first sample is the first frame of
+	// this workload
+	wm->perf_sampling = false;
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		for (int i = 0; i < PERF_TIMERS; i++) {
+			perf_timer_release(wm, &output->perf_timers[i]);
+		}
+		output->perf_next = 0;
+	}
+
+	wm->perf_sample_count = 0;
+	wm->perf_sampling = true;
+
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+void cmd_perf_frame(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 5) {
+		control_reply_err(control, argv[0],
+			"usage: %s <x> <y> <width> <height>", argv[0]);
+		return;
+	}
+	if (wm->perf_pending) {
+		control_reply_err(control, argv[0], "a frame is already pending");
+		return;
+	}
+	if (wl_list_empty(&wm->outputs)) {
+		control_reply_err(control, argv[0], "no output");
+		return;
+	}
+
+	int x = atoi(argv[1]);
+	int y = atoi(argv[2]);
+	int width = atoi(argv[3]);
+	int height = atoi(argv[4]);
+	if (width <= 0 || height <= 0) {
+		control_reply_err(control, argv[0], "the rectangle has to have an area");
+		return;
+	}
+
+	struct output *output = wl_container_of(wm->outputs.next, output, link);
+	pixman_region32_t damage;
+	pixman_region32_init_rect(&damage, x, y, width, height);
+	wlr_scene_output_damage(output->scene_output, &damage);
+	pixman_region32_fini(&damage);
+
+	wm->perf_output = output->wlr_output;
+	wm->perf_pending = true;
+	// Answered at the commit of the frame, by handle_output_commit()
+	wlr_output_schedule_frame(output->wlr_output);
+}
+
+
+
+void cmd_perf_stop(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: %s <path>", argv[0]);
+		return;
+	}
+
+	// The last few frames are still on the GPU: their readings are the last
+	// samples of the workload, so they are waited for here rather than lost
+	wm->perf_sampling = false;
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		for (int i = 0; i < PERF_TIMERS; i++) {
+			perf_timer_release(wm, &output->perf_timers[i]);
+		}
+	}
+
+	FILE *file = fopen(argv[1], "w");
+	if (file == NULL) {
+		control_reply_err(control, argv[0], "%s: %s", argv[1], strerror(errno));
+		return;
+	}
+	for (int i = 0; i < wm->perf_sample_count; i++) {
+		fprintf(file, "%" PRId64 "\n", wm->perf_samples[i]);
+	}
+	fclose(file);
+
+	control_reply(control, "%s: %d samples\n", argv[0], wm->perf_sample_count);
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/*
+ * blur_cache <0|1>
+ *
+ * Makes every window's blur sample the cached blurred backdrop instead of
+ * re-blurring the scene behind it every frame: the compositor keeps one
+ * `wlr_scene_optimized_blur` per output, above the wallpaper and below every
+ * window, exactly as dwl keeps a `blur_layer` per monitor and gives a tiled
+ * window's blur the bottom layer only. With 0 the node is destroyed, so a
+ * scenario that turns the cache off gets the path the other scenarios use.
+ *
+ * `should_only_blur_bottom_layer` is what asks the renderer for the cached
+ * image; the cache is a picture of what is below it, so `set_wallpaper` and
+ * `kill_wallpaper` mark it dirty.
+ */
+void cmd_blur_cache(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2 || (strcmp(argv[1], "0") != 0 && strcmp(argv[1], "1") != 0)) {
+		control_reply_err(control, argv[0], "usage: %s <0|1>", argv[0]);
+		return;
+	}
+	bool enable = strcmp(argv[1], "1") == 0;
+	if (enable == wm->blur_cache) {
+		control_reply_ok(control, argv[0]);
+		return;
+	}
+	wm->blur_cache = enable;
+
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (!enable) {
+			if (output->blur_cache != NULL) {
+				wlr_scene_node_destroy(&output->blur_cache->node);
+				output->blur_cache = NULL;
+			}
+			continue;
+		}
+
+		if (output->blur_cache != NULL) {
+			continue;
+		}
+		struct wlr_box box;
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+		output->blur_cache = wlr_scene_optimized_blur_create(&wm->scene->tree,
+			box.width, box.height);
+		if (output->blur_cache == NULL) {
+			control_reply_err(control, argv[0], "%s: no cached backdrop",
+				output->wlr_output->name);
+			return;
+		}
+		wlr_scene_node_set_position(&output->blur_cache->node, box.x, box.y);
+	}
+
+	// The cache is created last, so it lands above the windows that already
+	// exist: raising them in list order puts it back where it belongs (above
+	// the wallpaper, below every window) without disturbing their order
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (enable) {
+			wlr_scene_node_raise_to_top(&client->group->node);
+		}
+		if (client->blur != NULL) {
+			wlr_scene_blur_set_should_only_blur_bottom_layer(client->blur,
+				enable);
+		}
+	}
+	if (wm->blur_rect != NULL) {
+		wlr_scene_blur_set_should_only_blur_bottom_layer(wm->blur_rect,
+			enable);
+	}
+	// A popup's blur samples the cache the same way a window's does
+	struct popup_watch *watch;
+	wl_list_for_each(watch, &wm->popup_watches, link) {
+		if (watch->blur != NULL) {
+			wlr_scene_blur_set_should_only_blur_bottom_layer(watch->blur,
+				enable);
+		}
+	}
+
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/*
+ * border <px>
+ *
+ * How wide the opaque ring around a window is, in pixels; 0 draws none. The
+ * ring is redrawn from scratch for every window, so a scenario can change it
+ * at any time. It exists because the ring is the simplest node an opaque node
+ * above a blur cache can put in the way: the wider it is, the more of the
+ * backdrop the cache's fill cannot find in the buffer.
+ */
+void cmd_border(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: %s <px>", argv[0]);
+		return;
+	}
+	int width = atoi(argv[1]);
+	if (width < 0) {
+		control_reply_err(control, argv[0], "a border cannot be negative");
+		return;
+	}
+
+	wm->border_width = width;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		client_apply_effects(client);
+	}
+
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/*
+ * blur_rect <x> <y> <w> <h>
+ * blur_rect off
+ *
+ * A blur node with nothing drawn over it. Every other blur here belongs to a
+ * window, a popup or a layer surface, and the surface is then composited over
+ * it — and that composition is where the two renderers legitimately disagree
+ * (docs/design-decisions/renderer-divergences.md, row 4), so a comparison of
+ * the blur itself needs a node nothing covers. The blur parameters come from
+ * `set_effects`, as they do for every other node.
+ */
+void cmd_blur_rect(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (wm->blur_rect != NULL) {
+		wlr_scene_node_destroy(&wm->blur_rect->node);
+		wm->blur_rect = NULL;
+	}
+	if (argc == 2 && strcmp(argv[1], "off") == 0) {
+		control_reply_ok(control, argv[0]);
+		return;
+	}
+	if (argc != 5) {
+		control_reply_err(control, argv[0],
+			"usage: %s <x> <y> <w> <h> | off", argv[0]);
+		return;
+	}
+
+	int width = atoi(argv[3]), height = atoi(argv[4]);
+	if (width <= 0 || height <= 0) {
+		control_reply_err(control, argv[0], "%s: an empty rect", argv[0]);
+		return;
+	}
+	// Created last, so it lands above the wallpaper and above the windows that
+	// exist: it is the topmost thing in the scene on purpose
+	wm->blur_rect = wlr_scene_blur_create(&wm->scene->tree, width, height);
+	if (wm->blur_rect == NULL) {
+		control_reply_err(control, argv[0], "%s: no blur node", argv[0]);
+		return;
+	}
+	wlr_scene_node_set_position(&wm->blur_rect->node, atoi(argv[1]),
+		atoi(argv[2]));
+	wlr_scene_blur_set_should_only_blur_bottom_layer(wm->blur_rect,
+		wm->blur_cache);
+
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/*
+ * frame_stats [output]
+ *
+ * What the renderer counted for this output: the effect draws it had to skip
+ * and, the one a scenario asserts on, `fx_bytes` — the bytes of effect images
+ * it still holds. The images go back after a run of frames in which no effect
+ * asked for them (FX_RELEASE_AFTER_DISABLED_FRAMES), so a scenario that turns
+ * every effect off and then renders that many frames sees this number reach 0:
+ * that is the "no cost when the effects are off" half of the guarantee, the
+ * pixels being the other half.
+ */
+void cmd_frame_stats(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc > 2) {
+		control_reply_err(control, argv[0], "usage: %s [output]", argv[0]);
+		return;
+	}
+	struct output *match = NULL;
+	wl_list_for_each(match, &wm->outputs, link) {
+		if (argc == 1 || strcmp(match->wlr_output->name, argv[1]) == 0) {
+			break;
+		}
+		match = NULL;
+	}
+	if (match == NULL) {
+		control_reply_err(control, argv[0], "no output %s",
+			argc == 1 ? "" : argv[1]);
+		return;
+	}
+
+	struct wlr_frame_stats *stats = wlr_output_frame_stats(match->wlr_output);
+	if (stats == NULL) {
+		control_reply_err(control, argv[0], "no statistics for %s",
+			match->wlr_output->name);
+		return;
+	}
+
+	// The effect nodes this compositor is holding. `fx_bytes` says whether the
+	// renderer still keeps images for them, which is a different question: a
+	// node left in the tree draws nothing and holds no image at 0 passes, but
+	// it is an entry of the render list all the same, and the render list is
+	// what scanout is decided from. `set_effects` has to leave none behind.
+	int effect_nodes = 0;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		effect_nodes += (client->blur != NULL) + (client->shadow != NULL);
+	}
+	struct popup_watch *watch;
+	wl_list_for_each(watch, &wm->popup_watches, link) {
+		effect_nodes += watch->blur != NULL;
+	}
+	struct layer_surface *layer_surface;
+	wl_list_for_each(layer_surface, &wm->layer_surfaces, link) {
+		effect_nodes += layer_surface->blur != NULL;
+	}
+	effect_nodes += wm->blur_rect != NULL;
+
+	control_reply(control, "fx_bytes %zu\neffect_nodes %d\nblur_zero_radius %"
+		PRIu64 "\nblur_no_blend %" PRIu64 "\nshadow_no_node %" PRIu64
+		"\ncorner_no_round %" PRIu64 "\n",
+		stats->fx_bytes, effect_nodes, stats->blur_zero_radius,
+		stats->blur_no_blend, stats->shadow_no_node, stats->corner_no_round);
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* Gives the focus to a client: its border turns blue, it goes to the top of the
+ * stack, and every other border turns grey. 0 drops the focus entirely. */
+void cmd_focus(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: focus <id>");
+		return;
+	}
+	int id = atoi(argv[1]);
+	if (id != 0 && find_client(wm, id) == NULL) {
+		control_reply_err(control, argv[0], "no client %s", argv[1]);
+		return;
+	}
+
+	wm_set_focus(wm, id);
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* Another headless output, placed by the layout next to the ones there already.
+ * Each one has its own scene output, its own damage and its own commit, so a
+ * scenario can capture them apart from each other. */
+void cmd_add_output(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 3) {
+		control_reply_err(control, argv[0], "usage: add_output <width> <height>");
+		return;
+	}
+	int width = atoi(argv[1]);
+	int height = atoi(argv[2]);
+	if (width <= 0 || height <= 0) {
+		control_reply_err(control, argv[0], "the size must be positive");
+		return;
+	}
+
+	// Only the headless backend can add an output while it is running, and that
+	// is the only backend this compositor ever creates
+	struct wlr_output *output = wlr_headless_add_output(wm->backend, width,
+		height);
+	if (output == NULL) {
+		control_reply_err(control, argv[0], "the backend refused the output");
+		return;
+	}
+
+	control_reply(control, "output %s\n", output->name);
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/*
+ * dump_framebuffer <output|-> <path>   (also reachable as `dump`)
+ *
+ * Renders one complete frame and writes it as PPM. `-` is the first output, so
+ * a scenario that does not care about the name does not have to learn it.
+ *
+ * `dump_partial` is the same capture without the full damage: the frame keeps
+ * what the compositor's own damage rendered since the last complete one.
+ */
+void cmd_dump_common(struct control *control, int argc, char **argv,
+		struct wm *wm, bool natural) {
+	if (argc != 3) {
+		control_reply_err(control, argv[0], "usage: %s <output|-> <path>",
+			argv[0]);
+		return;
+	}
+	if (wm->dump_pending || wm->settle_pending) {
+		control_reply_err(control, argv[0], "a frame is already pending");
+		return;
+	}
+	if (wl_list_empty(&wm->outputs)) {
+		control_reply_err(control, argv[0], "no output");
+		return;
+	}
+
+	struct output *match = NULL;
+	if (strcmp(argv[1], "-") == 0) {
+		struct output *first = wl_container_of(wm->outputs.next, first, link);
+		match = first;
+	} else {
+		struct output *output;
+		wl_list_for_each(output, &wm->outputs, link) {
+			if (strcmp(output->wlr_output->name, argv[1]) == 0) {
+				match = output;
+				break;
+			}
+		}
+	}
+	if (match == NULL) {
+		control_reply_err(control, argv[0], "no output %s", argv[1]);
+		return;
+	}
+
+	if (natural) {
+		// A capture that does not redraw everything: one pixel in the corner
+		// makes the commit happen, and the rest of the buffer keeps what the
+		// frames since the last complete render produced — the result of the
+		// *natural* damage. wlroots asks the backend to repaint the union over
+		// the swapchain, so the pixels of the other buffers survive too. This is
+		// the only way to look at what a partial render left on screen; `dump`
+		// full-damages the output and can only ever show a complete frame.
+		pixman_region32_t corner;
+		pixman_region32_init_rect(&corner, 0, 0, 1, 1);
+		wlr_scene_output_damage(match->scene_output, &corner);
+		pixman_region32_fini(&corner);
+	} else {
+		// The whole output, so the capture is of a complete frame and not of the
+		// damage the compositor happened to have
+		pixman_region32_t whole;
+		pixman_region32_init_rect(&whole, 0, 0, match->wlr_output->width,
+			match->wlr_output->height);
+		wlr_scene_output_damage(match->scene_output, &whole);
+		pixman_region32_fini(&whole);
+	}
+
+	snprintf(wm->dump_path, sizeof(wm->dump_path), "%s", argv[2]);
+	snprintf(wm->dump_command, sizeof(wm->dump_command), "%s", argv[0]);
+	wm->dump_pending = true;
+	wm->dump_output = match->wlr_output;
+	wlr_output_schedule_frame(match->wlr_output);
+	// Answered at the commit, with the pixels
+}
+
+
+
+void cmd_dump(struct control *control, int argc, char **argv, void *data) {
+	cmd_dump_common(control, argc, argv, data, false);
+}
+
+
+
+/* Like `dump`, but the frame keeps the damage the compositor produced by
+ * itself: a scenario compares it with the full render of the same state. */
+void cmd_dump_partial(struct control *control, int argc, char **argv,
+		void *data) {
+	cmd_dump_common(control, argc, argv, data, true);
+}
+
+
+
+/*
+ * set_effects [blur <passes> <radius>] [shadow <sigma>] [radius <pixels>]
+ *
+ * No arguments reports the current values. Every value is applied to the
+ * windows that exist and kept for the ones that map later, and 0 removes the
+ * node rather than drawing nothing — a scenario that turns an effect off has to
+ * see the upstream path, not a cheaper one.
+ */
+void cmd_set_effects(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc == 1) {
+		// The values go before the OK: a reply is read up to its OK or ERR line,
+		// so the sentinel has to be last
+		control_reply(control, "blur %d %d\nshadow %g\nradius %d\n",
+			wm->blur_passes, wm->blur_radius, (double)wm->shadow_sigma,
+			wm->corner_radii.top_left);
+		control_reply_ok(control, argv[0]);
+		return;
+	}
+
+	for (int i = 1; i < argc; ) {
+		const char *key = argv[i];
+		if (strcmp(key, "blur") == 0 && i + 2 < argc) {
+			wm->blur_passes = atoi(argv[i + 1]);
+			wm->blur_radius = atoi(argv[i + 2]);
+			i += 3;
+		} else if (strcmp(key, "shadow") == 0 && i + 1 < argc) {
+			wm->shadow_sigma = (float)atof(argv[i + 1]);
+			i += 2;
+		} else if (strcmp(key, "radius") == 0 && i + 1 < argc) {
+			wm->corner_radii = corner_radii_all(atoi(argv[i + 1]));
+			i += 2;
+		} else {
+			control_reply_err(control, argv[0],
+				"usage: set_effects [blur <passes> <radius>] [shadow <sigma>] "
+				"[radius <pixels>]");
+			return;
+		}
+	}
+
+	// The scene's parameters drive every blur node, including the ones created
+	// later, so this is set once per change. The post-processing parameters are
+	// the neutral ones (no noise, no gain, no contrast or saturation change) and
+	// not zeros: a brightness of 0 switches the post-processing pass on and
+	// multiplies the whole blur by it, which drew a black blur under every
+	// window for as long as this was passed as 0.
+	wlr_scene_set_blur_data(wm->scene, wm->blur_passes, wm->blur_radius, 0.0f,
+		1.0f, 1.0f, 1.0f);
+
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		client_apply_effects(client);
+	}
+	// Menus follow the same rule: a popup whose parent has a blur gets one of
+	// its own, and turning the blur off takes it away
+	struct popup_watch *watch;
+	wl_list_for_each(watch, &wm->popup_watches, link) {
+		popup_apply_effects(watch);
+	}
+	// ...and so do the layer surfaces: a notification blurs the wallpaper
+	// behind it while the blur is on, and nothing when it is off
+	struct layer_surface *layer_surface;
+	wl_list_for_each(layer_surface, &wm->layer_surfaces, link) {
+		layer_surface_apply_effects(layer_surface);
+		layer_surface_update_blur(layer_surface);
+	}
+
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+void cmd_animate(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc == 1) {
+		struct client *client;
+		wl_list_for_each(client, &wm->clients, link) {
+			if (client->animation_running) {
+				control_reply(control, "animation %d %d %s\n", client->id,
+					client->animation_duration_ms,
+					client->animation_closing ? "close" : "open");
+			}
+		}
+		control_reply_ok(control, argv[0]);
+		return;
+	}
+	if (argc != 3 && argc != 4) {
+		control_reply_err(control, argv[0],
+			"usage: %s <id> open [duration_ms]", argv[0]);
+		return;
+	}
+	struct client *client = find_client(wm, atoi(argv[1]));
+	if (client == NULL) {
+		control_reply_err(control, argv[0], "no client %s", argv[1]);
+		return;
+	}
+	const bool closing = strcmp(argv[2], "close") == 0;
+	if (!closing && strcmp(argv[2], "open") != 0) {
+		control_reply_err(control, argv[0], "unknown animation: %s", argv[2]);
+		return;
+	}
+	if (!wm->animation_supported) {
+		// No pass and no built-ins: a scenario says so rather than comparing
+		// frames that were never going to differ
+		control_reply_err(control, argv[0],
+			"the renderer has no animation pass");
+		return;
+	}
+
+	int duration_ms = argc == 4 ? atoi(argv[3]) : DEFAULT_ANIMATION_MS;
+	if (duration_ms <= 0) {
+		control_reply_err(control, argv[0],
+			"the duration has to be at least 1 ms");
+		return;
+	}
+
+	if (client->animation_running) {
+		control_reply_err(control, argv[0], "client %d is already animating",
+			client->id);
+		return;
+	}
+
+	client_start_animation(wm, client, closing, duration_ms);
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/*
+ * animation_clock <ms|now>
+ *
+ * Pins the clock the animations read, or goes back to the monotonic one with
+ * `now`. A pinned clock is what makes an animation testable: the same frame twice
+ * has the same progress, instead of the capture depending on how long the last
+ * command took. Pin it before `animate`, or the animation starts in the future
+ * and waits at 0.
+ */
+void cmd_animation_clock(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: %s <ms|now>", argv[0]);
+		return;
+	}
+	if (strcmp(argv[1], "now") == 0) {
+		wm->animation_clock_pinned = false;
+	} else {
+		wm->animation_clock_pinned = true;
+		wm->animation_clock_ms = atoll(argv[1]);
+	}
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* What the compositor thinks its outputs are. A scenario needs the size, and a
+ * smoke test needs to see that the scene has an output at all. */
+void cmd_outputs(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+	struct output *output;
+
+	wl_list_for_each(output, &wm->outputs, link) {
+		control_reply(control, "output %s %dx%d %s\n", output->wlr_output->name,
+			output->wlr_output->width, output->wlr_output->height,
+			output->wlr_output->enabled ? "enabled" : "disabled");
+	}
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+void cmd_quit(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+	control_reply_ok(control, argv[0]);
+	// The reply is flushed before the loop stops, so the harness sees the ACK
+	wl_display_terminate(wm->display);
+}
+
+
+
+/* key <name>: one of the keys this WM binds, run through the handler the
+ * keyboard runs. A scenario has no keyboard — the fixture has no input at all —
+ * and a keybinding is a step like any other: it can be called and its effect
+ * asserted on. The names are the WM's own bindings, not every keysym. */
+void cmd_key(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: key <name>");
+		return;
+	}
+	// `shift+2` is Super+Shift+2, and a digit is a workspace, as on the keyboard
+	bool shift = false;
+	const char *name = argv[1];
+	if (strncmp(name, "shift+", 6) == 0) {
+		shift = true;
+		name += 6;
+	}
+	xkb_keysym_t sym = 0;
+	if (name[0] >= '1' && name[0] <= '9' && name[1] == '\0') {
+		sym = XKB_KEY_1 + (name[0] - '1');
+	} else {
+		static const struct {
+			const char *name;
+			xkb_keysym_t sym;
+		} keys[] = {
+			{ "tab", XKB_KEY_Tab },
+			{ "escape", XKB_KEY_Escape },
+			{ "q", XKB_KEY_q },
+			{ "f", XKB_KEY_f },
+		};
+		for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+			if (strcmp(name, keys[i].name) == 0) {
+				sym = keys[i].sym;
+			}
+		}
+	}
+	if (sym == 0) {
+		control_reply_err(control, argv[0], "unknown key %s", argv[1]);
+		return;
+	}
+	if (!handle_keybinding(wm, sym, shift)) {
+		control_reply_err(control, argv[0], "%s is not handled", argv[1]);
+		return;
+	}
+	if (wm->arrange_pending > 0) {
+		// A keybinding that changes the layout (a window sent to another
+		// workspace, one less in this one) is answered like `layout`: when the
+		// windows are the size it just asked for, not before
+		wm->arrange_reply_pending = true;
+		snprintf(wm->arrange_reply, sizeof(wm->arrange_reply), "%s", argv[0]);
+		return;
+	}
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* One function from (clients, outputs) to geometry, the step a scenario can call
+ * and assert on: dwl's tile() and arrange() walk the monitor list while they
+ * change the clients' state, and nothing outside them can ask for the result. */
+/* The space between the tiles: dwl's tile() keeps `gaps` between the master
+ * column and the stack, and between two stacked rows. A single window has no
+ * gap — there is nothing on the other side of it — and a floating window is not
+ * in the layout at all. */
+/* workspace [n]: which one is on screen, or show that one. A window belongs to
+ * exactly one, so this shows another set of windows instead of filtering one. */
+void cmd_workspace(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc == 1) {
+		control_reply(control, "workspace %d\n", wm->workspace);
+		control_reply_ok(control, argv[0]);
+		return;
+	}
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: %s [n]", argv[0]);
+		return;
+	}
+	int index = atoi(argv[1]);
+	if (index < 1 || index > WORKSPACES) {
+		control_reply_err(control, argv[0], "there are %d workspaces",
+			WORKSPACES);
+		return;
+	}
+	workspace_switch(wm, index);
+	if (wm->arrange_pending > 0) {
+		// The windows that came on screen were just configured; the reply waits
+		// for them, as `layout` does
+		wm->arrange_reply_pending = true;
+		snprintf(wm->arrange_reply, sizeof(wm->arrange_reply), "%s", argv[0]);
+		return;
+	}
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+void cmd_gaps(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: %s <px>", argv[0]);
+		return;
+	}
+	int gaps = atoi(argv[1]);
+	if (gaps < 0) {
+		control_reply_err(control, argv[0], "a gap cannot be negative");
+		return;
+	}
+	wm->gaps = gaps;
+	arrange(wm);
+	if (wm->arrange_pending > 0) {
+		// Like `layout`: answered when the last window is the size this asked
+		// for, so a dump after the reply is the layout with the gap in it
+		wm->arrange_reply_pending = true;
+		snprintf(wm->arrange_reply, sizeof(wm->arrange_reply), "%s", argv[0]);
+		return;
+	}
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* layout <tile|float>: the arrangement as a command, so a scenario says what the
+ * geometry must be instead of inferring it from a key press. */
+/* animations <ms>: a window that maps fades in, for that long. 0 is off — no
+ * slot, no pass, the window appears as it would without the effect — which is
+ * the default, so every other scenario and the fixture are untouched. */
+void cmd_animations(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: %s <ms>", argv[0]);
+		return;
+	}
+	int ms = atoi(argv[1]);
+	if (ms < 0) {
+		control_reply_err(control, argv[0], "a duration cannot be negative");
+		return;
+	}
+	if (ms > 0 && !wm->animation_supported) {
+		control_reply_err(control, argv[0],
+			"the renderer has no animation pass");
+		return;
+	}
+	wm->animations_ms = ms;
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+void cmd_layout(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: layout <tile|float>");
+		return;
+	}
+	if (strcmp(argv[1], "tile") == 0) {
+		wm->layout = LAYOUT_TILE;
+		arrange(wm);
+	} else if (strcmp(argv[1], "float") == 0) {
+		// The windows stay where the tiling left them, as they do in dwl's
+		// floating layout, until something places them again
+		wm->layout = LAYOUT_FLOAT;
+	} else {
+		control_reply_err(control, argv[0], "unknown layout %s", argv[1]);
+		return;
+	}
+	if (wm->arrange_pending > 0) {
+		// Answered by the last window's commit: a scenario that dumps after the
+		// reply sees the geometry it asked for, not the one before it
+		wm->arrange_reply_pending = true;
+		snprintf(wm->arrange_reply, sizeof(wm->arrange_reply), "%s", argv[0]);
+		return;
+	}
+	control_reply_ok(control, argv[0]);
+}
+
+
+
+/* The hit-test and the click at a point, through the handlers the devices go
+ * through: a scenario cannot move a mouse, and the parts that can be wrong are
+ * the ones after the device — which window the scene says is on top, and whether
+ * a press moves the focus there. The answer is that window, 0 for none, so a
+ * scenario asserts the hit-test itself and not only its decoration. */
+void cmd_pointer(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc < 3 || argc > 4) {
+		control_reply_err(control, argv[0], "usage: pointer <x> <y> [button]");
+		return;
+	}
+	int lx = atoi(argv[1]), ly = atoi(argv[2]);
+	uint32_t button = argc == 4 ? (uint32_t)atoi(argv[3]) : 0;
+
+	if (wm->cursor != NULL) {
+		wlr_cursor_warp(wm->cursor, NULL, lx, ly);
+	}
+	process_cursor_motion_at(wm, lx, ly, 0);
+	if (button != 0) {
+		pointer_button(wm, 0, button, WL_POINTER_BUTTON_STATE_PRESSED);
+		pointer_button(wm, 0, button, WL_POINTER_BUTTON_STATE_RELEASED);
+	}
+	// The surface, not the window: a point over the border is a window to click
+	// on and a point no client hears about, and a scenario that only sees the
+	// window id cannot tell the two apart
+	control_reply(control, "OK pointer %d surface %d\n", wm->pointer_client,
+		wm->pointer_on_surface ? 1 : 0);
+}
