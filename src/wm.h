@@ -141,6 +141,11 @@ struct client {
 	// Out of the layout: the window keeps the geometry it has and `arrange()`
 	// leaves it alone (Super+f, or a dialog that asks to float)
 	bool floating;
+	// Fullscreen, asked by the user (Super+Shift+f) or by the client
+	// (xdg_toplevel.set_fullscreen): the window covers its output, draws no
+	// frame, and remembers the box it had so unfullscreening puts it back
+	bool fullscreen;
+	struct wlr_box restore;
 	// The window box the decorations were built for: a client that resizes (or
 	// moves its own frame) has them rebuilt, or the border is left around a box
 	// the window has outgrown
@@ -199,6 +204,9 @@ struct client {
 	// client's buffer has to know when the change arrived
 	struct wl_listener commit;
 	struct wl_listener destroy;
+	// The client's own fullscreen request: xdg-shell emits it with NULL data, so
+	// the client comes from the listener
+	struct wl_listener request_fullscreen;
 	// Until the first commit the xdg surface is not initialized, and it cannot be
 	// configured before that
 	struct wl_listener initial_commit;
@@ -253,6 +261,7 @@ enum binding_action {
 	BIND_SEND,
 	// command: what to run
 	BIND_SPAWN,
+	BIND_FULLSCREEN,
 };
 
 /* How long a command a binding runs may be */
@@ -839,6 +848,9 @@ void cmd_gaps(struct control *control, int argc, char **argv, void *data);
 
 /* wm.c */
 void toggle_floating(struct wm *wm);
+void client_set_fullscreen(struct wm *wm, struct client *client,
+		bool fullscreen);
+void toggle_fullscreen(struct wm *wm);
 void arrange(struct wm *wm);
 
 /* effects.c */

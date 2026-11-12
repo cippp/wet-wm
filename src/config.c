@@ -50,6 +50,9 @@ void config_defaults(struct config *config) {
 		(struct keybinding){ .sym = XKB_KEY_Tab, .action = BIND_SWAP };
 	config->bindings[config->binding_count++] =
 		(struct keybinding){ .sym = XKB_KEY_f, .action = BIND_FLOAT };
+	// Super+f already floats; fullscreen is the one behind the shift
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.sym = XKB_KEY_f, .shift = true, .action = BIND_FULLSCREEN };
 	for (int i = 1; i <= WORKSPACES; i++) {
 		xkb_keysym_t sym = XKB_KEY_1 + (i - 1);
 		config->bindings[config->binding_count++] = (struct keybinding){
@@ -124,6 +127,7 @@ static bool action_parse(const char *text, struct keybinding *binding,
 		{ "workspace", BIND_WORKSPACE, 1 },
 		{ "send", BIND_SEND, 1 },
 		{ "spawn", BIND_SPAWN, 2 },
+		{ "fullscreen", BIND_FULLSCREEN, 0 },
 	};
 
 	for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++) {

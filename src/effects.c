@@ -77,6 +77,15 @@ void client_apply_focus(struct client *client) {
 		// in is not covered by the one you are not
 		wlr_scene_node_raise_to_top(&client->group->node);
 	}
+	// A fullscreen window stays above the rest of its workspace even when the
+	// focus moves away: covering the screen is the point of it, and a Super+Tab
+	// that raised another window over it would make the state a lie
+	struct client *other;
+	wl_list_for_each(other, &client->wm->clients, link) {
+		if (other->fullscreen && client_visible(client->wm, other)) {
+			wlr_scene_node_raise_to_top(&other->group->node);
+		}
+	}
 }
 
 /* The box a window occupies, in the surface's own coordinates.
@@ -152,13 +161,17 @@ void client_apply_effects(struct client *client) {
 	struct wlr_box box = client_frame_box(client);
 	int width = box.width;
 	int height = box.height;
+	// A fullscreen window is the screen: no frame, and no rounded corners either
+	// — an arc at the screen's edge is a piece of desktop showing through it
+	struct fx_corner_radii radii = client->fullscreen
+		? (struct fx_corner_radii){0} : wm->corner_radii;
 
 	client_clear_effects(client);
 	if (width <= 0 || height <= 0) {
 		return;
 	}
 
-	if (wm->shadow_sigma > 0.0f) {
+	if (!client->fullscreen && wm->shadow_sigma > 0.0f) {
 		// The node is the window grown by one sigma on each side and moved in by
 		// one: the blur ramps down inside that ring, so the shadow is strongest
 		// at the window and gone at the node's edge. dwl places its shadow the
@@ -171,7 +184,7 @@ void client_apply_effects(struct client *client) {
 			width + 2 * sigma, height + 2 * sigma, 0, wm->shadow_sigma,
 			SHADOW_COLOR);
 		if (client->shadow != NULL) {
-			wlr_scene_shadow_set_corner_radii(client->shadow, wm->corner_radii);
+			wlr_scene_shadow_set_corner_radii(client->shadow, radii);
 			// The window's own box is carved out of the node, as dwl carves it
 			// (patches.c, update_client_decorations()): a shadow is the ring
 			// around a window, not a plate under it. Without this the plate is
@@ -180,7 +193,7 @@ void client_apply_effects(struct client *client) {
 			wlr_scene_shadow_set_clipped_region(client->shadow,
 				(struct clipped_region) {
 					.area = { sigma, sigma, width, height },
-					.corners = wm->corner_radii,
+					.corners = radii,
 				});
 			// It belongs to the window's group, behind everything else in it
 			wlr_scene_node_reparent(&client->shadow->node, client->group);
@@ -189,7 +202,7 @@ void client_apply_effects(struct client *client) {
 		}
 	}
 
-	if (wm->blur_passes > 0 && wm->blur_radius > 0) {
+	if (!client->fullscreen && wm->blur_passes > 0 && wm->blur_radius > 0) {
 		// ext-background-effect-v1 is wlroots' job now: a surface with an effect
 		// object gets its blur node from the scene, the size and place of the
 		// region the client committed, and this compositor draws nothing for it
@@ -219,8 +232,9 @@ void client_apply_effects(struct client *client) {
 	// below the window, which is raised last.
 	const float *border_color = client->id == wm->focused ? BORDER_FOCUSED
 		: BORDER_UNFOCUSED;
-	int border = wm->border_width;
-	if (border > 0 && !corner_radii_is_empty(wm->corner_radii)) {
+	// No frame at all when fullscreen: the window is the screen
+	int border = client->fullscreen ? 0 : wm->border_width;
+	if (border > 0 && !corner_radii_is_empty(radii)) {
 		// One rect the size of the window and its border, with the window's own
 		// rounded rect cut out of it: the interior is a hole, not a plate, so a
 		// translucent window does not show the border through itself. The outer
@@ -233,10 +247,10 @@ void client_apply_effects(struct client *client) {
 			wlr_scene_node_set_position(&ring->node,
 				box.x - border, box.y - border);
 			wlr_scene_rect_set_corner_radii(ring,
-				corner_radii_grow(wm->corner_radii, border));
+				corner_radii_grow(radii, border));
 			wlr_scene_rect_set_clipped_region(ring, (struct clipped_region) {
 				.area = { border, border, width, height },
-				.corners = wm->corner_radii,
+				.corners = radii,
 			});
 			client->border[client->border_count++] = ring;
 		}
@@ -261,7 +275,7 @@ void client_apply_effects(struct client *client) {
 	}
 
 	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_corner_radii,
-		&wm->corner_radii);
+		&radii);
 
 	// The window is created before the effects, so it has to stay on top
 	wlr_scene_node_raise_to_top(&client->scene_tree->node);

@@ -70,6 +70,19 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	}
 }
 
+/* The client's own fullscreen request. xdg-shell emits it with NULL data
+ * (wlroots sends requests without an argument that way), so the client is the one
+ * the listener lives in; the requested state is on the toplevel. The answer is a
+ * configure in both directions, and the protocol wants one even when the state
+ * does not change. */
+static void handle_request_fullscreen(struct wl_listener *listener,
+		void *data) {
+	struct client *client = wl_container_of(listener, client,
+		request_fullscreen);
+	client_set_fullscreen(client->wm, client,
+		client->toplevel->requested.fullscreen);
+}
+
 /* Every commit of the client's surface, counted, so that `wait_committed` can
  * answer at the next one. The scene's own listener was registered first, so the
  * damage of the commit has already been applied when this runs. */
@@ -241,6 +254,7 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&client->map.link);
 	wl_list_remove(&client->commit.link);
 	wl_list_remove(&client->destroy.link);
+	wl_list_remove(&client->request_fullscreen.link);
 
 	// Who takes over: the window that had the focus before this one is the head
 	// of the focus order once the dead one is out of it, and it is what moves
@@ -388,6 +402,9 @@ void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	wl_signal_add(&toplevel->base->surface->events.commit, &client->commit);
 	client->destroy.notify = handle_client_destroy;
 	wl_signal_add(&toplevel->events.destroy, &client->destroy);
+	client->request_fullscreen.notify = handle_request_fullscreen;
+	wl_signal_add(&toplevel->events.request_fullscreen,
+		&client->request_fullscreen);
 	client->initial_commit.notify = handle_client_initial_commit;
 	wl_signal_add(&toplevel->base->surface->events.commit,
 		&client->initial_commit);
