@@ -82,7 +82,8 @@ void client_apply_focus(struct client *client) {
 	// that raised another window over it would make the state a lie
 	struct client *other;
 	wl_list_for_each(other, &client->wm->clients, link) {
-		if (other->fullscreen && client_visible(client->wm, other)) {
+		if (other->state == WINDOW_FULLSCREEN
+				&& client_visible(client->wm, other)) {
 			wlr_scene_node_raise_to_top(&other->group->node);
 		}
 	}
@@ -163,15 +164,15 @@ void client_apply_effects(struct client *client) {
 	int height = box.height;
 	// A fullscreen window is the screen: no frame, and no rounded corners either
 	// — an arc at the screen's edge is a piece of desktop showing through it
-	struct fx_corner_radii radii = client->fullscreen
-		? (struct fx_corner_radii){0} : wm->corner_radii;
+	struct fx_corner_radii radii = client->state == WINDOW_NORMAL
+		? wm->corner_radii : (struct fx_corner_radii){0};
 
 	client_clear_effects(client);
 	if (width <= 0 || height <= 0) {
 		return;
 	}
 
-	if (!client->fullscreen && wm->shadow_sigma > 0.0f) {
+	if (client->state == WINDOW_NORMAL && wm->shadow_sigma > 0.0f) {
 		// The node is the window grown by one sigma on each side and moved in by
 		// one: the blur ramps down inside that ring, so the shadow is strongest
 		// at the window and gone at the node's edge. dwl places its shadow the
@@ -202,7 +203,8 @@ void client_apply_effects(struct client *client) {
 		}
 	}
 
-	if (!client->fullscreen && wm->blur_passes > 0 && wm->blur_radius > 0) {
+	if (client->state != WINDOW_FULLSCREEN && wm->blur_passes > 0
+			&& wm->blur_radius > 0) {
 		// ext-background-effect-v1 is wlroots' job now: a surface with an effect
 		// object gets its blur node from the scene, the size and place of the
 		// region the client committed, and this compositor draws nothing for it
@@ -233,7 +235,7 @@ void client_apply_effects(struct client *client) {
 	const float *border_color = client->id == wm->focused ? BORDER_FOCUSED
 		: BORDER_UNFOCUSED;
 	// No frame at all when fullscreen: the window is the screen
-	int border = client->fullscreen ? 0 : wm->border_width;
+	int border = client->state == WINDOW_FULLSCREEN ? 0 : wm->border_width;
 	if (border > 0 && !corner_radii_is_empty(radii)) {
 		// One rect the size of the window and its border, with the window's own
 		// rounded rect cut out of it: the interior is a hole, not a plate, so a

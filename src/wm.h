@@ -128,6 +128,16 @@ struct output {
 /* A mapped toplevel, with the id the control channel gives it: a scenario moves,
  * focuses and kills windows by that id, never by the order they happened to
  * connect in. */
+/* What a window is, beyond being open: maximized fills the output's usable area,
+ * fullscreen fills the whole output. They are exclusive — asking for one leaves
+ * the other — and `previous_state` is what unfullscreening goes back to, so a
+ * window that was maximized before it went fullscreen comes back maximized. */
+enum window_state {
+	WINDOW_NORMAL,
+	WINDOW_MAXIMIZED,
+	WINDOW_FULLSCREEN,
+};
+
 struct client {
 	struct wm *wm;
 	int id;
@@ -141,10 +151,11 @@ struct client {
 	// Out of the layout: the window keeps the geometry it has and `arrange()`
 	// leaves it alone (Super+f, or a dialog that asks to float)
 	bool floating;
-	// Fullscreen, asked by the user (Super+Shift+f) or by the client
-	// (xdg_toplevel.set_fullscreen): the window covers its output, draws no
-	// frame, and remembers the box it had so unfullscreening puts it back
-	bool fullscreen;
+	// Maximized or fullscreen, asked by the user (Super+Shift+m / +f) or by the
+	// client (xdg_toplevel.set_maximized / set_fullscreen). `restore` is the box
+	// that goes with `previous_state`: the geometry to put back on the way out
+	enum window_state state;
+	enum window_state previous_state;
 	struct wlr_box restore;
 	// The window box the decorations were built for: a client that resizes (or
 	// moves its own frame) has them rebuilt, or the border is left around a box
@@ -204,9 +215,10 @@ struct client {
 	// client's buffer has to know when the change arrived
 	struct wl_listener commit;
 	struct wl_listener destroy;
-	// The client's own fullscreen request: xdg-shell emits it with NULL data, so
-	// the client comes from the listener
+	// The client's own fullscreen and maximize requests: xdg-shell emits them
+	// with NULL data, so the client comes from the listener
 	struct wl_listener request_fullscreen;
+	struct wl_listener request_maximize;
 	// Until the first commit the xdg surface is not initialized, and it cannot be
 	// configured before that
 	struct wl_listener initial_commit;
@@ -262,6 +274,7 @@ enum binding_action {
 	// command: what to run
 	BIND_SPAWN,
 	BIND_FULLSCREEN,
+	BIND_MAXIMIZE,
 };
 
 /* How long a command a binding runs may be */
@@ -850,7 +863,10 @@ void cmd_gaps(struct control *control, int argc, char **argv, void *data);
 void toggle_floating(struct wm *wm);
 void client_set_fullscreen(struct wm *wm, struct client *client,
 		bool fullscreen);
+void client_set_state(struct wm *wm, struct client *client,
+		enum window_state state);
 void toggle_fullscreen(struct wm *wm);
+void toggle_maximize(struct wm *wm);
 void arrange(struct wm *wm);
 
 /* effects.c */

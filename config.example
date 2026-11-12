@@ -65,21 +65,23 @@ workspace 3 = chat
 #   swap                swap with the window used before this one
 #   float               take the focused window out of the layout, and back in
 #   fullscreen          cover the output with the focused window, and back
+#   maximize            fill the output's usable area with it, border included
 #   workspace <n>       show workspace n (1..9)
 #   send <n>            send the focused window to n and stay here
 #   reload              read this file again
 #   spawn <command>     run the command line through /bin/sh
 #
 # The defaults: Super+Escape quit, Super+q close, Super+Tab swap, Super+f float,
-# Super+Shift+f fullscreen, Super+1..9 workspace n, Super+Shift+1..9 send n. A
-# line replaces the binding on its key, and a reload starts from the defaults
-# again.
+# Super+Shift+f fullscreen, Super+Shift+m maximize, Super+1..9 workspace n,
+# Super+Shift+1..9 send n. A line replaces the binding on its key, and a reload
+# starts from the defaults again.
 bind super+return = spawn foot
 bind super+d = spawn fuzzel
 bind super+j = workspace 2
 bind super+shift+j = send 2
 bind super+r = reload
 bind super+shift+f = fullscreen
+bind super+shift+m = maximize
 
 # Programs that start with the compositor, one per line, in this order. They run
 # once, when the compositor's socket exists; `reload` reads the lines again but

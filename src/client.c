@@ -79,8 +79,30 @@ static void handle_request_fullscreen(struct wl_listener *listener,
 		void *data) {
 	struct client *client = wl_container_of(listener, client,
 		request_fullscreen);
-	client_set_fullscreen(client->wm, client,
-		client->toplevel->requested.fullscreen);
+	bool fullscreen = client->toplevel->requested.fullscreen;
+	if (fullscreen == (client->state == WINDOW_FULLSCREEN)) {
+		wlr_xdg_surface_schedule_configure(client->toplevel->base);
+		return;
+	}
+	client_set_state(client->wm, client,
+		fullscreen ? WINDOW_FULLSCREEN : WINDOW_NORMAL);
+}
+
+/* The client's own maximize request, on the same listener pattern: the state is
+ * on the toplevel and the answer is a configure in both directions. It is
+ * ignored while the window is fullscreen — fullscreen is the larger state — and
+ * answered with the configure the protocol asks for anyway. */
+static void handle_request_maximize(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, request_maximize);
+	bool maximized = client->toplevel->requested.maximized;
+
+	if (client->state == WINDOW_FULLSCREEN
+			|| maximized == (client->state == WINDOW_MAXIMIZED)) {
+		wlr_xdg_surface_schedule_configure(client->toplevel->base);
+		return;
+	}
+	client_set_state(client->wm, client,
+		maximized ? WINDOW_MAXIMIZED : WINDOW_NORMAL);
 }
 
 /* Every commit of the client's surface, counted, so that `wait_committed` can
@@ -255,6 +277,7 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&client->commit.link);
 	wl_list_remove(&client->destroy.link);
 	wl_list_remove(&client->request_fullscreen.link);
+	wl_list_remove(&client->request_maximize.link);
 
 	// Who takes over: the window that had the focus before this one is the head
 	// of the focus order once the dead one is out of it, and it is what moves
@@ -405,6 +428,9 @@ void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	client->request_fullscreen.notify = handle_request_fullscreen;
 	wl_signal_add(&toplevel->events.request_fullscreen,
 		&client->request_fullscreen);
+	client->request_maximize.notify = handle_request_maximize;
+	wl_signal_add(&toplevel->events.request_maximize,
+		&client->request_maximize);
 	client->initial_commit.notify = handle_client_initial_commit;
 	wl_signal_add(&toplevel->base->surface->events.commit,
 		&client->initial_commit);

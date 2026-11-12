@@ -346,6 +346,9 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_FULLSCREEN:
 		toggle_fullscreen(wm);
 		break;
+	case BIND_MAXIMIZE:
+		toggle_maximize(wm);
+		break;
 	case BIND_RELOAD: {
 		char err[256];
 		if (!config_reload(wm, err, sizeof(err))) {
@@ -580,7 +583,7 @@ void arrange_output(struct wm *wm, struct output *output) {
 	int count = 0;
 	wl_list_for_each(client, &wm->clients, link) {
 		if (client_visible(wm, client) && !client->floating
-				&& !client->fullscreen
+				&& client->state == WINDOW_NORMAL
 				&& output_of_client(wm, client) == output) {
 			count++;
 		}
@@ -598,7 +601,8 @@ void arrange_output(struct wm *wm, struct output *output) {
 	int stacked_y = 0;
 	int index = 0;
 	wl_list_for_each(client, &wm->clients, link) {
-		if (!client->mapped || client->floating || client->fullscreen
+		if (!client->mapped || client->floating
+				|| client->state != WINDOW_NORMAL
 				|| output_of_client(wm, client) != output) {
 			continue;
 		}
@@ -663,42 +667,74 @@ void toggle_floating(struct wm *wm) {
 	arrange(wm);
 }
 
-/* Fullscreen: the window covers its output and draws no frame of its own here —
- * no border, no shadow, no blur behind it — and it stays above the rest of its
- * workspace. The box it had is kept, because unfullscreening is what a person
- * undoes, not a re-layout: a floating window comes back where it was.
+/* The box a state gives a window: the whole output for fullscreen, the output
+ * minus what the layer surfaces reserved for maximize. `border` is the ring the
+ * window keeps — none when fullscreen, so the window is the screen. */
+static struct wlr_box state_box(struct wm *wm, struct client *client) {
+	struct output *output = output_of_client(wm, client);
+	struct wlr_box box = {0};
+	if (output == NULL) {
+		return box;
+	}
+	if (client->state == WINDOW_MAXIMIZED) {
+		box = output->usable;
+	}
+	if (box.width <= 0 || box.height <= 0) {
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+	}
+	int border = client->state == WINDOW_FULLSCREEN ? 0 : wm->border_width;
+	box.x += border;
+	box.y += border;
+	box.width -= 2 * border;
+	box.height -= 2 * border;
+	if (box.width <= 0 || box.height <= 0) {
+		box.width = 1;
+		box.height = 1;
+	}
+	return box;
+}
+
+/* Puts the window where its state says it goes, in the same configure that says
+ * the state: a client that honours xdg-shell has nothing left to guess. */
+static void client_apply_state(struct wm *wm, struct client *client) {
+	struct wlr_box box = state_box(wm, client);
+	wlr_scene_node_set_position(&client->group->node, box.x, box.y);
+	wlr_xdg_toplevel_set_size(client->toplevel, box.width, box.height);
+}
+
+/* Maximized and fullscreen are the same move with a different box, so they are
+ * one function: what the window was is remembered (the NORMAL box, and the state
+ * fullscreen goes back to), the state goes to the client in the configure, and
+ * the way out puts the box back — for a tiled window the layout does that on the
+ * next arrange(), a floating one keeps the box it was given.
  *
- * The state goes to the client in the configure (xdg_toplevel.set_fullscreen),
- * so it can drop the frame it draws itself; the size goes in the same configure,
- * so a client that honours the state has nothing left to guess. The protocol
- * wants an answer to every request, including one that changes nothing. */
-void client_set_fullscreen(struct wm *wm, struct client *client,
-		bool fullscreen) {
-	if (client->fullscreen == fullscreen) {
+ * They are exclusive: a window cannot be maximized and fullscreen at once, and
+ * asking for one leaves the other. Leaving fullscreen goes back to what it was
+ * before, so a maximized window that went fullscreen comes back maximized. */
+void client_set_state(struct wm *wm, struct client *client,
+		enum window_state state) {
+	if (client->state == state) {
+		// The protocol wants an answer to every request, including one that
+		// changes nothing
 		wlr_xdg_surface_schedule_configure(client->toplevel->base);
 		return;
 	}
 	struct wlr_surface *surface = client->toplevel->base->surface;
-	client->fullscreen = fullscreen;
-	wlr_xdg_toplevel_set_fullscreen(client->toplevel, fullscreen);
-
-	if (fullscreen) {
+	if (client->state == WINDOW_NORMAL) {
 		client->restore = (struct wlr_box){ .x = client->group->node.x,
 			.y = client->group->node.y, .width = surface->current.width,
 			.height = surface->current.height };
-		struct output *output = output_of_client(wm, client);
-		struct wlr_box box = {0};
-		if (output != NULL) {
-			wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
-				&box);
-		}
-		if (box.width > 0 && box.height > 0) {
-			wlr_xdg_toplevel_set_size(client->toplevel, box.width,
-				box.height);
-			wlr_scene_node_set_position(&client->group->node, box.x, box.y);
-		}
-		wlr_scene_node_raise_to_top(&client->group->node);
-	} else {
+	}
+	if (state == WINDOW_FULLSCREEN) {
+		client->previous_state = client->state;
+	}
+	client->state = state;
+	wlr_xdg_toplevel_set_fullscreen(client->toplevel,
+		state == WINDOW_FULLSCREEN);
+	wlr_xdg_toplevel_set_maximized(client->toplevel,
+		state == WINDOW_MAXIMIZED);
+
+	if (state == WINDOW_NORMAL) {
 		wlr_scene_node_set_position(&client->group->node, client->restore.x,
 			client->restore.y);
 		wlr_xdg_toplevel_set_size(client->toplevel, client->restore.width,
@@ -706,20 +742,39 @@ void client_set_fullscreen(struct wm *wm, struct client *client,
 		// A tiled window is laid out again; a floating one keeps the box it
 		// was given back (arrange() leaves it alone)
 		arrange(wm);
+	} else {
+		client_apply_state(wm, client);
+		// Above the rest of its workspace: covering it is the point
+		wlr_scene_node_raise_to_top(&client->group->node);
 	}
 	wlr_xdg_surface_schedule_configure(client->toplevel->base);
 	client_apply_effects(client);
 	if (wm->wm_mode) {
-		wlr_log(WLR_DEBUG, "fx-test: client %d %sfullscreen", client->id,
-			fullscreen ? "" : "not ");
+		wlr_log(WLR_DEBUG, "fx-test: client %d state %d", client->id,
+			(int)state);
 	}
 }
 
 void toggle_fullscreen(struct wm *wm) {
 	struct client *client = find_client(wm, wm->focused);
-	if (client != NULL) {
-		client_set_fullscreen(wm, client, !client->fullscreen);
+	if (client == NULL) {
+		return;
 	}
+	if (client->state == WINDOW_FULLSCREEN) {
+		client_set_state(wm, client, client->previous_state);
+	} else {
+		client_set_state(wm, client, WINDOW_FULLSCREEN);
+	}
+}
+
+void toggle_maximize(struct wm *wm) {
+	struct client *client = find_client(wm, wm->focused);
+	if (client == NULL || client->state == WINDOW_FULLSCREEN) {
+		return;
+	}
+	client_set_state(wm, client,
+		client->state == WINDOW_MAXIMIZED ? WINDOW_NORMAL
+			: WINDOW_MAXIMIZED);
 }
 
 void arrange(struct wm *wm) {
