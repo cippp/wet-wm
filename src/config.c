@@ -63,6 +63,18 @@ void config_defaults(struct config *config) {
 	config->bindings[config->binding_count++] = (struct keybinding){
 		.mods = mod | WLR_MODIFIER_SHIFT, .sym = XKB_KEY_m,
 		.action = BIND_MAXIMIZE };
+	// dwl's keys for the master column, its count, and zoom: h and l move the
+	// split, i and d add a window to the column or take one away
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_h, .action = BIND_SETMFACT, .arg = -5 };
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_l, .action = BIND_SETMFACT, .arg = +5 };
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_i, .action = BIND_INCNMASTER, .arg = +1 };
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_d, .action = BIND_INCNMASTER, .arg = -1 };
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_Return, .action = BIND_ZOOM };
 	for (int i = 1; i <= WORKSPACES; i++) {
 		xkb_keysym_t sym = XKB_KEY_1 + (i - 1);
 		config->bindings[config->binding_count++] = (struct keybinding){
@@ -141,6 +153,9 @@ static bool action_parse(const char *text, struct keybinding *binding,
 		{ "spawn", BIND_SPAWN, 2 },
 		{ "fullscreen", BIND_FULLSCREEN, 0 },
 		{ "maximize", BIND_MAXIMIZE, 0 },
+		{ "zoom", BIND_ZOOM, 0 },
+		{ "setmfact", BIND_SETMFACT, 3 },
+		{ "incnmaster", BIND_INCNMASTER, 3 },
 	};
 
 	for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++) {
@@ -173,6 +188,17 @@ static bool action_parse(const char *text, struct keybinding *binding,
 		}
 		char *end = NULL;
 		long value = strtol(rest, &end, 10);
+		if (actions[i].argument == 3) {
+			if (end == rest || *end != '\0' || value < -100
+					|| value > 100) {
+				snprintf(err, errlen,
+					"%s takes a step -100..100", actions[i].name);
+				return false;
+			}
+			binding->action = actions[i].action;
+			binding->arg = (int)value;
+			return true;
+		}
 		if (end == rest || *end != '\0' || value < 1
 				|| value > WORKSPACES) {
 			snprintf(err, errlen, "a workspace is a number 1..%d",

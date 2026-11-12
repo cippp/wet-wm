@@ -432,6 +432,15 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_SPAWN:
 		spawn_command(binding->command);
 		break;
+	case BIND_SETMFACT:
+		set_mfact(wm, binding->arg);
+		break;
+	case BIND_INCNMASTER:
+		inc_nmaster(wm, binding->arg);
+		break;
+	case BIND_ZOOM:
+		zoom(wm);
+		break;
 	case BIND_FULLSCREEN:
 		toggle_fullscreen(wm);
 		break;
@@ -671,9 +680,9 @@ struct output *output_of_client(struct wm *wm, struct client *client) {
 	return wl_container_of(wm->outputs.next, output, link);
 }
 
-/* One output's windows, dwl's tile(): one master column on the left at the
- * default mfact, the rest stacked in equal rows on the right, and the last row
- * takes the remainder so the stack ends at the output's edge. The box is the
+/* One output's windows, dwl's tile(): the master column on the left at `mfact`,
+ * `nmaster` windows in it, the rest stacked in equal rows on the right, and the
+ * last row takes the remainder so the stack ends at the output's edge. The box is the
  * output's usable area, so the space a panel reserved is not used. */
 void arrange_output(struct wm *wm, struct output *output) {
 	// The usable area once a layer surface has reserved anything, the output's
@@ -711,28 +720,44 @@ void arrange_output(struct wm *wm, struct output *output) {
 
 	// The list is newest first, so the window that just arrived is the master,
 	// and the gap between two tiles is dwl's `gaps` (none when there is nothing
-	// to put a gap against)
-	const double mfact = 0.55;
+	// to put a gap against). dwl's `nmaster` and `mfact`: the column holds that
+	// many windows, and its width is `mfact` of the output's — only when there
+	// is a stack to give the rest to, which is dwl's rule as well
+	int masters = wm->nmaster;
+	if (masters > count) {
+		masters = count;
+	}
 	int gap = count > 1 ? wm->gaps : 0;
-	int master_width = count > 1 ? (int)(box.width * mfact) : box.width;
+	int master_width = masters == 0 ? 0
+		: (count > masters ? (int)(box.width * wm->mfact) : box.width);
+	int master_y = 0;
 	int stacked_y = 0;
 	int index = 0;
 	wl_list_for_each(client, &wm->clients, link) {
-		if (!client->mapped || client->floating
+		// What is on screen: a window on another workspace is in no column,
+		// and giving it a tile would shift every index after it
+		if (!client_visible(wm, client) || client->floating
 				|| client->state != WINDOW_NORMAL
 				|| output_of_client(wm, client) != output) {
 			continue;
 		}
 		struct wlr_box tile = {
 			.x = box.x, .y = box.y,
-			.width = master_width - gap, .height = box.height,
+			.width = box.width, .height = box.height,
 		};
-		if (count > 1 && index > 0) {
-			int stack = count - 1;
-			int row = index - 1;
+		if (index < masters) {
+			int height = (box.height - master_y) / (masters - index);
+			tile.y = box.y + master_y;
+			tile.height = height;
+			// Only the column that has a stack beside it leaves the gap
+			tile.width = count > masters ? master_width - gap : box.width;
+			master_y += height + gap;
+		} else {
+			int rows = count - masters;
+			int row = index - masters;
 			// Like dwl: what is left of the height, divided by the rows left,
 			// so the gaps that were taken out are not counted again
-			int height = (box.height - stacked_y) / (stack - row);
+			int height = (box.height - stacked_y) / (rows - row);
 			tile.x = box.x + master_width;
 			tile.width = box.width - master_width;
 			tile.y = box.y + stacked_y;
@@ -785,6 +810,82 @@ void toggle_floating(struct wm *wm) {
 		wlr_log(WLR_DEBUG, "fx-test: client %d %s", client->id,
 			client->floating ? "floating" : "tiled");
 	}
+	arrange(wm);
+}
+
+/* dwl's setmfact(): the master column as a fraction of the width, moved by a
+ * step in percent and clamped where dwl clamps it — a column of nothing is a
+ * window nobody can see, and all of it leaves the stack no width at all. */
+void set_mfact(struct wm *wm, int step) {
+	float mfact = wm->mfact + step / 100.0f;
+	if (mfact < 0.10f) {
+		mfact = 0.10f;
+	}
+	if (mfact > 0.90f) {
+		mfact = 0.90f;
+	}
+	if (mfact == wm->mfact) {
+		return;
+	}
+	wm->mfact = mfact;
+	arrange(wm);
+}
+
+/* dwl's incnmaster(): how many windows the master column holds. 0 is every
+ * window in the stack — a column of full-width rows — and more than there are
+ * windows leaves the column with the windows it has. */
+void inc_nmaster(struct wm *wm, int step) {
+	int nmaster = wm->nmaster + step;
+	if (nmaster < 0) {
+		nmaster = 0;
+	}
+	if (nmaster == wm->nmaster) {
+		return;
+	}
+	wm->nmaster = nmaster;
+	arrange(wm);
+}
+
+/* The first window the layout would put in the master column, from `start` on:
+ * the predicate arrange_output() places by, so zoom moves a window to where the
+ * layout already looks. */
+static struct client *tiled_from(struct wm *wm, struct wl_list *start,
+		struct output *output) {
+	struct wl_list *link = start;
+	while (link != &wm->clients) {
+		struct client *client = wl_container_of(link, client, link);
+		link = link->next;
+		if (client_visible(wm, client) && !client->floating
+				&& client->state == WINDOW_NORMAL
+				&& output_of_client(wm, client) == output) {
+			return client;
+		}
+	}
+	return NULL;
+}
+
+/* dwl's zoom(): the focused window takes the master column, and when it holds it
+ * already, the next tiled one does — so the key walks the stack through the
+ * master instead of doing nothing on the second press. The list is what the
+ * layout reads, newest first, so being the master is being its head. */
+void zoom(struct wm *wm) {
+	struct client *client = find_client(wm, wm->focused);
+	if (client == NULL || !client_visible(wm, client) || client->floating
+			|| client->state != WINDOW_NORMAL) {
+		return;
+	}
+	struct output *output = output_of_client(wm, client);
+	struct client *master = tiled_from(wm, wm->clients.next, output);
+	if (master == NULL) {
+		return;
+	}
+	struct client *target = client == master
+		? tiled_from(wm, master->link.next, output) : client;
+	if (target == NULL || target == master) {
+		return;
+	}
+	wl_list_remove(&target->link);
+	wl_list_insert(&wm->clients, &target->link);
 	arrange(wm);
 }
 

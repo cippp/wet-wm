@@ -279,6 +279,9 @@ enum binding_action {
 	BIND_SPAWN,
 	BIND_FULLSCREEN,
 	BIND_MAXIMIZE,
+	BIND_SETMFACT,
+	BIND_INCNMASTER,
+	BIND_ZOOM,
 };
 
 /* How long a command a binding runs may be */
@@ -445,6 +448,11 @@ struct wm {
 	int focused;
 	// Floating (cascaded) until a scenario or a key asks for tiling
 	enum layout layout;
+	// The master column: its fraction of the width (dwl's `mfact`, 0.55 by
+	// default) and how many windows it holds (`nmaster`, 1). Runtime state, like
+	// dwl's, and one column for every output — dwl keeps a pair per monitor
+	float mfact;
+	int nmaster;
 	// How many of those configures are still unanswered, and whether a `layout`
 	// command is waiting for them
 	int arrange_pending;
@@ -861,6 +869,12 @@ void workspace_switch(struct wm *wm, int index);
 void workspace_move(struct wm *wm, struct client *client, int index);
 void focus_last(struct wm *wm);
 bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, uint32_t mods);
+
+/* The master column: its share of the width (dwl's `mfact`), how many windows
+ * sit in it (dwl's `nmaster`), and dwl's zoom() */
+void set_mfact(struct wm *wm, int step);
+void inc_nmaster(struct wm *wm, int step);
+void zoom(struct wm *wm);
 
 /* control.c */
 void cmd_key(struct control *control, int argc, char **argv, void *data);

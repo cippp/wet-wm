@@ -80,13 +80,19 @@ mod = super
 #   float               take the focused window out of the layout, and back in
 #   fullscreen          cover the output with the focused window, and back
 #   maximize            fill the output's usable area with it, border included
+#   zoom                the focused window takes the master column, and when it
+#                       holds it, the next one does
+#   setmfact <+-n>      move the master column's share of the width by n percent
+#                       (clamped to 10..90)
+#   incnmaster <+-n>    add n windows to the master column, or take them away
 #   workspace <n>       show workspace n (1..9)
 #   send <n>            send the focused window to n and stay here
 #   reload              read this file again
 #   spawn <command>     run the command line through /bin/sh
 #
 # The defaults: Super+Escape quit, Super+q close, Super+Tab swap, Super+f float,
-# Super+Shift+f fullscreen, Super+Shift+m maximize, Super+1..9 workspace n,
+# Super+Shift+f fullscreen, Super+Shift+m maximize, Super+h/Super+l setmfact -/+5,
+# Super+i/Super+d incnmaster +/1, Super+Return zoom, Super+1..9 workspace n,
 # Super+Shift+1..9 send n. A line replaces the binding on the same modifiers and
 # key, and a reload starts from the defaults again.
 bind super+return = spawn foot
@@ -96,6 +102,11 @@ bind super+shift+j = send 2
 bind super+r = reload
 bind super+shift+f = fullscreen
 bind super+shift+m = maximize
+bind super+h = setmfact -5
+bind super+l = setmfact +5
+bind super+i = incnmaster +1
+bind super+d = incnmaster -1
+bind super+Return = zoom
 # a combination with no Super in it, and a key with no modifier at all
 bind ctrl+shift+e = spawn foot -e vim
 # bind XF86AudioRaiseVolume = spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+
