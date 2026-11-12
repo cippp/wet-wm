@@ -338,6 +338,7 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "workspace", cmd_workspace, &wm);
 	control_add_command(wm.control, "reload", cmd_reload, &wm);
 	control_add_command(wm.control, "gaps", cmd_gaps, &wm);
+	control_add_command(wm.control, "out_gaps", cmd_out_gaps, &wm);
 	control_add_command(wm.control, "card", cmd_card, &wm);
 	control_add_command(wm.control, "card_clear", cmd_card_clear, &wm);
 	control_add_command(wm.control, "card_clip", cmd_card_clip, &wm);

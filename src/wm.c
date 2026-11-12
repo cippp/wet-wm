@@ -578,6 +578,16 @@ void arrange_output(struct wm *wm, struct output *output) {
 	if (box.width <= 0 || box.height <= 0) {
 		return;
 	}
+	// dwl's out_gaps: what the tiles leave between themselves and the edges. An
+	// inset that swallows the whole area leaves the windows where they are
+	// rather than giving them a negative box
+	box.x += wm->out_gaps;
+	box.y += wm->out_gaps;
+	box.width -= 2 * wm->out_gaps;
+	box.height -= 2 * wm->out_gaps;
+	if (box.width <= 0 || box.height <= 0) {
+		return;
+	}
 
 	struct client *client;
 	int count = 0;

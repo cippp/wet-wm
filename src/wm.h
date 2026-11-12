@@ -302,6 +302,7 @@ struct keybinding {
  * built from the defaults first, so a file only says what it changes. */
 struct config {
 	int gaps;
+	int out_gaps;
 	char names[WORKSPACES][WORKSPACE_NAME];
 	struct keybinding bindings[MAX_BINDINGS];
 	int binding_count;
@@ -515,8 +516,10 @@ struct wm {
 	// The ring of opaque rects around every window, default BORDER_WIDTH
 	int border_width;
 	// The space between two tiles, dwl's `gaps`; 0 by default, and `gaps <px>`
-	// changes it. dwl's outer gaps (out_gaps) are not ported
+	// changes it
 	int gaps;
+	// The space between the tiles and the output's edges, dwl's `out_gaps`
+	int out_gaps;
 	// Per corner, like the renderer takes them: `set_effects radius N` sets all
 	// four, `corner_radii` sets them apart. The scenario that rotates the output
 	// needs one corner rounded and three square, because a symmetric shape would
@@ -858,6 +861,7 @@ void arrange_output(struct wm *wm, struct output *output);
 void cmd_workspace(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_gaps(struct control *control, int argc, char **argv, void *data);
+void cmd_out_gaps(struct control *control, int argc, char **argv, void *data);
 
 /* wm.c */
 void toggle_floating(struct wm *wm);

@@ -1427,9 +1427,11 @@ void cmd_reload(struct control *control, int argc, char **argv, void *data) {
 	control_reply_ok(control, argv[0]);
 }
 
-void cmd_gaps(struct control *control, int argc, char **argv, void *data) {
-	struct wm *wm = data;
-
+/* The two gaps are one command on a different field: `gaps` is the space between
+ * the tiles, `out_gaps` the space between the tiles and the output's edges. Both
+ * are answered when the arrangement they asked for is acked, like `layout`. */
+static void set_gap(struct control *control, struct wm *wm, int argc,
+		char **argv, int *field) {
 	if (argc != 2) {
 		control_reply_err(control, argv[0], "usage: %s <px>", argv[0]);
 		return;
@@ -1439,7 +1441,7 @@ void cmd_gaps(struct control *control, int argc, char **argv, void *data) {
 		control_reply_err(control, argv[0], "a gap cannot be negative");
 		return;
 	}
-	wm->gaps = gaps;
+	*field = gaps;
 	arrange(wm);
 	if (wm->arrange_pending > 0) {
 		// Like `layout`: answered when the last window is the size this asked
@@ -1449,6 +1451,18 @@ void cmd_gaps(struct control *control, int argc, char **argv, void *data) {
 		return;
 	}
 	control_reply_ok(control, argv[0]);
+}
+
+void cmd_gaps(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	set_gap(control, wm, argc, argv, &wm->gaps);
+}
+
+void cmd_out_gaps(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	set_gap(control, wm, argc, argv, &wm->out_gaps);
 }
 
 /* layout <tile|float>: the arrangement as a command, so a scenario says what the

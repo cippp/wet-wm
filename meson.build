@@ -100,7 +100,7 @@ test_client = get_option('test_client')
 if test_client != ''
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
 		'config_autostart', 'config_wallpaper',
-		'fullscreen', 'maximize']
+		'fullscreen', 'maximize', 'gaps']
 		test(
 			scenario,
 			python3,
