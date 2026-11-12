@@ -372,16 +372,54 @@ void workspace_move(struct wm *wm, struct client *client, int index) {
 	arrange(wm);
 }
 
+/* dwl's swap, and the walk it becomes when the key is pressed again: the first
+ * press takes the window the walk started on and focuses the one after it in the
+ * focus order — the window used before this one — and every press after that
+ * moves one further, so a held key goes round the ring of windows on screen and
+ * comes back to the one it began with. The anchor is what makes it a ring and
+ * not a toggle: the focused window is the head of the order, so "the one after
+ * the focused one" would bounce between two windows for ever. Letting go of the
+ * keyboard (`focus_walk_end()`) ends the walk; so does anything else taking the
+ * focus, which is why the next press is a swap again. */
 void focus_last(struct wm *wm) {
-	// The window used before this one, among the ones that are on screen: a
-	// workspace's windows swap with each other and never with a hidden one
-	struct client *client;
-	wl_list_for_each(client, &wm->focus_order, focus_link) {
-		if (client->id != wm->focused && client_visible(wm, client)) {
-			wm_set_focus(wm, client->id);
+	struct client *anchor = find_client(wm, wm->walk_anchor);
+	if (wm->focused == 0) {
+		return;
+	}
+	// A walk that was interrupted starts over where the focus is now: the window
+	// it began on is gone, is off the screen, or something else was focused
+	// since its last press
+	if (anchor == NULL || !client_visible(wm, anchor)
+			|| wm->focused != wm->walk_last) {
+		anchor = find_client(wm, wm->focused);
+		if (anchor == NULL) {
 			return;
 		}
 	}
+	// With nothing after the anchor the ring closes: the walk ends where it began
+	int next = anchor->id;
+	bool after = false;
+	struct client *client;
+	wl_list_for_each(client, &wm->focus_order, focus_link) {
+		// A window on another workspace is in no ring: swapping with it would
+		// put the keyboard into a surface nobody can see
+		if (client == anchor) {
+			after = true;
+			continue;
+		}
+		if (after && client_visible(wm, client)) {
+			next = client->id;
+			break;
+		}
+	}
+	wm_set_focus(wm, next);
+	wm->walk_anchor = anchor->id;
+	wm->walk_last = next;
+}
+
+void focus_walk_end(struct wm *wm) {
+	wm->walk_anchor = 0;
+	wm->walk_last = 0;
 }
 
 /* Super, as on every other compositor of this family: the keys shadowed here are
@@ -549,6 +587,11 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 	const uint32_t mods = wlr_keyboard_get_modifiers(wlr_keyboard)
 		& KEYBINDING_MODIFIERS;
 	bool handled = false;
+	if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED) {
+		// Letting go ends a walk through the focus order, so the next press is
+		// dwl's swap again rather than the next step of a ring nobody is holding
+		focus_walk_end(wm);
+	}
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		// The way out first, and then the bindings — which the loop below
 		// skips once this one has taken the key

@@ -468,6 +468,11 @@ struct wm {
 	int next_client_id;
 	// The client id that has the focus, 0 for none
 	int focused;
+	// dwl's swap, continued: the window a walk through the focus order started
+	// on, and the one its last press focused. 0 for either means no walk is
+	// open, which is what letting go of the keys puts back
+	int walk_anchor;
+	int walk_last;
 	// One entry per workspace, the one on screen's being what `arrange()` and
 	// the layout keys read: `current_workspace()`. dwl's `mfact` and `nmaster`
 	// start at 55% and 1
@@ -890,6 +895,9 @@ void workspace_move(struct wm *wm, struct client *client, int index);
  * layout keys read; `wm->workspace` is 1-based */
 struct workspace *current_workspace(struct wm *wm);
 void focus_last(struct wm *wm);
+/* The end of a walk through the focus order: the next `swap` is a swap again,
+ * from wherever the walk stopped. Letting go of the keyboard does this */
+void focus_walk_end(struct wm *wm);
 bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, uint32_t mods);
 
 /* The master column: its share of the width (dwl's `mfact`), how many windows
@@ -905,6 +913,9 @@ bool layout_from_name(const char *name, enum layout *layout);
 
 /* control.c */
 void cmd_key(struct control *control, int argc, char **argv, void *data);
+void cmd_key_press(struct control *control, int argc, char **argv, void *data);
+void cmd_key_release(struct control *control, int argc, char **argv,
+		void *data);
 
 /* wm.c */
 void handle_keyboard_modifiers(struct wl_listener *listener,

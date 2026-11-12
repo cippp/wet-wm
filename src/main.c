@@ -372,6 +372,8 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "signal_client", cmd_signal_client, &wm);
 	control_add_command(wm.control, "focus", cmd_focus, &wm);
 	control_add_command(wm.control, "key", cmd_key, &wm);
+	control_add_command(wm.control, "key_press", cmd_key_press, &wm);
+	control_add_command(wm.control, "key_release", cmd_key_release, &wm);
 	control_add_command(wm.control, "pointer", cmd_pointer, &wm);
 	control_add_command(wm.control, "pointer_press", cmd_pointer_press, &wm);
 	control_add_command(wm.control, "pointer_motion", cmd_pointer_motion, &wm);

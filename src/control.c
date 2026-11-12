@@ -1323,54 +1323,99 @@ void cmd_quit(struct control *control, int argc, char **argv, void *data) {
 	wl_display_terminate(wm->display);
 }
 
-/* key <name>: one of the keys this WM binds, run through the handler the
- * keyboard runs. A scenario has no keyboard — the fixture has no input at all —
- * and a keybinding is a step like any other: it can be called and its effect
- * asserted on. The names are the WM's own bindings, not every keysym. */
-void cmd_key(struct control *control, int argc, char **argv, void *data) {
-	struct wm *wm = data;
-
+/* The key and the modifiers a `key`-family command names: a key alone is the
+ * WM's modifier and that key — `key 2` is what a person presses to change
+ * workspace — and modifiers named are the whole of it, so `key ctrl+shift+e` is
+ * that combination and not that plus `mod`. */
+static bool key_from_argv(struct control *control, int argc, char **argv,
+		struct wm *wm, xkb_keysym_t *sym, uint32_t *mods) {
 	if (argc != 2) {
-		control_reply_err(control, argv[0], "usage: key <name>");
-		return;
+		control_reply_err(control, argv[0], "usage: %s <name>", argv[0]);
+		return false;
 	}
-	// A key alone is the WM's modifier and that key — `key 2` is what a person
-	// presses to change workspace — and modifiers named are the whole of it, so
-	// `key ctrl+shift+e` is that combination and not that plus `mod`
 	const char *plus = strrchr(argv[1], '+');
 	const char *name = plus == NULL ? argv[1] : plus + 1;
-	uint32_t mods = wm->mod_key;
+	*mods = wm->mod_key;
 	if (plus != NULL) {
 		char modifiers[64];
 		if ((size_t)(plus - argv[1]) >= sizeof(modifiers)) {
 			control_reply_err(control, argv[0], "the modifiers are too long");
-			return;
+			return false;
 		}
 		snprintf(modifiers, sizeof(modifiers), "%.*s",
 			(int)(plus - argv[1]), argv[1]);
-		if (!modifiers_parse(modifiers, &mods, NULL, 0)) {
+		if (!modifiers_parse(modifiers, mods, NULL, 0)) {
 			control_reply_err(control, argv[0], "unknown modifier in %s",
 				argv[1]);
-			return;
+			return false;
 		}
 	}
-	xkb_keysym_t sym = XKB_KEY_NoSymbol;
-	if (!key_from_name(name, &sym)) {
+	*sym = XKB_KEY_NoSymbol;
+	if (!key_from_name(name, sym)) {
 		control_reply_err(control, argv[0], "unknown key %s", argv[1]);
-		return;
+		return false;
 	}
+	return true;
+}
+
+/* The press half, and the reply `layout` gives: a binding that changes the
+ * arrangement (a window sent to another workspace, one less in this one) is
+ * answered when the windows are the size it just asked for, not before. */
+static void key_press(struct control *control, char **argv, struct wm *wm,
+		xkb_keysym_t sym, uint32_t mods) {
 	if (!handle_keybinding(wm, sym, mods)) {
 		control_reply_err(control, argv[0], "%s is not handled", argv[1]);
 		return;
 	}
 	if (wm->arrange_pending > 0) {
-		// A keybinding that changes the layout (a window sent to another
-		// workspace, one less in this one) is answered like `layout`: when the
-		// windows are the size it just asked for, not before
 		wm->arrange_reply_pending = true;
 		snprintf(wm->arrange_reply, sizeof(wm->arrange_reply), "%s", argv[0]);
 		return;
 	}
+	control_reply_ok(control, argv[0]);
+}
+
+/* key <name>: one of the keys this WM binds, run through the handler the
+ * keyboard runs. A scenario has no keyboard — the fixture has no input at all —
+ * and a keybinding is a step like any other: it can be called and its effect
+ * asserted on. The names are the WM's own bindings, not every keysym. The two
+ * halves are separate commands because a walk through the focus order is only a
+ * walk while the key is held: `key_press` holds it, `key_release` lets go, and
+ * `key` is both, in the order a finger does them. */
+void cmd_key(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+	xkb_keysym_t sym;
+	uint32_t mods;
+
+	if (!key_from_argv(control, argc, argv, wm, &sym, &mods)) {
+		return;
+	}
+	key_press(control, argv, wm, sym, mods);
+	focus_walk_end(wm);
+}
+
+void cmd_key_press(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+	xkb_keysym_t sym;
+	uint32_t mods;
+
+	if (!key_from_argv(control, argc, argv, wm, &sym, &mods)) {
+		return;
+	}
+	key_press(control, argv, wm, sym, mods);
+}
+
+void cmd_key_release(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+	xkb_keysym_t sym;
+	uint32_t mods;
+
+	if (!key_from_argv(control, argc, argv, wm, &sym, &mods)) {
+		return;
+	}
+	// What the release of a key does: a walk through the focus order is over, and
+	// the next press is dwl's swap again
+	focus_walk_end(wm);
 	control_reply_ok(control, argv[0]);
 }
 
