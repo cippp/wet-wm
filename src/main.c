@@ -91,6 +91,16 @@ int main(int argc, char **argv) {
 	}
 	wlr_log_init(debug ? WLR_DEBUG : WLR_INFO, NULL);
 
+	// No arguments is the fixture a scenario drives: the headless backend, an
+	// output of its own and no input, which draws nothing a person can see. The
+	// harness always names its channel; anyone else is owed the sentence that
+	// says which mode this is and which one they want
+	if (!wm_mode && getenv("FX_TEST_CONTROL") == NULL) {
+		wlr_log(WLR_INFO, "new-wm: headless fixture, no window and no input; "
+			"run `new-wm --wm` for a session (WLR_BACKENDS=wayland, x11 or "
+			"drm)");
+	}
+
 	struct wm wm = {0};
 	wm.wm_mode = wm_mode;
 	wl_list_init(&wm.outputs);
