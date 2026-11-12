@@ -124,9 +124,13 @@ int main(int argc, char **argv) {
 	wm.wallpaper_set = true;
 	wm.border_width = BORDER_WIDTH;
 	// dwl's numbers: the master column is 55% of the width and holds one window,
-	// which is also what the layout had before the two were adjustable
-	wm.mfact = 0.55f;
-	wm.nmaster = 1;
+	// which is also what the layout had before the two were adjustable. Each
+	// workspace keeps its own, so they all start here, and the layout is FLOAT
+	// (zero) until the file's `layout` or a key says otherwise
+	for (int i = 0; i < WORKSPACES; i++) {
+		wm.workspaces[i].mfact = 0.55f;
+		wm.workspaces[i].nmaster = 1;
+	}
 	// The workspace that is on screen when it starts, and the only one anything
 	// is on until a keybinding moves a window
 	wm.workspace = 1;

@@ -323,6 +323,13 @@ void handle_cursor_frame(struct wl_listener *listener, void *data) {
 	wlr_seat_pointer_notify_frame(wm->seat);
 }
 
+/* The workspace on screen, which is the one whose layout, `mfact` and `nmaster`
+ * the keys change and the one the layout places. Nothing keeps a copy anywhere
+ * else, so what a workspace was left in is what it comes back to. */
+struct workspace *current_workspace(struct wm *wm) {
+	return &wm->workspaces[wm->workspace - 1];
+}
+
 /* Swap with the window used before this one — alt+tab's one press. The head of
  * the focus order is the window in front, so the second entry is the one the
  * user came from, and pressing the key again goes back: the order is walked, not
@@ -442,7 +449,7 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 		zoom(wm);
 		break;
 	case BIND_LAYOUT:
-		wm->layout = (enum layout)binding->arg;
+		current_workspace(wm)->layout = (enum layout)binding->arg;
 		// Float keeps the boxes the windows have, so there is nothing to do;
 		// the other two place them
 		arrange(wm);
@@ -490,6 +497,39 @@ void handle_keyboard_modifiers(struct wl_listener *listener,
 		&keyboard->wlr_keyboard->modifiers);
 }
 
+/* Ctrl+Alt+F1..F12: the way out to another TTY. The keyboard belongs to this
+ * process while the session runs — the kernel never sees these keys — so a
+ * compositor that does not answer them is a session with no way out but a shell
+ * on another machine; a config file that never binds `quit` is one, and it is the
+ * easy file to write when the compositor is what you are testing. dwl asks the
+ * same question behind a binding (`chvt`) and leaves it to the file; here the
+ * keys are not a binding, because the keys that get you out cannot be left to a
+ * file you cannot read from inside. The symbols live at the level Ctrl+Alt
+ * selects — the first level of F1 is plain F1 — so they come from the state, not
+ * from the levels a binding is looked up in. A nested session has no session to
+ * switch and no console to switch to. */
+static bool vt_switch_key(struct wm *wm, struct wlr_keyboard *keyboard,
+		uint32_t keycode) {
+	if (wm->session == NULL) {
+		return false;
+	}
+	const xkb_keysym_t *syms = NULL;
+	int count = xkb_state_key_get_syms(keyboard->xkb_state, keycode, &syms);
+	for (int i = 0; i < count; i++) {
+		if (syms[i] < XKB_KEY_XF86Switch_VT_1
+				|| syms[i] > XKB_KEY_XF86Switch_VT_12) {
+			continue;
+		}
+		unsigned vt = (unsigned)(syms[i] - XKB_KEY_XF86Switch_VT_1) + 1;
+		wlr_log(WLR_INFO, "new-wm: switching to VT %u", vt);
+		if (!wlr_session_change_vt(wm->session, vt)) {
+			wlr_log(WLR_ERROR, "new-wm: cannot switch to VT %u", vt);
+		}
+		return true;
+	}
+	return false;
+}
+
 void handle_keyboard_key(struct wl_listener *listener, void *data) {
 	struct keyboard *keyboard = wl_container_of(listener, keyboard, key);
 	struct wm *wm = keyboard->wm;
@@ -510,6 +550,9 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 		& KEYBINDING_MODIFIERS;
 	bool handled = false;
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		// The way out first, and then the bindings — which the loop below
+		// skips once this one has taken the key
+		handled = vt_switch_key(wm, wlr_keyboard, keycode);
 		// A binding is written with the key's name and not with the character
 		// the layout makes of it: `alt+shift+2` is the 2 key, whose symbol under
 		// Shift is `quotedbl` on most layouts. So the lookup is over the key's
@@ -792,13 +835,14 @@ void arrange_output(struct wm *wm, struct output *output) {
 	// to put a gap against). dwl's `nmaster` and `mfact`: the column holds that
 	// many windows, and its width is `mfact` of the output's — only when there
 	// is a stack to give the rest to, which is dwl's rule as well
-	int masters = wm->nmaster;
+	struct workspace *workspace = current_workspace(wm);
+	int masters = workspace->nmaster;
 	if (masters > count) {
 		masters = count;
 	}
 	int gap = count > 1 ? wm->gaps : 0;
 	int master_width = masters == 0 ? 0
-		: (count > masters ? (int)(box.width * wm->mfact) : box.width);
+		: (count > masters ? (int)(box.width * workspace->mfact) : box.width);
 	int master_y = 0;
 	int stacked_y = 0;
 	int index = 0;
@@ -862,17 +906,18 @@ void toggle_floating(struct wm *wm) {
  * step in percent and clamped where dwl clamps it — a column of nothing is a
  * window nobody can see, and all of it leaves the stack no width at all. */
 void set_mfact(struct wm *wm, int step) {
-	float mfact = wm->mfact + step / 100.0f;
+	struct workspace *workspace = current_workspace(wm);
+	float mfact = workspace->mfact + step / 100.0f;
 	if (mfact < 0.10f) {
 		mfact = 0.10f;
 	}
 	if (mfact > 0.90f) {
 		mfact = 0.90f;
 	}
-	if (mfact == wm->mfact) {
+	if (mfact == workspace->mfact) {
 		return;
 	}
-	wm->mfact = mfact;
+	workspace->mfact = mfact;
 	arrange(wm);
 }
 
@@ -880,14 +925,15 @@ void set_mfact(struct wm *wm, int step) {
  * window in the stack — a column of full-width rows — and more than there are
  * windows leaves the column with the windows it has. */
 void inc_nmaster(struct wm *wm, int step) {
-	int nmaster = wm->nmaster + step;
+	struct workspace *workspace = current_workspace(wm);
+	int nmaster = workspace->nmaster + step;
 	if (nmaster < 0) {
 		nmaster = 0;
 	}
-	if (nmaster == wm->nmaster) {
+	if (nmaster == workspace->nmaster) {
 		return;
 	}
-	wm->nmaster = nmaster;
+	workspace->nmaster = nmaster;
 	arrange(wm);
 }
 
@@ -1049,12 +1095,13 @@ void toggle_maximize(struct wm *wm) {
 }
 
 void arrange(struct wm *wm) {
-	if (wm->shutting_down || wm->layout == LAYOUT_FLOAT) {
+	struct workspace *workspace = current_workspace(wm);
+	if (wm->shutting_down || workspace->layout == LAYOUT_FLOAT) {
 		return;
 	}
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
-		if (wm->layout == LAYOUT_MONOCLE) {
+		if (workspace->layout == LAYOUT_MONOCLE) {
 			arrange_monocle(wm, output);
 		} else {
 			arrange_output(wm, output);

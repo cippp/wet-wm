@@ -327,6 +327,18 @@ enum layout {
 	LAYOUT_MONOCLE,
 };
 
+/* What a workspace keeps for itself: the layout it is in, the master column's
+ * fraction of the width (dwl's `mfact`, 0.55 to start with) and how many windows
+ * it holds (`nmaster`, 1). dwl keeps the three per monitor and shares them
+ * between the tags that monitor shows; here they belong to the workspace, so
+ * `monocle` on the second one is not a choice between the two, and a workspace
+ * comes back the way it was left. */
+struct workspace {
+	enum layout layout;
+	float mfact;
+	int nmaster;
+};
+
 /* A config file, parsed: everything the file can set, and nothing else. It is
  * built from the defaults first, so a file only says what it changes. */
 struct config {
@@ -453,13 +465,10 @@ struct wm {
 	int next_client_id;
 	// The client id that has the focus, 0 for none
 	int focused;
-	// Floating (cascaded) until a scenario or a key asks for tiling
-	enum layout layout;
-	// The master column: its fraction of the width (dwl's `mfact`, 0.55 by
-	// default) and how many windows it holds (`nmaster`, 1). Runtime state, like
-	// dwl's, and one column for every output — dwl keeps a pair per monitor
-	float mfact;
-	int nmaster;
+	// One entry per workspace, the one on screen's being what `arrange()` and
+	// the layout keys read: `current_workspace()`. dwl's `mfact` and `nmaster`
+	// start at 55% and 1
+	struct workspace workspaces[WORKSPACES];
 	// How many of those configures are still unanswered, and whether a `layout`
 	// command is waiting for them
 	int arrange_pending;
@@ -874,6 +883,9 @@ void handle_cursor_axis(struct wl_listener *listener, void *data);
 void handle_cursor_frame(struct wl_listener *listener, void *data);
 void workspace_switch(struct wm *wm, int index);
 void workspace_move(struct wm *wm, struct client *client, int index);
+/* The settings of the workspace on screen, which are the ones the layout and the
+ * layout keys read; `wm->workspace` is 1-based */
+struct workspace *current_workspace(struct wm *wm);
 void focus_last(struct wm *wm);
 bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, uint32_t mods);
 

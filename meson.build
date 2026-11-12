@@ -101,7 +101,7 @@ if test_client != ''
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
 		'config_autostart', 'config_wallpaper',
 		'fullscreen', 'maximize', 'gaps', 'snap', 'damage', 'modifiers', 'master',
-		'workspace_layout', 'layouts']
+		'workspace_layout', 'workspace_settings', 'layouts']
 		test(
 			scenario,
 			python3,

@@ -574,12 +574,19 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	bool relayout = config->gaps != wm->gaps
 		|| config->out_gaps != wm->out_gaps
 		|| config->border_width != wm->border_width;
-	// The file's `layout` is the one the compositor starts in. A reload does not
-	// move it: the person has a key for that, and taking the windows back to the
-	// file's layout on every edit is not what `reload` means
-	if (startup && config->layout != wm->layout) {
-		wm->layout = config->layout;
-		relayout = true;
+	// The file's `layout` is the one the compositor starts in, and every workspace
+	// starts in it: one the session never visited still starts where the file
+	// says. A reload does not move it: the person has a key for that, and taking
+	// the windows back to the file's layout on every edit is not what `reload`
+	// means
+	if (startup) {
+		for (int i = 0; i < WORKSPACES; i++) {
+			if (wm->workspaces[i].layout == config->layout) {
+				continue;
+			}
+			wm->workspaces[i].layout = config->layout;
+			relayout = true;
+		}
 	}
 	wm->gaps = config->gaps;
 	wm->out_gaps = config->out_gaps;

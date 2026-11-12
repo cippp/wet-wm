@@ -14,6 +14,10 @@ whole usable area, with the border inside it. A window in a stack column, or a
 hidden window holding the master slot, would leave the right side of the screen
 to the backdrop, and the last two checks are that the compositor is still there
 to answer for it.
+
+The layout belongs to the workspace (`workspace_settings.py`), so the second one is
+put in tile as well: the arrangement under test is a tiled one on both, and what
+is being asked is which windows a column counts.
 """
 
 import os
@@ -52,6 +56,7 @@ def main():
         compositor.ok("key super+shift+2")
 
         compositor.ok("workspace 2")
+        compositor.ok("layout tile")
         compositor.ok("settle")
         frame = compositor.dump("-")
         check_pixel(frame, 400, 300, "the window on workspace 2", want=BLUE)

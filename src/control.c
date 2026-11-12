@@ -1521,7 +1521,8 @@ void cmd_layout(struct control *control, int argc, char **argv,
 		control_reply_err(control, argv[0], "unknown layout %s", argv[1]);
 		return;
 	}
-	wm->layout = layout;
+	// The workspace on screen: the others were left in the layout they were in
+	current_workspace(wm)->layout = layout;
 	// Float keeps the boxes the windows have, as dwl's floating layout does,
 	// until something places them again; the other two place them now
 	arrange(wm);

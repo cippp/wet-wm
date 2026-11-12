@@ -51,7 +51,7 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	}
 	// A tiled window takes its place in the layout, and the others make room:
 	// the cascade is only where an unplaced window would land
-	if (client->wm->layout != LAYOUT_FLOAT) {
+	if (current_workspace(client->wm)->layout != LAYOUT_FLOAT) {
 		arrange(client->wm);
 	}
 	client_apply_effects(client);
@@ -309,7 +309,8 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 			control_reply_send(client->wm->control);
 		}
 	}
-	if (!client->wm->shutting_down && client->wm->layout != LAYOUT_FLOAT) {
+	if (!client->wm->shutting_down
+			&& current_workspace(client->wm)->layout != LAYOUT_FLOAT) {
 		// The space it had is the space the others share now
 		arrange(client->wm);
 	}

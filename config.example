@@ -23,9 +23,10 @@ out_gaps = 0
 snap = 0
 
 # The layout the compositor starts in: tile, float or monocle. Float is the
-# default, and the layout of every window nobody has asked for tiling yet;
-# `layout` on the control channel and the `layout` action below change it at
-# runtime, and a `reload` does not move it — the file says where to start.
+# default, and the layout of every window nobody has asked for tiling yet. Every
+# workspace starts in it, and each one keeps its own afterwards — `layout` on the
+# control channel and the `layout` action below change the workspace on screen —
+# so a `reload` does not move it either: the file says where to start.
 #   tile     the master column on the left, the rest stacked on the right
 #   float    the windows keep the boxes they have; new ones are cascaded
 #   monocle  every window takes the whole area, the focused one on top
@@ -91,7 +92,7 @@ mod = super
 #   maximize            fill the output's usable area with it, border included
 #   zoom                the focused window takes the master column, and when it
 #                       holds it, the next one does
-#   layout <name>       tile, float or monocle
+#   layout <name>       tile, float or monocle, on this workspace
 #   setmfact <+-n>      move the master column's share of the width by n percent
 #                       (clamped to 10..90)
 #   incnmaster <+-n>    add n windows to the master column, or take them away
@@ -99,6 +100,9 @@ mod = super
 #   send <n>            send the focused window to n and stay here
 #   reload              read this file again
 #   spawn <command>     run the command line through /bin/sh
+#
+# The layout, the master column's share of the width and its window count belong
+# to the workspace on screen: each one keeps the three the way it was left.
 #
 # The defaults: Super+Escape quit, Super+q close, Super+Tab swap, Super+f float,
 # Super+Shift+f fullscreen, Super+Shift+m maximize, Super+h/Super+l setmfact -/+5,
