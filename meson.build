@@ -102,7 +102,7 @@ if test_client != ''
 		'config_autostart', 'config_wallpaper',
 		'fullscreen', 'maximize', 'gaps', 'snap', 'damage', 'modifiers', 'master',
 		'workspace_layout', 'workspace_settings', 'layouts', 'focus_walk',
-		'effects_release']
+		'effects_release', 'layer_corners']
 		test(
 			scenario,
 			python3,

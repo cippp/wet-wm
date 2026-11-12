@@ -355,20 +355,48 @@ void layer_surface_update_blur(struct layer_surface *layer_surface) {
 	wlr_scene_node_set_position(&layer_surface->blur->node, 0, 0);
 }
 
+/* The radii of a layer surface, dwl's `layer_corner_radii()`: the corners of the
+ * box that do not sit on the output's edge get the configured radius, and the
+ * ones that do get none. Rounding a corner at the edge of the screen cuts a
+ * notch of the backdrop into it, and a surface that covers the whole output (a
+ * wallpaper) would then keep no rounding at all. An overhanging corner counts as
+ * being at the edge, which is what `<` and `>` say. */
+static struct fx_corner_radii layer_corner_radii(struct wm *wm,
+		struct layer_surface *layer_surface) {
+	struct wlr_layer_surface_v1 *ls = layer_surface->layer_surface;
+	struct wlr_box output_box;
+	wlr_output_layout_get_box(wm->output_layout, ls->output, &output_box);
+	struct wlr_box box = {
+		.x = (int)layer_surface->scene_layer->tree->node.x,
+		.y = (int)layer_surface->scene_layer->tree->node.y,
+		.width = ls->surface->current.width,
+		.height = ls->surface->current.height,
+	};
+	if (box.width <= 0 || box.height <= 0) {
+		return corner_radii_all(0);
+	}
+	bool top = box.y > output_box.y;
+	bool left = box.x > output_box.x;
+	bool right = box.x + box.width < output_box.x + output_box.width;
+	bool bottom = box.y + box.height < output_box.y + output_box.height;
+	return corner_radii_new(top && left ? wm->corner_radii.top_left : 0,
+		top && right ? wm->corner_radii.top_right : 0,
+		bottom && right ? wm->corner_radii.bottom_right : 0,
+		bottom && left ? wm->corner_radii.bottom_left : 0);
+}
+
 /* Called whenever the effects change: a layer surface takes the same corner
- * radius a window does, applied to its own buffer, and a blur only while the
- * blur is on and only in the layers dwl gives one to (the top and the overlay:
- * a background layer surface sits behind the wallpaper, so there is nothing
- * under it to sample). */
+ * radius a window does, applied to its own buffer — and to its blur, which sits
+ * under the surface, so a square one would show in the rounded corner — and a
+ * blur only while the blur is on and only in the layers dwl gives one to (the top
+ * and the overlay: a background layer surface sits behind the wallpaper, so there
+ * is nothing under it to sample). */
 void layer_surface_apply_effects(struct layer_surface *layer_surface) {
 	struct wm *wm = layer_surface->wm;
+	struct fx_corner_radii corners = layer_corner_radii(wm, layer_surface);
 
-	// All four corners: a notification floats away from the screen edges. dwl
-	// squares the corners a panel has *on* an edge (layer_corner_radii()),
-	// which this compositor does not do yet — its layer surfaces are the ones a
-	// scenario places with a margin.
 	wlr_scene_node_for_each_buffer(&layer_surface->scene_layer->tree->node,
-		set_corner_radii, &wm->corner_radii);
+		set_corner_radii, &corners);
 
 	bool wanted = wm->blur_passes > 0 && wm->blur_radius > 0
 		&& layer_surface->layer_surface->pending.layer
@@ -405,6 +433,7 @@ void layer_surface_apply_effects(struct layer_surface *layer_surface) {
 	}
 	wlr_scene_blur_set_should_only_blur_bottom_layer(layer_surface->blur,
 		wm->blur_cache);
+	wlr_scene_blur_set_corner_radii(layer_surface->blur, corners);
 	layer_surface_update_blur(layer_surface);
 }
 
