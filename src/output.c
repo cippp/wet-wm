@@ -211,70 +211,35 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	free(output);
 }
 
-void wallpaper_buffer_destroy(struct wlr_buffer *wlr_buffer) {
-	struct wallpaper_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
-	free(buffer->pixels);
-	free(buffer);
-}
-
-bool wallpaper_buffer_begin_data_ptr_access(
-		struct wlr_buffer *wlr_buffer, uint32_t flags, void **data,
-		uint32_t *format, size_t *stride) {
-	struct wallpaper_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
-	*data = buffer->pixels;
-	*format = DRM_FORMAT_XRGB8888;
-	*stride = buffer->stride;
-	return true;
-}
-
-void wallpaper_buffer_end_data_ptr_access(struct wlr_buffer *wlr_buffer) {
-}
-
-static const struct wlr_buffer_impl wallpaper_buffer_impl = {
-	.destroy = wallpaper_buffer_destroy,
-	.begin_data_ptr_access = wallpaper_buffer_begin_data_ptr_access,
-	.end_data_ptr_access = wallpaper_buffer_end_data_ptr_access,
-};
-
-/* Builds one output's wallpaper: a single scene buffer, filled here, rather than
- * a node per cell (1280x720 of 16 px cells would be 3600 rects drawn every
- * frame). XRGB8888 because the backdrop is opaque. */
-struct wlr_scene_buffer *wallpaper_create(struct wm *wm,
-		struct wlr_scene_tree *parent, const struct wlr_box *box) {
-	struct wallpaper_buffer *buffer = calloc(1, sizeof(*buffer));
-	if (buffer == NULL) {
-		return NULL;
-	}
-	buffer->stride = (size_t)box->width * 4;
-	buffer->pixels = malloc(buffer->stride * (size_t)box->height);
-	if (buffer->pixels == NULL) {
-		free(buffer);
-		return NULL;
-	}
-	wlr_buffer_init(&buffer->base, &wallpaper_buffer_impl, box->width,
-		box->height);
-
-	int cell = wm->wallpaper.cell;
-	for (int y = 0; y < box->height; y++) {
-		uint32_t *row = (uint32_t *)((char *)buffer->pixels
-			+ (size_t)y * buffer->stride);
-		for (int x = 0; x < box->width; x++) {
-			bool other = cell > 0 && (((x / cell) + (y / cell)) % 2 == 1);
-			row[x] = other ? wm->wallpaper.b : wm->wallpaper.a;
+/* A new backdrop for every output. The old nodes go first, so the scene damages
+ * what they covered — a blur sees the change as it sees any other backdrop
+ * change, and a cached blur that does not refresh here is the finding, not
+ * something to paper over by invalidating the cache from here. The pixels are
+ * freed once, after the nodes that sampled them are gone: an image is shared by
+ * every output, the nodes are what reference it. */
+void wallpaper_apply(struct wm *wm, struct wallpaper *next) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->background != NULL) {
+			wlr_scene_node_destroy(&output->background->node);
+			output->background = NULL;
 		}
 	}
+	wallpaper_fini(&wm->wallpaper);
+	wm->wallpaper = *next;
+	*next = (struct wallpaper){0};
+	wm->wallpaper_set = true;
 
-	struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_create(parent,
-		&buffer->base);
-	// The scene holds its own reference from here on
-	wlr_buffer_drop(&buffer->base);
-	if (scene_buffer == NULL) {
-		return NULL;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->background_tree != NULL) {
+			struct wlr_box box;
+			wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
+				&box);
+			output->background = wallpaper_create(&wm->wallpaper,
+				output->background_tree, &box);
+		}
 	}
-
-	wlr_scene_node_set_position(&scene_buffer->node, box->x, box->y);
-	wlr_scene_node_lower_to_bottom(&scene_buffer->node);
-	return scene_buffer;
+	mark_blur_caches_dirty(wm);
 }
 
 void add_output(struct wm *wm, struct wlr_output *wlr_output) {
@@ -312,7 +277,8 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 		wlr_scene_node_lower_to_bottom(&output->background_tree->node);
 	}
 	if (wm->wallpaper_set && output->background_tree != NULL) {
-		output->background = wallpaper_create(wm, output->background_tree, &box);
+		output->background = wallpaper_create(&wm->wallpaper,
+			output->background_tree, &box);
 	}
 	if (wm->blur_cache) {
 		output->blur_cache = wlr_scene_optimized_blur_create(&wm->scene->tree,

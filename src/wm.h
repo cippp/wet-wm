@@ -31,6 +31,8 @@
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/backend.h>
 #include <wlr/backend/session.h>
+
+#include "wallpaper.h"
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_data_device.h>
@@ -85,17 +87,6 @@
  * screen — so switching never has to create anything */
 #define WORKSPACES 9
 
-/* The backdrop, generated rather than decoded from an image: a scenario needs
- * cells it knows to the pixel, and a test binary has no business pulling an
- * image decoder in for its background. dwl's test wallpapers are generated the
- * same way (tools/gen_assets.py), so `checker 16 00ff00 ffffff` is the same
- * picture as its checker_green_16.png and a ported scenario's numbers stay
- * comparable. `cell` 0 is a solid colour. */
-struct wallpaper {
-	int cell;
-	uint32_t a;
-	uint32_t b;
-};
 
 struct wm;
 
@@ -303,6 +294,9 @@ struct config {
 	struct fx_corner_radii corner_radii;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
+	// The backdrop: a colour, and a PNG that wins over it when it is set
+	uint32_t wallpaper_color;
+	char wallpaper_path[PATH_MAX];
 
 	// `exec` lines: programs that start with the compositor, in the order the
 	// file gives them
@@ -524,16 +518,6 @@ struct wm {
 	struct wlr_scene_blur *blur_rect;
 };
 
-/* The wallpaper's pixels, in main memory. The compositor's allocator is the
- * renderer's (a GBM one here), and its buffers cannot be mapped by the CPU: a
- * pattern has to be written before it is uploaded, so this is a buffer of its
- * own that the renderer copies from. */
-struct wallpaper_buffer {
-	struct wlr_buffer base;
-	uint32_t *pixels;
-	size_t stride;
-};
-
 /* Each popup is watched until it is gone: `wait_popups` reports how many of
  * them are alive, and a scenario that closes a menu waits for that number
  * instead of sleeping. */
@@ -627,13 +611,8 @@ bool write_ppm(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
 		const char *path);
 void handle_output_commit(struct wl_listener *listener, void *data);
 void handle_output_destroy(struct wl_listener *listener, void *data);
-void wallpaper_buffer_destroy(struct wlr_buffer *wlr_buffer);
-bool wallpaper_buffer_begin_data_ptr_access(
-		struct wlr_buffer *wlr_buffer, uint32_t flags, void **data,
-		uint32_t *format, size_t *stride);
-void wallpaper_buffer_end_data_ptr_access(struct wlr_buffer *wlr_buffer);
-struct wlr_scene_buffer *wallpaper_create(struct wm *wm,
-		struct wlr_scene_tree *parent, const struct wlr_box *box);
+// Replaces the backdrop of every output, and takes what `next` owns
+void wallpaper_apply(struct wm *wm, struct wallpaper *next);
 void add_output(struct wm *wm, struct wlr_output *wlr_output);
 void handle_new_output(struct wl_listener *listener, void *data);
 

@@ -36,6 +36,11 @@ void config_defaults(struct config *config) {
 	// what the renderer samples, not what is drawn, and an effect that is on
 	// has to be one the person asked for
 	config->blur_cache = false;
+	// The backdrop the compositor has always had before anyone said otherwise:
+	// a scene with nothing under the windows would be black, and a shadow
+	// cannot be measured on black. A file that names a colour or an image is
+	// what a person wants instead
+	config->wallpaper_color = 0x00ff00;
 
 	config->bindings[config->binding_count++] =
 		(struct keybinding){ .sym = XKB_KEY_Escape, .action = BIND_QUIT };
@@ -347,6 +352,29 @@ static bool config_parse(const char *path, struct config *config, char *err,
 				snprintf(detail, sizeof(detail),
 					"corner_radii = <tl> <tr> <br> <bl>, each 0..200");
 			}
+		} else if (strcmp(key, "wallpaper_color") == 0) {
+			// `#RRGGBB` as a person writes it, or `RRGGBB` like the control
+			// channel's commands
+			const char *digits = *value == '#' ? value + 1 : value;
+			char *end = NULL;
+			unsigned long color = strtoul(digits, &end, 16);
+			good = *digits != '\0' && end != NULL && *end == '\0'
+				&& color <= 0xffffff;
+			if (good) {
+				config->wallpaper_color = (uint32_t)color;
+			} else {
+				snprintf(detail, sizeof(detail),
+					"wallpaper_color = <#RRGGBB>");
+			}
+		} else if (strcmp(key, "wallpaper_path") == 0) {
+			good = *value != '\0' && strlen(value) < PATH_MAX;
+			if (good) {
+				snprintf(config->wallpaper_path,
+					sizeof(config->wallpaper_path), "%s", value);
+			} else {
+				snprintf(detail, sizeof(detail),
+					"wallpaper_path = <png file, or nothing>");
+			}
 		} else if (strcmp(key, "blur_cache") == 0) {
 			int enabled = 0;
 			good = parse_int(value, 0, 1, &enabled);
@@ -427,6 +455,23 @@ void config_apply(struct wm *wm, const struct config *config) {
 	if (config->blur_cache != wm->blur_cache) {
 		blur_cache_set(wm, config->blur_cache);
 	}
+
+	// The backdrop. The colour comes first and stays underneath: an image's alpha
+	// is composited over it, and a path that cannot be read is reported and
+	// leaves the colour — a reload is not refused because of a picture, but it
+	// does not leave the previous one up as if nothing had happened either
+	struct wallpaper next = {0};
+	wallpaper_solid(&next, config->wallpaper_color);
+	if (config->wallpaper_path[0] != '\0') {
+		char detail[256];
+		// A failed decode leaves the colour it started from: the picture is
+		// reported, the screen is not left black
+		if (!wallpaper_image(&next, config->wallpaper_path, detail,
+				sizeof(detail))) {
+			wlr_log(WLR_ERROR, "new-wm: wallpaper_path: %s", detail);
+		}
+	}
+	wallpaper_apply(wm, &next);
 	effects_refresh(wm);
 	if (relayout) {
 		arrange(wm);

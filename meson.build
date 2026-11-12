@@ -19,6 +19,9 @@ wlroots_dep = dependency('wlroots-0.21')
 wayland_server_dep = dependency('wayland-server')
 pixman_dep = dependency('pixman-1')
 xkbcommon_dep = dependency('xkbcommon')
+# Only for a wallpaper from a file: without it the compositor builds, and
+# `wallpaper_path` says the build has no PNG support instead of drawing nothing
+png_dep = dependency('libpng', required: false)
 
 add_project_arguments(
 	'-D_POSIX_C_SOURCE=200809L',
@@ -26,6 +29,9 @@ add_project_arguments(
 	'-Wno-unused-parameter',
 	language: 'c',
 )
+if png_dep.found()
+	add_project_arguments('-DHAVE_LIBPNG', language: 'c')
+endif
 
 # The control channel, shared with fx-test: one library, two compositors. It
 # lives in fx-test because that is where it was written and where its own tests
@@ -71,6 +77,7 @@ sources = files(
 	'src/animation.c',
 	'src/control.c',
 	'src/config.c',
+	'lib/wallpaper.c',
 )
 
 python3 = find_program('python3')
@@ -80,8 +87,9 @@ new_wm_exe = executable(
 	sources,
 	layer_shell_server_header,
 	control_sources,
-	include_directories: include_directories('src', control_dir),
-	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep],
+	include_directories: include_directories('src', 'lib', control_dir),
+	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
+		png_dep],
 )
 
 # The scenarios that need this compositor and not the fixture: the fixture has no
@@ -91,7 +99,7 @@ new_wm_exe = executable(
 test_client = get_option('test_client')
 if test_client != ''
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
-		'config_autostart']
+		'config_autostart', 'config_wallpaper']
 		test(
 			scenario,
 			python3,

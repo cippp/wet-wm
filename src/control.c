@@ -675,26 +675,27 @@ bool parse_rgb(const char *text, uint32_t *out) {
 void cmd_set_wallpaper(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
-	struct wallpaper wallpaper;
+	struct wallpaper wallpaper = {0};
 
 	if (argc == 3 && strcmp(argv[1], "solid") == 0) {
-		if (!parse_rgb(argv[2], &wallpaper.a)) {
+		uint32_t color;
+		if (!parse_rgb(argv[2], &color)) {
 			control_reply_err(control, argv[0], "%s is not #RRGGBB", argv[2]);
 			return;
 		}
-		wallpaper.cell = 0;
-		wallpaper.b = wallpaper.a;
+		wallpaper_solid(&wallpaper, color);
 	} else if (argc == 5 && strcmp(argv[1], "checker") == 0) {
-		wallpaper.cell = atoi(argv[2]);
-		if (wallpaper.cell <= 0) {
+		int cell = atoi(argv[2]);
+		uint32_t a, b;
+		if (cell <= 0) {
 			control_reply_err(control, argv[0], "the cell must be positive");
 			return;
 		}
-		if (!parse_rgb(argv[3], &wallpaper.a)
-				|| !parse_rgb(argv[4], &wallpaper.b)) {
+		if (!parse_rgb(argv[3], &a) || !parse_rgb(argv[4], &b)) {
 			control_reply_err(control, argv[0], "the colours must be #RRGGBB");
 			return;
 		}
+		wallpaper_checker(&wallpaper, cell, a, b);
 	} else {
 		control_reply_err(control, argv[0],
 			"usage: %s solid <RRGGBB> | %s checker <cell> <RRGGBB> <RRGGBB>",
@@ -702,27 +703,7 @@ void cmd_set_wallpaper(struct control *control, int argc, char **argv,
 		return;
 	}
 
-	wm->wallpaper = wallpaper;
-	wm->wallpaper_set = true;
-	struct output *output;
-	wl_list_for_each(output, &wm->outputs, link) {
-		if (output->background != NULL) {
-			wlr_scene_node_destroy(&output->background->node);
-			output->background = NULL;
-		}
-		struct wlr_box box;
-		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
-		if (output->background_tree == NULL) {
-			continue;
-		}
-		output->background = wallpaper_create(wm, output->background_tree, &box);
-		if (output->background == NULL) {
-			control_reply_err(control, argv[0], "%s: the wallpaper was rejected",
-				output->wlr_output->name);
-			return;
-		}
-	}
-	mark_blur_caches_dirty(wm);
+	wallpaper_apply(wm, &wallpaper);
 
 	control_reply_ok(control, argv[0]);
 }
@@ -753,6 +734,8 @@ void cmd_kill_wallpaper(struct control *control, int argc, char **argv,
 			output->background = NULL;
 		}
 	}
+	// No nodes reference the pixels any more, so the image goes with them
+	wallpaper_fini(&wm->wallpaper);
 	mark_blur_caches_dirty(wm);
 
 	control_reply_ok(control, argv[0]);

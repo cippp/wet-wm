@@ -17,6 +17,14 @@
 # The space between two tiles, in pixels. 0 is none, and the default.
 gaps = 8
 
+# The backdrop under everything. A colour, as #RRGGBB (the hash is optional; the
+# default is #00ff00), and a PNG that wins over it. The picture is drawn
+# cover-style: scaled to the output and cropped from its middle, so it keeps its
+# aspect and leaves no band empty. `~` is the home directory, and a path that
+# cannot be read is reported while the colour stays.
+wallpaper_color = #1e1e2e
+wallpaper_path = ~/pictures/wall.png
+
 # A window's border, drawn outside it: the ring that says who has the focus.
 # 0 means no border. Default 4.
 border = 4
