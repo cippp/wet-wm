@@ -284,15 +284,25 @@ enum binding_action {
 /* How long a command a binding runs may be */
 #define BINDING_COMMAND 128
 
-/* One binding: Super, plus Shift if it says so, plus a key. The table is a
- * plain array because it is ten entries and a linear scan is nothing. */
+/* The modifiers a binding may name, and the only ones a lookup looks at: Caps
+ * Lock is a lock and not something a key is written with, and a Num Lock that
+ * changed what a binding meant would be a binding that works on one keyboard. */
+#define KEYBINDING_MODIFIERS \
+	(WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO)
+
+/* One binding: some modifiers and a key, any combination in any order, none of
+ * them for a bare key (a media key, say). The table is a plain array because it
+ * is a few dozen entries and a linear scan is nothing. */
 struct keybinding {
-	bool shift;
+	uint32_t mods;
 	xkb_keysym_t sym;
 	enum binding_action action;
 	int arg;
 	// BIND_SPAWN's command line, run through /bin/sh
 	char command[BINDING_COMMAND];
+	// Named by the config file: it stays what it says when `mod` moves the
+	// defaults to another key
+	bool from_file;
 };
 
 /* How many bindings a config file may have, the defaults included */
@@ -309,6 +319,10 @@ struct config {
 	int out_gaps;
 	int snap;
 	char names[WORKSPACES][WORKSPACE_NAME];
+	// The WM's own modifier: what the default bindings use and what a mouse drag
+	// is gated on. Super unless the file says otherwise, and it never applies to
+	// a binding the file names
+	uint32_t mod_key;
 	struct keybinding bindings[MAX_BINDINGS];
 	int binding_count;
 
@@ -391,13 +405,11 @@ struct wm {
 	// list but does not run it again
 	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
 	int autostart_count;
-	// Super held, from the keyboard's modifiers: a drag needs it, and the device
-	// path reads it from the same place a keybinding does
-	bool super_held;
-	// Shift, as the modifier state reports it: it tells switch-workspace from
-	// move-window-to-workspace, and a scenario's `key shift+2` sets it for the
-	// one call the way `super` does for a press
-	bool shift_held;
+	// The WM's modifier held, from the keyboard's modifiers: a drag needs it, and
+	// the device path reads it from the same place a keybinding does
+	bool mod_held;
+	// Which modifier that is, from the config's `mod`
+	uint32_t mod_key;
 	struct wl_listener new_input;
 	bool new_input_added;
 	struct wl_listener cursor_motion;
@@ -848,7 +860,7 @@ void handle_cursor_frame(struct wl_listener *listener, void *data);
 void workspace_switch(struct wm *wm, int index);
 void workspace_move(struct wm *wm, struct client *client, int index);
 void focus_last(struct wm *wm);
-bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, bool shift);
+bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, uint32_t mods);
 
 /* control.c */
 void cmd_key(struct control *control, int argc, char **argv, void *data);
@@ -894,7 +906,12 @@ bool config_reload(struct wm *wm, char *err, size_t errlen);
 void config_autostart(struct wm *wm);
 bool key_from_name(const char *name, xkb_keysym_t *sym);
 const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,
-		bool shift);
+		uint32_t mods);
+
+/* "super+shift" to the bits a binding stores: any combination of the four
+ * modifiers, in any order, and nothing else. */
+bool modifiers_parse(const char *text, uint32_t *mods, char *err,
+		size_t errlen);
 
 /* control.c */
 void cmd_animations(struct control *control, int argc, char **argv,

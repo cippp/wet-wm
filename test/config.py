@@ -151,7 +151,7 @@ def main():
 
         # A key only the file binds: it leaves this workspace empty, and the
         # view stays where it is
-        compositor.ok("key shift+w")
+        compositor.ok("key super+shift+w")
         if compositor.ok("workspace") != ["workspace 2 code"]:
             raise fx.ScenarioError("Super+Shift+w did not go to workspace 2")
         sent = compositor.dump("-")
@@ -185,7 +185,7 @@ def main():
         # Super+Shift+w was the file's, and the new file does not bind it: the
         # table was replaced, not merged
         try:
-            compositor.ok("key shift+w")
+            compositor.ok("key super+shift+w")
         except fx.ScenarioError as error:
             if "not handled" not in str(error):
                 raise

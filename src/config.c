@@ -25,9 +25,12 @@
 /* The defaults, which are also what a config file starts from: it only has to
  * name what it changes. Super+Escape quits, Super+q closes, Super+Tab swaps with
  * the previous window, Super+f floats, the digits show a workspace and
- * Super+Shift+digit sends the focused window to one. */
+ * Super+Shift+digit sends the focused window to one. They are written with
+ * Super and moved to `mod` when the file asks for another key; a binding the
+ * file names is never moved. */
 void config_defaults(struct config *config) {
 	memset(config, 0, sizeof(*config));
+	config->mod_key = WLR_MODIFIER_LOGO;
 	config->gaps = 0;
 	config->out_gaps = 0;
 	config->snap = 0;
@@ -44,26 +47,30 @@ void config_defaults(struct config *config) {
 	// what a person wants instead
 	config->wallpaper_color = 0x00ff00;
 
-	config->bindings[config->binding_count++] =
-		(struct keybinding){ .sym = XKB_KEY_Escape, .action = BIND_QUIT };
-	config->bindings[config->binding_count++] =
-		(struct keybinding){ .sym = XKB_KEY_q, .action = BIND_CLOSE };
-	config->bindings[config->binding_count++] =
-		(struct keybinding){ .sym = XKB_KEY_Tab, .action = BIND_SWAP };
-	config->bindings[config->binding_count++] =
-		(struct keybinding){ .sym = XKB_KEY_f, .action = BIND_FLOAT };
+	const uint32_t mod = WLR_MODIFIER_LOGO;
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_Escape, .action = BIND_QUIT };
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_q, .action = BIND_CLOSE };
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_Tab, .action = BIND_SWAP };
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_f, .action = BIND_FLOAT };
 	// Super+f already floats; fullscreen is the one behind the shift
 	config->bindings[config->binding_count++] = (struct keybinding){
-		.sym = XKB_KEY_f, .shift = true, .action = BIND_FULLSCREEN };
+		.mods = mod | WLR_MODIFIER_SHIFT, .sym = XKB_KEY_f,
+		.action = BIND_FULLSCREEN };
 	config->bindings[config->binding_count++] = (struct keybinding){
-		.sym = XKB_KEY_m, .shift = true, .action = BIND_MAXIMIZE };
+		.mods = mod | WLR_MODIFIER_SHIFT, .sym = XKB_KEY_m,
+		.action = BIND_MAXIMIZE };
 	for (int i = 1; i <= WORKSPACES; i++) {
 		xkb_keysym_t sym = XKB_KEY_1 + (i - 1);
 		config->bindings[config->binding_count++] = (struct keybinding){
-			.sym = sym, .action = BIND_WORKSPACE, .arg = i,
+			.mods = mod, .sym = sym, .action = BIND_WORKSPACE, .arg = i,
 		};
 		config->bindings[config->binding_count++] = (struct keybinding){
-			.sym = sym, .shift = true, .action = BIND_SEND, .arg = i,
+			.mods = mod | WLR_MODIFIER_SHIFT, .sym = sym,
+			.action = BIND_SEND, .arg = i,
 		};
 	}
 }
@@ -86,9 +93,10 @@ bool key_from_name(const char *name, xkb_keysym_t *sym) {
 }
 
 const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,
-		bool shift) {
+		uint32_t mods) {
 	for (int i = 0; i < wm->binding_count; i++) {
-		if (wm->bindings[i].sym == sym && wm->bindings[i].shift == shift) {
+		if (wm->bindings[i].sym == sym
+				&& wm->bindings[i].mods == (mods & KEYBINDING_MODIFIERS)) {
 			return &wm->bindings[i];
 		}
 	}
@@ -101,7 +109,7 @@ static bool binding_put(struct config *config, const struct keybinding *binding,
 		char *err, size_t errlen) {
 	for (int i = 0; i < config->binding_count; i++) {
 		if (config->bindings[i].sym == binding->sym
-				&& config->bindings[i].shift == binding->shift) {
+				&& config->bindings[i].mods == binding->mods) {
 			config->bindings[i] = *binding;
 			return true;
 		}
@@ -179,35 +187,63 @@ static bool action_parse(const char *text, struct keybinding *binding,
 	return false;
 }
 
-/* "super+q" or "super+shift+q": the modifiers are spelled out, and Super is
- * always one of them, so a binding cannot be something the WM does not have. */
+/* "super+shift" to the bits a binding stores: the four modifiers, in any order,
+ * and nothing else. Named one by one rather than with a table because the names
+ * are what a person types and the error has to repeat the one that was wrong. */
+bool modifiers_parse(const char *text, uint32_t *mods, char *err,
+		size_t errlen) {
+	*mods = 0;
+	if (*text == '\0') {
+		return true;
+	}
+	char copy[64];
+	snprintf(copy, sizeof(copy), "%s", text);
+	char *save = NULL;
+	for (char *token = strtok_r(copy, "+", &save); token != NULL;
+			token = strtok_r(NULL, "+", &save)) {
+		uint32_t bit;
+		if (strcmp(token, "super") == 0 || strcmp(token, "logo") == 0) {
+			bit = WLR_MODIFIER_LOGO;
+		} else if (strcmp(token, "alt") == 0) {
+			bit = WLR_MODIFIER_ALT;
+		} else if (strcmp(token, "ctrl") == 0
+				|| strcmp(token, "control") == 0) {
+			bit = WLR_MODIFIER_CTRL;
+		} else if (strcmp(token, "shift") == 0) {
+			bit = WLR_MODIFIER_SHIFT;
+		} else {
+			snprintf(err, errlen, "unknown modifier '%s'", token);
+			return false;
+		}
+		*mods |= bit;
+	}
+	return true;
+}
+
+/* "alt+return", "ctrl+shift+q", or a key on its own for what has no modifier:
+ * the modifiers before the last `+` are the whole of what the binding wants. */
 static bool binding_parse(const char *text, struct keybinding *binding,
 		char *err, size_t errlen) {
 	const char *plus = strrchr(text, '+');
-	if (plus == NULL || plus == text) {
-		snprintf(err, errlen, "a binding is super+<key>");
+	const char *name = plus == NULL ? text : plus + 1;
+	char modifiers[64] = "";
+	if (plus != NULL) {
+		size_t mods_len = (size_t)(plus - text);
+		if (mods_len >= sizeof(modifiers)) {
+			snprintf(err, errlen, "the modifiers are too long");
+			return false;
+		}
+		memcpy(modifiers, text, mods_len);
+		modifiers[mods_len] = '\0';
+	}
+	if (!modifiers_parse(modifiers, &binding->mods, err, errlen)) {
 		return false;
 	}
-	char modifiers[32];
-	size_t mods_len = (size_t)(plus - text);
-	if (mods_len >= sizeof(modifiers)) {
-		snprintf(err, errlen, "the modifiers are too long");
+	if (!key_from_name(name, &binding->sym)) {
+		snprintf(err, errlen, "unknown key '%s'", name);
 		return false;
 	}
-	memcpy(modifiers, text, mods_len);
-	modifiers[mods_len] = '\0';
-	if (strcmp(modifiers, "super") == 0) {
-		binding->shift = false;
-	} else if (strcmp(modifiers, "super+shift") == 0) {
-		binding->shift = true;
-	} else {
-		snprintf(err, errlen, "the modifiers are super or super+shift");
-		return false;
-	}
-	if (!key_from_name(plus + 1, &binding->sym)) {
-		snprintf(err, errlen, "unknown key '%s'", plus + 1);
-		return false;
-	}
+	binding->from_file = true;
 	return true;
 }
 
@@ -326,6 +362,16 @@ static bool config_parse(const char *path, struct config *config, char *err,
 				snprintf(detail, sizeof(detail),
 					"workspace <1..%d> = <name of at most %d characters>",
 					WORKSPACES, WORKSPACE_NAME - 1);
+			}
+		} else if (strcmp(key, "mod") == 0) {
+			uint32_t mods = 0;
+			good = modifiers_parse(value, &mods, detail, sizeof(detail))
+				&& mods != 0;
+			if (good) {
+				config->mod_key = mods;
+			} else if (detail[0] == '\0') {
+				snprintf(detail, sizeof(detail),
+					"mod = <super|alt|ctrl|shift>, one or more");
 			}
 		} else if (strncmp(key, "bind ", 5) == 0) {
 			struct keybinding binding = {0};
@@ -480,6 +526,16 @@ void config_apply(struct wm *wm, const struct config *config) {
 	memcpy(wm->workspace_name, config->names, sizeof(wm->workspace_name));
 	memcpy(wm->bindings, config->bindings, sizeof(wm->bindings));
 	wm->binding_count = config->binding_count;
+	// `mod = alt` moves the keys nobody rebound, and the mouse with them: a
+	// person who moves the WM's modifier expects the defaults to move too, and
+	// a binding they wrote keeps the modifiers they wrote
+	wm->mod_key = config->mod_key;
+	for (int i = 0; i < wm->binding_count; i++) {
+		if (!wm->bindings[i].from_file) {
+			wm->bindings[i].mods = (wm->bindings[i].mods
+				& ~WLR_MODIFIER_LOGO) | wm->mod_key;
+		}
+	}
 	memcpy(wm->autostart, config->autostart, sizeof(wm->autostart));
 	wm->autostart_count = config->autostart_count;
 	// The cache is a node per output, not a value the renderer reads, so turning

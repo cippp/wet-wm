@@ -75,7 +75,7 @@ def main():
                     want=BACKGROUND)
 
         # Super+Shift+f: the window becomes the screen
-        compositor.ok("key shift+f")
+        compositor.ok("key super+shift+f")
         full = pump(compositor, 400, 300, RED, "the fullscreen window")
         check_pixel(full, WIN_W + 3, 75, "no border when fullscreen", want=RED)
         check_pixel(full, 2, 2, "the fullscreen window's corner", want=RED)
@@ -83,7 +83,7 @@ def main():
                     want=RED)
 
         # ...and back: the box it had, with its frame
-        compositor.ok("key shift+f")
+        compositor.ok("key super+shift+f")
         undone = pump(compositor, 400, 300, BACKGROUND,
                       "the window after unfullscreening")
         check_pixel(undone, 100, 75, "the window back where it was", want=RED)

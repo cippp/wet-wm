@@ -416,17 +416,19 @@ void cmd_pointer_press(struct control *control, int argc, char **argv,
 	}
 	int lx = atoi(argv[1]), ly = atoi(argv[2]);
 	uint32_t button = parse_button(argv[3]);
-	bool super = argc == 5 && strcmp(argv[4], "super") == 0;
+	// `super` is the word the scenarios were written with; it means the WM's
+	// modifier, which is Super unless the config's `mod` moved it
+	bool mod = argc == 5 && strcmp(argv[4], "super") == 0;
 
 	if (wm->cursor != NULL) {
 		wlr_cursor_warp(wm->cursor, NULL, lx, ly);
 	}
 	process_cursor_motion_at(wm, lx, ly, 0);
 
-	bool held = wm->super_held;
-	wm->super_held = super;
+	bool held = wm->mod_held;
+	wm->mod_held = mod;
 	pointer_button(wm, 0, button, WL_POINTER_BUTTON_STATE_PRESSED);
-	wm->super_held = held;
+	wm->mod_held = held;
 	control_reply_ok(control, argv[0]);
 }
 
@@ -1332,19 +1334,32 @@ void cmd_key(struct control *control, int argc, char **argv, void *data) {
 		control_reply_err(control, argv[0], "usage: key <name>");
 		return;
 	}
-	// `shift+2` is Super+Shift+2, and a digit is a workspace, as on the keyboard
-	bool shift = false;
-	const char *name = argv[1];
-	if (strncmp(name, "shift+", 6) == 0) {
-		shift = true;
-		name += 6;
+	// A key alone is the WM's modifier and that key — `key 2` is what a person
+	// presses to change workspace — and modifiers named are the whole of it, so
+	// `key ctrl+shift+e` is that combination and not that plus `mod`
+	const char *plus = strrchr(argv[1], '+');
+	const char *name = plus == NULL ? argv[1] : plus + 1;
+	uint32_t mods = wm->mod_key;
+	if (plus != NULL) {
+		char modifiers[64];
+		if ((size_t)(plus - argv[1]) >= sizeof(modifiers)) {
+			control_reply_err(control, argv[0], "the modifiers are too long");
+			return;
+		}
+		snprintf(modifiers, sizeof(modifiers), "%.*s",
+			(int)(plus - argv[1]), argv[1]);
+		if (!modifiers_parse(modifiers, &mods, NULL, 0)) {
+			control_reply_err(control, argv[0], "unknown modifier in %s",
+				argv[1]);
+			return;
+		}
 	}
 	xkb_keysym_t sym = XKB_KEY_NoSymbol;
 	if (!key_from_name(name, &sym)) {
 		control_reply_err(control, argv[0], "unknown key %s", argv[1]);
 		return;
 	}
-	if (!handle_keybinding(wm, sym, shift)) {
+	if (!handle_keybinding(wm, sym, mods)) {
 		control_reply_err(control, argv[0], "%s is not handled", argv[1]);
 		return;
 	}

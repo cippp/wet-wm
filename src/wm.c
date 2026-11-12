@@ -239,7 +239,7 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 			wm->grabbed = NULL;
 			return;
 		}
-	} else if (wm->super_held) {
+	} else if (wm->mod_held) {
 		if (button == BTN_LEFT) {
 			begin_drag(wm, CURSOR_MOVE, button);
 			return;
@@ -448,11 +448,11 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	}
 }
 
-/* The binding on this key, if the config has one. Super is required to get here
- * at all; Shift is part of what the binding says, so Super+q and Super+Shift+q
- * are two different keys. */
-bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, bool shift) {
-	const struct keybinding *binding = keybinding_find(wm, sym, shift);
+/* The binding on this key, if the config has one. The modifiers are part of what
+ * the binding says and are matched as a whole, so Super+q and Super+Shift+q are
+ * two different keys and Ctrl+q is a third. */
+bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, uint32_t mods) {
+	const struct keybinding *binding = keybinding_find(wm, sym, mods);
 	if (binding == NULL) {
 		return false;
 	}
@@ -464,11 +464,12 @@ void handle_keyboard_modifiers(struct wl_listener *listener,
 		void *data) {
 	struct keyboard *keyboard = wl_container_of(listener, keyboard, modifiers);
 	// The mouse bindings are gated on it, and the pointer's device path runs
-	// through the same press handler a scenario drives
-	keyboard->wm->super_held =
-		(keyboard->wlr_keyboard->modifiers.depressed & WLR_MODIFIER_LOGO) != 0;
-	keyboard->wm->shift_held =
-		(keyboard->wlr_keyboard->modifiers.depressed & WLR_MODIFIER_SHIFT) != 0;
+	// through the same press handler a scenario drives. `mod_key` is a mask, so
+	// a file that asked for `alt+ctrl` gets a drag only with both held
+	const uint32_t held = keyboard->wlr_keyboard->modifiers.depressed
+		& KEYBINDING_MODIFIERS;
+	const uint32_t wanted = keyboard->wm->mod_key;
+	keyboard->wm->mod_held = wanted != 0 && (held & wanted) == wanted;
 	wlr_seat_set_keyboard(keyboard->wm->seat, keyboard->wlr_keyboard);
 	wlr_seat_keyboard_notify_modifiers(keyboard->wm->seat,
 		&keyboard->wlr_keyboard->modifiers);
@@ -488,11 +489,16 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 	const xkb_keysym_t *syms = NULL;
 	int nsyms = xkb_state_key_get_syms(wlr_keyboard->xkb_state, keycode, &syms);
 
+	// The modifiers the binding is matched against are read from the keyboard
+	// itself, the same state the keysym came from, and masked to the four a
+	// binding may name: Caps Lock is a lock and must not turn Alt+q into a key
+	// nothing has a binding for
+	const uint32_t mods = wlr_keyboard_get_modifiers(wlr_keyboard)
+		& KEYBINDING_MODIFIERS;
 	bool handled = false;
-	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
-			(wlr_keyboard_get_modifiers(wlr_keyboard) & WLR_MODIFIER_LOGO)) {
+	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		for (int i = 0; i < nsyms; i++) {
-			handled = handle_keybinding(wm, syms[i], wm->shift_held) || handled;
+			handled = handle_keybinding(wm, syms[i], mods) || handled;
 		}
 	}
 	if (!handled) {

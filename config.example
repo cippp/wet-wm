@@ -63,7 +63,16 @@ workspace 1 = main
 workspace 2 = code
 workspace 3 = chat
 
-# <super+key> = <action>, <super+shift+key> = <action>.
+# The WM's own modifier: what the default bindings below use, and what a mouse
+# drag is gated on. Super unless this line moves it, and the defaults move with
+# it — a file that says `mod = alt` does not also have to re-write the digits.
+# It never changes a binding this file names: those are literal.
+mod = super
+
+# <modifiers>+<key> = <action>. The modifiers are any of super, alt, ctrl and
+# shift, in any order; a key with no modifier at all is written on its own (a
+# media key, say). They are matched as a whole: alt+q and ctrl+alt+q are two
+# different keys, and neither is alt+shift+q.
 #
 #   quit                end the compositor
 #   close               close the focused window
@@ -78,8 +87,8 @@ workspace 3 = chat
 #
 # The defaults: Super+Escape quit, Super+q close, Super+Tab swap, Super+f float,
 # Super+Shift+f fullscreen, Super+Shift+m maximize, Super+1..9 workspace n,
-# Super+Shift+1..9 send n. A line replaces the binding on its key, and a reload
-# starts from the defaults again.
+# Super+Shift+1..9 send n. A line replaces the binding on the same modifiers and
+# key, and a reload starts from the defaults again.
 bind super+return = spawn foot
 bind super+d = spawn fuzzel
 bind super+j = workspace 2
@@ -87,6 +96,9 @@ bind super+shift+j = send 2
 bind super+r = reload
 bind super+shift+f = fullscreen
 bind super+shift+m = maximize
+# a combination with no Super in it, and a key with no modifier at all
+bind ctrl+shift+e = spawn foot -e vim
+# bind XF86AudioRaiseVolume = spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+
 
 # Programs that start with the compositor, one per line, in this order. They run
 # once, when the compositor's socket exists; `reload` reads the lines again but

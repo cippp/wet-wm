@@ -69,7 +69,7 @@ def main():
                     want=BACKGROUND)
 
         # Super+Shift+m: the usable area, border included
-        compositor.ok("key shift+m")
+        compositor.ok("key super+shift+m")
         full = pump(compositor, 400, 300, RED, "the maximized window")
         check_pixel(full, 1, 300, "the maximized window's left border",
                     want=FOCUSED)
@@ -79,7 +79,7 @@ def main():
                     want=FOCUSED)
 
         # ...and back to the floating box
-        compositor.ok("key shift+m")
+        compositor.ok("key super+shift+m")
         undone = pump(compositor, 400, 300, BACKGROUND,
                       "the window after unmaximizing")
         check_pixel(undone, 100, 75, "the window back where it was", want=RED)
@@ -93,11 +93,11 @@ def main():
 
         # A maximized window that goes fullscreen comes back maximized: the
         # border is what fullscreen had taken away and what comes back
-        compositor.ok("key shift+f")
+        compositor.ok("key super+shift+f")
         cover = pump(compositor, 1, 300, RED, "the fullscreen window")
         check_pixel(cover, WIDTH - 2, HEIGHT - 2, "fullscreen's own corner",
                     want=RED)
-        compositor.ok("key shift+f")
+        compositor.ok("key super+shift+f")
         back = pump(compositor, 400, 300, RED, "the window back from fullscreen")
         check_pixel(back, 1, 300, "maximized again, with its border",
                     want=FOCUSED)
