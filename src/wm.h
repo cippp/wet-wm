@@ -145,7 +145,7 @@ struct client {
 	// is showing another set of windows, not filtering one — which is the whole
 	// difference from dwl's tags, where a window can be on several at once
 	int workspace;
-	// `--wm` placed it once, and a client that unmaps and maps again keeps its
+	// a session placed it once, and a client that unmaps and maps again keeps its
 	// place instead of cascading further
 	bool placed;
 	// Out of the layout: the window keeps the geometry it has and `arrange()`
@@ -354,7 +354,7 @@ struct wm {
 	struct wlr_seat *seat;
 	struct control *control;
 
-	// `--wm`: a compositor with input and outputs of its own, not the fixture a
+	// A session: a compositor with input and outputs of its own, not the fixture a
 	// scenario drives. The tests leave all of this NULL and off, so nothing here
 	// can change what a capture shows
 	bool wm_mode;
@@ -609,7 +609,7 @@ struct card_build {
 	bool empty;
 };
 
-/* --- input (`--wm`) ------------------------------------------------------ */
+/* --- input (a session, `--test` has none) -------------------------------- */
 
 /* One keyboard of the session. A compositor can have more than one, and the seat
  * has to be told which of them is typing, so they are kept in a list rather than

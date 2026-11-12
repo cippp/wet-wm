@@ -96,7 +96,7 @@ def main():
     write(path, "wallpaper_color = ff0000\n")
     os.environ["NEW_WM_CONFIG"] = path
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT) as compositor:
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         frame = pump(compositor, WIDTH // 2, HEIGHT // 2, RED,
                      "the colour from the config")
         check_pixel(frame, 20, 20, "the colour at the screen's corner", want=RED)

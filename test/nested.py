@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""`--wm` nested on the wayland backend: the mode a person actually runs.
+"""A session nested on the wayland backend: the mode a person actually runs.
 
 Every other scenario drives the fixture, which is the headless backend and the
-control channel — no input, no output of its own, no `--wm` code path. This one
+control channel — no input, no output of its own, no session code path. This one
 starts the compositor the way a session does and puts it inside another one: a
 headless `new-wm` is the parent, and the compositor under test is a window in it,
 with `WLR_BACKENDS=wayland`.
@@ -74,7 +74,7 @@ def main():
 
     # The parent is the fixture: headless, so this can run on a machine with no
     # seat and nothing appears on a person's screen
-    with fx.Compositor(EXE, WIDTH, HEIGHT) as parent:
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as parent:
         nested_control = os.path.join(parent.runtime, "nested.sock")
         env = dict(os.environ)
         env.update({
@@ -85,7 +85,7 @@ def main():
             "NEW_WM_CONFIG": config,
         })
         nested_log = open(os.path.join(directory, "nested.log"), "wb")
-        nested = subprocess.Popen([EXE, "--wm"], env=env, stdout=nested_log,
+        nested = subprocess.Popen([EXE], env=env, stdout=nested_log,
                                   stderr=nested_log)
         try:
             deadline = time.monotonic() + 10
@@ -137,7 +137,7 @@ def main():
                 nested.kill()
             nested_log.close()
 
-    print("nested: --wm on the wayland backend draws its client in the parent")
+    print("nested: a session on the wayland backend draws its client in the parent")
     return 0
 
 

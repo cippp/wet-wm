@@ -78,26 +78,34 @@ int env_int(const char *name, int fallback) {
 
 int main(int argc, char **argv) {
 	bool debug = false;
-	bool wm_mode = false;
+	bool test_mode = false;
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "-d") == 0) {
 			debug = true;
-		} else if (strcmp(argv[i], "--wm") == 0) {
-			wm_mode = true;
+		} else if (strcmp(argv[i], "--test") == 0) {
+			test_mode = true;
 		} else {
-			fprintf(stderr, "usage: %s [-d] [--wm]\n", argv[0]);
+			fprintf(stderr, "usage: %s [-d] [--test]\n\n"
+				"No arguments is a session: the backend WLR_BACKENDS "
+				"names, the seat's input, a control channel at\n"
+				"$XDG_RUNTIME_DIR/fx-test-wm.sock. `--test` is the "
+				"headless fixture a scenario drives: an output of its own,\n"
+				"no input, nothing a person can see, and `$FX_TEST_CONTROL` "
+				"as the channel.\n", argv[0]);
 			return 1;
 		}
 	}
+	// The argument decides, not the environment: a nested session a scenario
+	// starts (test/nested.py) has a control channel too, and it is not a fixture
+	const bool wm_mode = !test_mode;
 	wlr_log_init(debug ? WLR_DEBUG : WLR_INFO, NULL);
 
-	// No arguments is the fixture a scenario drives: the headless backend, an
-	// output of its own and no input, which draws nothing a person can see. The
-	// harness always names its channel; anyone else is owed the sentence that
-	// says which mode this is and which one they want
-	if (!wm_mode && getenv("FX_TEST_CONTROL") == NULL) {
+	// Someone who asked for the fixture is told what it is, and what the
+	// compositor they want is called: the harness always names its channel, so
+	// this line only ever reaches a person
+	if (test_mode && getenv("FX_TEST_CONTROL") == NULL) {
 		wlr_log(WLR_INFO, "new-wm: headless fixture, no window and no input; "
-			"run `new-wm --wm` for a session (WLR_BACKENDS=wayland, x11 or "
+			"run `new-wm` for a session (WLR_BACKENDS=wayland, x11 or "
 			"drm)");
 	}
 
@@ -313,7 +321,7 @@ int main(int argc, char **argv) {
 		goto error_allocator;
 	}
 
-	// In `--wm` the channel is not the one the tests drive, so a compositor a
+	// A session: the channel is not the one the tests drive, so a compositor a
 	// scenario runs and one you use do not fight over the same socket
 	const char *control_path = getenv("FX_TEST_CONTROL");
 	char wm_control_path[256];
@@ -379,7 +387,7 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "quit", cmd_quit, &wm);
 
 	// The output is created after the listeners, so it goes through add_output().
-	// In `--wm` the backend brings its own, drawn in a window or on a connector
+	// A session's backend brings its own, drawn in a window or on a connector
 	if (!wm_mode) {
 		struct wlr_output *wlr_output = wlr_headless_add_output(wm.backend,
 			env_int("FX_TEST_WIDTH", DEFAULT_WIDTH),

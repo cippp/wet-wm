@@ -59,7 +59,7 @@ def main():
         file.write(CONFIG)
     os.environ["NEW_WM_CONFIG"] = path
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT) as compositor:
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.spawn_client("%s --size %dx%d --color ff0000"
                                 % (CLIENT, WIN_W, WIN_H), control=True)
         compositor.ok("wait_mapped 1")

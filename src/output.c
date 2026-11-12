@@ -306,7 +306,19 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 			wlr_output->height, 60000);
 	}
 	if (!wlr_output_commit_state(wlr_output, &state)) {
-		wlr_log(WLR_ERROR, "fx-test: cannot enable the output");
+		wlr_log(WLR_ERROR, "fx-test: cannot enable the output %s",
+			wlr_output->name);
+		if (wm->wm_mode) {
+			// The one thing that fails here on a real panel and is not a mode
+			// problem: an atomic commit from a process that is not the DRM
+			// master, which is EACCES behind wlroots' `Swapchain ... failed
+			// test`. Worth naming, because the compositor looks like it cannot
+			// modeset when the card is simply held by a console on the VT.
+			wlr_log(WLR_ERROR, "fx-test: if the log says `Atomic commit "
+				"failed: Permission denied`, another process holds the "
+				"card (a console on this VT, or another compositor): "
+				"`fuser -v /dev/dri/card*` says who");
+		}
 	}
 	wlr_output_state_finish(&state);
 

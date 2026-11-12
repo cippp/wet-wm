@@ -101,7 +101,7 @@ def main():
     # scenario runs one without touching the user's own config
     os.environ["NEW_WM_CONFIG"] = path
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT) as compositor:
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok("spawn_client %s --size %dx%d --color ffffff"
                       % (CLIENT, WIN_W, WIN_H))
         compositor.ok("wait_mapped 1")

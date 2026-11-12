@@ -59,7 +59,7 @@ def main():
                    % (CLIENT, SMALL_W, SMALL_H))
     os.environ["NEW_WM_CONFIG"] = path
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT) as compositor:
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         # Nothing is on screen: neither key has a default binding
         empty = compositor.dump("-")
         check_pixel(empty, 100, 75, "the screen before any key",

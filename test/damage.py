@@ -80,7 +80,7 @@ def main():
         file.write("wallpaper_path = %s\n" % image)
     os.environ["NEW_WM_CONFIG"] = path
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT) as compositor:
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         wall = compositor.dump("-")
         if pixel(wall, 0, 0) != GREEN or pixel(wall, CELL, 0) != WHITE:
             raise fx.ScenarioError("the checkerboard is not on the output")

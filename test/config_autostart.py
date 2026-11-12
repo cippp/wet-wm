@@ -65,7 +65,7 @@ def main():
         file.write(FIRST)
     os.environ["NEW_WM_CONFIG"] = path
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT) as compositor:
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         # Both windows land at the output's corner, so the second line's window
         # is the one on screen, and the first one's red is past its edge. The
         # window's colour is not the wallpaper's: a pump that waited for the

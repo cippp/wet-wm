@@ -56,7 +56,7 @@ def main():
         file.write(CONFIG)
     os.environ["NEW_WM_CONFIG"] = path
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT) as compositor:
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         # The newest window is the master; the first one ends up in the stack
         compositor.spawn_client("%s --size 200x150 --color 0000ff"
                                 % CLIENT, control=True)

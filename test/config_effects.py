@@ -75,7 +75,7 @@ def main():
         file.write(ON)
     os.environ["NEW_WM_CONFIG"] = path
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT) as compositor:
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         state = query(compositor)
         if state != {"blur": "2 6", "shadow": "16", "radius": str(RADIUS)}:
             raise fx.ScenarioError("the effects were not applied: %r" % (state,))
