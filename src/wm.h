@@ -282,6 +282,7 @@ enum binding_action {
 	BIND_SETMFACT,
 	BIND_INCNMASTER,
 	BIND_ZOOM,
+	BIND_LAYOUT,
 };
 
 /* How long a command a binding runs may be */
@@ -315,12 +316,26 @@ struct keybinding {
  * long one of their command lines may be */
 #define MAX_AUTOSTART 16
 
+/* How the windows are placed: dwl's three. A scenario starts in FLOAT, which is
+ * what every other scenario and the fixture rely on — the size the client asked
+ * for, one cascade step per window; TILE is arrange_output()'s master column and
+ * stack; MONOCLE gives every window the whole area, so the one with the focus is
+ * the one you see. */
+enum layout {
+	LAYOUT_FLOAT,
+	LAYOUT_TILE,
+	LAYOUT_MONOCLE,
+};
+
 /* A config file, parsed: everything the file can set, and nothing else. It is
  * built from the defaults first, so a file only says what it changes. */
 struct config {
 	int gaps;
 	int out_gaps;
 	int snap;
+	// The layout the file starts in; `layout tile` on the channel and a `layout`
+	// binding change it at runtime
+	enum layout layout;
 	char names[WORKSPACES][WORKSPACE_NAME];
 	// The WM's own modifier: what the default bindings use and what a mouse drag
 	// is gated on. Super unless the file says otherwise, and it never applies to
@@ -347,14 +362,6 @@ struct config {
 	// file gives them
 	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
 	int autostart_count;
-};
-
-/* How the windows are placed. A scenario starts in FLOAT, which is what every
- * other scenario and the fixture rely on: the size the client asked for, one
- * cascade step per window. `layout tile` switches to arrange(). */
-enum layout {
-	LAYOUT_FLOAT,
-	LAYOUT_TILE,
 };
 
 struct wm {
@@ -875,6 +882,11 @@ bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, uint32_t mods);
 void set_mfact(struct wm *wm, int step);
 void inc_nmaster(struct wm *wm, int step);
 void zoom(struct wm *wm);
+void arrange_monocle(struct wm *wm, struct output *output);
+
+/* "tile", "float", "monocle": the layout a name means, for the config file, the
+ * `layout` action and the channel's command alike */
+bool layout_from_name(const char *name, enum layout *layout);
 
 /* control.c */
 void cmd_key(struct control *control, int argc, char **argv, void *data);
@@ -915,7 +927,7 @@ bool blur_cache_set(struct wm *wm, bool enable);
 /* config.c */
 void config_start(struct wm *wm);
 void config_defaults(struct config *config);
-void config_apply(struct wm *wm, const struct config *config);
+void config_apply(struct wm *wm, const struct config *config, bool startup);
 bool config_reload(struct wm *wm, char *err, size_t errlen);
 void config_autostart(struct wm *wm);
 bool key_from_name(const char *name, xkb_keysym_t *sym);

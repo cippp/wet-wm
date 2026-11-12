@@ -441,6 +441,12 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_ZOOM:
 		zoom(wm);
 		break;
+	case BIND_LAYOUT:
+		wm->layout = (enum layout)binding->arg;
+		// Float keeps the boxes the windows have, so there is nothing to do;
+		// the other two place them
+		arrange(wm);
+		break;
 	case BIND_FULLSCREEN:
 		toggle_fullscreen(wm);
 		break;
@@ -680,27 +686,90 @@ struct output *output_of_client(struct wm *wm, struct client *client) {
 	return wl_container_of(wm->outputs.next, output, link);
 }
 
-/* One output's windows, dwl's tile(): the master column on the left at `mfact`,
- * `nmaster` windows in it, the rest stacked in equal rows on the right, and the
- * last row takes the remainder so the stack ends at the output's edge. The box is the
- * output's usable area, so the space a panel reserved is not used. */
-void arrange_output(struct wm *wm, struct output *output) {
-	// The usable area once a layer surface has reserved anything, the output's
-	// box before that (and on an output no panel ever touched)
+/* The box both layouts place in: the usable area once a layer surface has
+ * reserved anything, the output's box before that (and on an output no panel
+ * ever touched), with dwl's out_gaps taken out of the edges. An inset that
+ * swallows the whole area leaves the windows where they are rather than giving
+ * them a negative box, so the answer is an empty box and the caller stops. */
+static struct wlr_box layout_box(struct wm *wm, struct output *output) {
 	struct wlr_box box = output->usable;
 	if (box.width <= 0 || box.height <= 0) {
 		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
 	}
 	if (box.width <= 0 || box.height <= 0) {
-		return;
+		return (struct wlr_box){0};
 	}
-	// dwl's out_gaps: what the tiles leave between themselves and the edges. An
-	// inset that swallows the whole area leaves the windows where they are
-	// rather than giving them a negative box
 	box.x += wm->out_gaps;
 	box.y += wm->out_gaps;
 	box.width -= 2 * wm->out_gaps;
 	box.height -= 2 * wm->out_gaps;
+	if (box.width <= 0 || box.height <= 0) {
+		return (struct wlr_box){0};
+	}
+	return box;
+}
+
+/* The box a tiled window's buffer gets: the tile less the border, which is drawn
+ * outside the buffer — a window at the output's edge would otherwise have its
+ * frame off screen — and never less than a pixel. */
+static struct wlr_box tile_buffer(struct wm *wm, struct wlr_box tile) {
+	int border = wm->border_width;
+	tile.x += border;
+	tile.y += border;
+	tile.width -= 2 * border;
+	tile.height -= 2 * border;
+	if (tile.width <= 0) {
+		tile.width = 1;
+	}
+	if (tile.height <= 0) {
+		tile.height = 1;
+	}
+	return tile;
+}
+
+/* One window, given a tile: the size it is configured to and where its group
+ * goes. Only a window whose size really changes has a commit to wait for — a
+ * configure with the size it already has needs no ack, and the command that
+ * asked for the arrangement would wait for one that never comes. */
+static void place(struct wm *wm, struct client *client, struct wlr_box tile) {
+	struct wlr_box buffer = tile_buffer(wm, tile);
+	struct wlr_surface *surface = client->toplevel->base->surface;
+	bool resized = buffer.width != surface->current.width
+		|| buffer.height != surface->current.height;
+	wlr_xdg_toplevel_set_size(client->toplevel, buffer.width, buffer.height);
+	wlr_scene_node_set_position(&client->group->node, buffer.x, buffer.y);
+	if (resized && !client->arrange_pending) {
+		client->arrange_pending = true;
+		wm->arrange_pending++;
+	}
+}
+
+/* dwl's monocle(): every window on the output takes the whole area, one over the
+ * other, so the window with the focus is the one you see. Same box as the tiled
+ * layout — out_gaps and the border included — so switching between the two does
+ * not move the edges of the screen. */
+void arrange_monocle(struct wm *wm, struct output *output) {
+	struct wlr_box box = layout_box(wm, output);
+	if (box.width <= 0 || box.height <= 0) {
+		return;
+	}
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client_visible(wm, client) || client->floating
+				|| client->state != WINDOW_NORMAL
+				|| output_of_client(wm, client) != output) {
+			continue;
+		}
+		place(wm, client, box);
+	}
+}
+
+/* One output's windows, dwl's tile(): the master column on the left at `mfact`,
+ * `nmaster` windows in it, the rest stacked in equal rows on the right, and the
+ * last row takes the remainder so the stack ends at the output's edge. The box is
+ * the output's usable area, so the space a panel reserved is not used. */
+void arrange_output(struct wm *wm, struct output *output) {
+	struct wlr_box box = layout_box(wm, output);
 	if (box.width <= 0 || box.height <= 0) {
 		return;
 	}
@@ -764,31 +833,7 @@ void arrange_output(struct wm *wm, struct output *output) {
 			tile.height = height;
 			stacked_y += height + gap;
 		}
-		// The tile is the border's box, as dwl's tile() treats it: the border is
-		// drawn outside the window, so the buffer is what is left inside it — a
-		// window at the output's edge would otherwise have its frame off-screen
-		int border = wm->border_width;
-		int width = tile.width - 2 * border;
-		int height = tile.height - 2 * border;
-		if (width <= 0) {
-			width = 1;
-		}
-		if (height <= 0) {
-			height = 1;
-		}
-		// Only a window whose size really changes has a commit to wait for: a
-		// configure with the size it already has needs no ack, and the command
-		// that asked for the arrangement would wait for one that never comes
-		struct wlr_surface *surface = client->toplevel->base->surface;
-		bool resized = width != surface->current.width
-			|| height != surface->current.height;
-		wlr_xdg_toplevel_set_size(client->toplevel, width, height);
-		wlr_scene_node_set_position(&client->group->node, tile.x + border,
-			tile.y + border);
-		if (resized && !client->arrange_pending) {
-			client->arrange_pending = true;
-			wm->arrange_pending++;
-		}
+		place(wm, client, tile);
 		index++;
 	}
 }
@@ -1004,11 +1049,15 @@ void toggle_maximize(struct wm *wm) {
 }
 
 void arrange(struct wm *wm) {
-	if (wm->shutting_down || wm->layout != LAYOUT_TILE) {
+	if (wm->shutting_down || wm->layout == LAYOUT_FLOAT) {
 		return;
 	}
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
-		arrange_output(wm, output);
+		if (wm->layout == LAYOUT_MONOCLE) {
+			arrange_monocle(wm, output);
+		} else {
+			arrange_output(wm, output);
+		}
 	}
 }

@@ -22,6 +22,15 @@ out_gaps = 0
 # near two edges, that quarter). 0 is off, and the default.
 snap = 0
 
+# The layout the compositor starts in: tile, float or monocle. Float is the
+# default, and the layout of every window nobody has asked for tiling yet;
+# `layout` on the control channel and the `layout` action below change it at
+# runtime, and a `reload` does not move it — the file says where to start.
+#   tile     the master column on the left, the rest stacked on the right
+#   float    the windows keep the boxes they have; new ones are cascaded
+#   monocle  every window takes the whole area, the focused one on top
+layout = float
+
 # The backdrop under everything. A colour, as #RRGGBB (the hash is optional; the
 # default is #00ff00), and a PNG that wins over it. The picture is drawn
 # cover-style: scaled to the output and cropped from its middle, so it keeps its
@@ -82,6 +91,7 @@ mod = super
 #   maximize            fill the output's usable area with it, border included
 #   zoom                the focused window takes the master column, and when it
 #                       holds it, the next one does
+#   layout <name>       tile, float or monocle
 #   setmfact <+-n>      move the master column's share of the width by n percent
 #                       (clamped to 10..90)
 #   incnmaster <+-n>    add n windows to the master column, or take them away
@@ -92,8 +102,8 @@ mod = super
 #
 # The defaults: Super+Escape quit, Super+q close, Super+Tab swap, Super+f float,
 # Super+Shift+f fullscreen, Super+Shift+m maximize, Super+h/Super+l setmfact -/+5,
-# Super+i/Super+d incnmaster +/1, Super+Return zoom, Super+1..9 workspace n,
-# Super+Shift+1..9 send n. A line replaces the binding on the same modifiers and
+# Super+i/Super+d incnmaster +/1, Super+Return zoom, Super+t/Super+m/Super+space
+# layout tile/monocle/float, Super+1..9 workspace n, Super+Shift+1..9 send n. A line replaces the binding on the same modifiers and
 # key, and a reload starts from the defaults again.
 bind super+return = spawn foot
 bind super+d = spawn fuzzel
@@ -107,6 +117,9 @@ bind super+l = setmfact +5
 bind super+i = incnmaster +1
 bind super+d = incnmaster -1
 bind super+Return = zoom
+bind super+t = layout tile
+bind super+m = layout monocle
+bind super+space = layout float
 # a combination with no Super in it, and a key with no modifier at all
 bind ctrl+shift+e = spawn foot -e vim
 # bind XF86AudioRaiseVolume = spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+

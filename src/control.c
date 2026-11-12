@@ -1512,20 +1512,19 @@ void cmd_layout(struct control *control, int argc, char **argv,
 	struct wm *wm = data;
 
 	if (argc != 2) {
-		control_reply_err(control, argv[0], "usage: layout <tile|float>");
+		control_reply_err(control, argv[0],
+			"usage: layout <tile|float|monocle>");
 		return;
 	}
-	if (strcmp(argv[1], "tile") == 0) {
-		wm->layout = LAYOUT_TILE;
-		arrange(wm);
-	} else if (strcmp(argv[1], "float") == 0) {
-		// The windows stay where the tiling left them, as they do in dwl's
-		// floating layout, until something places them again
-		wm->layout = LAYOUT_FLOAT;
-	} else {
+	enum layout layout;
+	if (!layout_from_name(argv[1], &layout)) {
 		control_reply_err(control, argv[0], "unknown layout %s", argv[1]);
 		return;
 	}
+	wm->layout = layout;
+	// Float keeps the boxes the windows have, as dwl's floating layout does,
+	// until something places them again; the other two place them now
+	arrange(wm);
 	if (wm->arrange_pending > 0) {
 		// Answered by the last window's commit: a scenario that dumps after the
 		// reply sees the geometry it asked for, not the one before it

@@ -75,6 +75,16 @@ void config_defaults(struct config *config) {
 		.mods = mod, .sym = XKB_KEY_d, .action = BIND_INCNMASTER, .arg = -1 };
 	config->bindings[config->binding_count++] = (struct keybinding){
 		.mods = mod, .sym = XKB_KEY_Return, .action = BIND_ZOOM };
+	// dwl's three layouts on three keys, its own spelling where it has one
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_t, .action = BIND_LAYOUT,
+		.arg = LAYOUT_TILE };
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_m, .action = BIND_LAYOUT,
+		.arg = LAYOUT_MONOCLE };
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_space, .action = BIND_LAYOUT,
+		.arg = LAYOUT_FLOAT };
 	for (int i = 1; i <= WORKSPACES; i++) {
 		xkb_keysym_t sym = XKB_KEY_1 + (i - 1);
 		config->bindings[config->binding_count++] = (struct keybinding){
@@ -156,6 +166,7 @@ static bool action_parse(const char *text, struct keybinding *binding,
 		{ "zoom", BIND_ZOOM, 0 },
 		{ "setmfact", BIND_SETMFACT, 3 },
 		{ "incnmaster", BIND_INCNMASTER, 3 },
+		{ "layout", BIND_LAYOUT, 4 },
 	};
 
 	for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++) {
@@ -188,6 +199,17 @@ static bool action_parse(const char *text, struct keybinding *binding,
 		}
 		char *end = NULL;
 		long value = strtol(rest, &end, 10);
+		if (actions[i].argument == 4) {
+			enum layout layout;
+			if (!layout_from_name(rest, &layout)) {
+				snprintf(err, errlen,
+					"a layout is tile, float or monocle");
+				return false;
+			}
+			binding->action = actions[i].action;
+			binding->arg = (int)layout;
+			return true;
+		}
 		if (actions[i].argument == 3) {
 			if (end == rest || *end != '\0' || value < -100
 					|| value > 100) {
@@ -211,6 +233,21 @@ static bool action_parse(const char *text, struct keybinding *binding,
 	}
 	snprintf(err, errlen, "unknown action '%s'", text);
 	return false;
+}
+
+/* "tile", "float", "monocle": the layout a name means. One copy, because the
+ * config file, the `layout` action and the channel's command all name it. */
+bool layout_from_name(const char *name, enum layout *layout) {
+	if (strcmp(name, "tile") == 0) {
+		*layout = LAYOUT_TILE;
+	} else if (strcmp(name, "float") == 0) {
+		*layout = LAYOUT_FLOAT;
+	} else if (strcmp(name, "monocle") == 0) {
+		*layout = LAYOUT_MONOCLE;
+	} else {
+		return false;
+	}
+	return true;
 }
 
 /* "super+shift" to the bits a binding stores: the four modifiers, in any order,
@@ -389,6 +426,12 @@ static bool config_parse(const char *path, struct config *config, char *err,
 					"workspace <1..%d> = <name of at most %d characters>",
 					WORKSPACES, WORKSPACE_NAME - 1);
 			}
+		} else if (strcmp(key, "layout") == 0) {
+			good = layout_from_name(value, &config->layout);
+			if (!good) {
+				snprintf(detail, sizeof(detail),
+					"layout = <tile|float|monocle>");
+			}
 		} else if (strcmp(key, "mod") == 0) {
 			uint32_t mods = 0;
 			good = modifiers_parse(value, &mods, detail, sizeof(detail))
@@ -524,13 +567,20 @@ static bool config_parse(const char *path, struct config *config, char *err,
 /* Applies a parsed config to the running compositor. The gaps are the one thing
  * that changes the picture without a window doing anything, so a change lays the
  * windows out again. */
-void config_apply(struct wm *wm, const struct config *config) {
+void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// The gap and the border are part of the box a window is given, so a change
 	// in either is a change of the layout; the rest is a change of what is drawn
 	// on that box
 	bool relayout = config->gaps != wm->gaps
 		|| config->out_gaps != wm->out_gaps
 		|| config->border_width != wm->border_width;
+	// The file's `layout` is the one the compositor starts in. A reload does not
+	// move it: the person has a key for that, and taking the windows back to the
+	// file's layout on every edit is not what `reload` means
+	if (startup && config->layout != wm->layout) {
+		wm->layout = config->layout;
+		relayout = true;
+	}
 	wm->gaps = config->gaps;
 	wm->out_gaps = config->out_gaps;
 	wm->snap = config->snap;
@@ -628,7 +678,7 @@ void config_start(struct wm *wm) {
 			config_defaults(&config);
 		}
 	}
-	config_apply(wm, &config);
+	config_apply(wm, &config, true);
 }
 
 /* The `exec` lines, run once: here, and not in config_apply(), because a program
@@ -654,6 +704,6 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
 	if (!config_parse(wm->config_path, &config, err, errlen)) {
 		return false;
 	}
-	config_apply(wm, &config);
+	config_apply(wm, &config, false);
 	return true;
 }
