@@ -348,6 +348,9 @@ struct config {
 	// The layout the file starts in; `layout tile` on the channel and a `layout`
 	// binding change it at runtime
 	enum layout layout;
+	// A layout for one workspace, when the file says `layout 2 = monocle`, and -1
+	// where it says nothing and `layout` decides
+	int workspace_layout[WORKSPACES];
 	char names[WORKSPACES][WORKSPACE_NAME];
 	// The WM's own modifier: what the default bindings use and what a mouse drag
 	// is gated on. Super unless the file says otherwise, and it never applies to

@@ -46,6 +46,10 @@ void config_defaults(struct config *config) {
 	// cannot be measured on black. A file that names a colour or an image is
 	// what a person wants instead
 	config->wallpaper_color = 0x00ff00;
+	// No workspace has a layout of its own until a line says so
+	for (int i = 0; i < WORKSPACES; i++) {
+		config->workspace_layout[i] = -1;
+	}
 
 	const uint32_t mod = WLR_MODIFIER_LOGO;
 	config->bindings[config->binding_count++] = (struct keybinding){
@@ -432,6 +436,17 @@ static bool config_parse(const char *path, struct config *config, char *err,
 				snprintf(detail, sizeof(detail),
 					"layout = <tile|float|monocle>");
 			}
+		} else if (strncmp(key, "layout ", 7) == 0) {
+			int index = 0;
+			enum layout layout;
+			good = parse_int(trim(key + 7), 1, WORKSPACES, &index)
+				&& layout_from_name(value, &layout);
+			if (good) {
+				config->workspace_layout[index - 1] = (int)layout;
+			} else {
+				snprintf(detail, sizeof(detail),
+					"layout <1..%d> = <tile|float|monocle>", WORKSPACES);
+			}
 		} else if (strcmp(key, "mod") == 0) {
 			uint32_t mods = 0;
 			good = modifiers_parse(value, &mods, detail, sizeof(detail))
@@ -575,16 +590,20 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 		|| config->out_gaps != wm->out_gaps
 		|| config->border_width != wm->border_width;
 	// The file's `layout` is the one the compositor starts in, and every workspace
-	// starts in it: one the session never visited still starts where the file
+	// starts in it unless the file names that workspace — `layout 2 = monocle` —
+	// because a workspace the session never visited still starts where the file
 	// says. A reload does not move it: the person has a key for that, and taking
 	// the windows back to the file's layout on every edit is not what `reload`
 	// means
 	if (startup) {
 		for (int i = 0; i < WORKSPACES; i++) {
-			if (wm->workspaces[i].layout == config->layout) {
+			enum layout layout = config->workspace_layout[i] < 0
+				? config->layout
+				: (enum layout)config->workspace_layout[i];
+			if (wm->workspaces[i].layout == layout) {
 				continue;
 			}
-			wm->workspaces[i].layout = config->layout;
+			wm->workspaces[i].layout = layout;
 			relayout = true;
 		}
 	}

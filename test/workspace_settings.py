@@ -21,7 +21,13 @@ property that a single set of values cannot have:
   which is what the probe at x=600 sees;
 * and a file that says `layout = monocle` puts every workspace in monocle, not
   only the one the session starts on: two windows on the second one fill the
-  screen with the focused colour instead of sitting in a column and a stack.
+  screen with the focused colour instead of sitting in a column and a stack;
+* `layout 2 = monocle` under a `layout = tile` names the second workspace and
+  leaves the rest to the file's layout: the first one is a column and a stack,
+  the second is one colour, and the way back is the column again. A file with a
+  line the parser did not know would be refused as a whole, and the compositor
+  would run its defaults — floating windows — so every one of those checks sees
+  it.
 """
 
 import os
@@ -116,6 +122,33 @@ def main():
         if compositor.process.poll() is not None:
             raise fx.ScenarioError("the compositor exited: %s"
                                    % compositor.log_tail())
+
+    # A line can name one workspace, and the rest take the file's layout
+    os.environ["NEW_WM_CONFIG"] = write_config(
+        directory, ["layout = tile", "layout 2 = monocle"])
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        for colour in ("ff0000", "0000ff"):
+            compositor.spawn_client("%s --size %dx%d --color %s"
+                                    % (CLIENT, WIN_W, WIN_H, colour))
+        picture = frame(compositor)
+        check_pixel(picture, 100, 100, "the file's layout on the first "
+                    "workspace", want=BLUE)
+        check_pixel(picture, 500, 100, "and its stack", want=RED)
+
+        compositor.ok("key 2")
+        for colour in ("00ff00", "ffff00"):
+            compositor.spawn_client("%s --size %dx%d --color %s"
+                                    % (CLIENT, WIN_W, WIN_H, colour))
+        picture = frame(compositor)
+        check_pixel(picture, 100, 100, "the layout the file named for the "
+                    "second workspace", want=(255, 255, 0))
+        check_pixel(picture, 700, 500, "across the whole screen",
+                    want=(255, 255, 0))
+
+        compositor.ok("key 1")
+        picture = frame(compositor)
+        check_pixel(picture, 500, 100, "the first workspace, unchanged",
+                    want=RED)
 
     print("workspace settings: each workspace keeps its layout, its master "
           "column and its row count")
