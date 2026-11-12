@@ -325,6 +325,16 @@ int main(int argc, char **argv) {
 		goto error_allocator;
 	}
 
+	// `WLR_BACKENDS` is the list of backends to create, not a hint: naming `drm`
+	// alone opens the panel and no input device at all, and every binding then
+	// looks broken on a compositor that is working. The devices are announced
+	// during `wlr_backend_start()`, so this is the first moment it is known.
+	if (wm_mode && wl_list_empty(&wm.keyboards)) {
+		wlr_log(WLR_ERROR, "fx-test: no keyboard: WLR_BACKENDS names the "
+			"backends to create, so it needs libinput as well "
+			"(WLR_BACKENDS=drm,libinput)");
+	}
+
 	// A session: the channel is not the one the tests drive, so a compositor a
 	// scenario runs and one you use do not fight over the same socket
 	const char *control_path = getenv("FX_TEST_CONTROL");
