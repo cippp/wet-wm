@@ -486,8 +486,6 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 
 	// xkb wants the evdev keycode, and the protocol carries it offset by eight
 	uint32_t keycode = event->keycode + 8;
-	const xkb_keysym_t *syms = NULL;
-	int nsyms = xkb_state_key_get_syms(wlr_keyboard->xkb_state, keycode, &syms);
 
 	// The modifiers the binding is matched against are read from the keyboard
 	// itself, the same state the keysym came from, and masked to the four a
@@ -497,8 +495,22 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 		& KEYBINDING_MODIFIERS;
 	bool handled = false;
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-		for (int i = 0; i < nsyms; i++) {
-			handled = handle_keybinding(wm, syms[i], mods) || handled;
+		// A binding is written with the key's name and not with the character
+		// the layout makes of it: `alt+shift+2` is the 2 key, whose symbol under
+		// Shift is `quotedbl` on most layouts. So the lookup is over the key's
+		// own levels, as dwl's is, and the modifiers decide which binding wins
+		// — the state's symbol would have made every shifted binding
+		// unpressed-by-anyone
+		xkb_layout_index_t layout = xkb_state_key_get_layout(
+			wlr_keyboard->xkb_state, keycode);
+		for (uint32_t level = 0; level < 2 && !handled; level++) {
+			const xkb_keysym_t *level_syms = NULL;
+			int count = xkb_keymap_key_get_syms_by_level(wlr_keyboard->keymap,
+				keycode, layout, level, &level_syms);
+			for (int i = 0; i < count; i++) {
+				handled = handle_keybinding(wm, level_syms[i], mods)
+					|| handled;
+			}
 		}
 	}
 	if (!handled) {
