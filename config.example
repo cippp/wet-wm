@@ -1,0 +1,77 @@
+# new-wm's config file: everything the compositor can be told without a
+# recompile. Every value here is a default or an example; a file only has to
+# name what it changes, and `reload` reads it again.
+#
+# Where it goes (the first one that exists is used):
+#   $NEW_WM_CONFIG
+#   $XDG_CONFIG_HOME/new-wm/config
+#   $HOME/.config/new-wm/config
+#
+#   mkdir -p ~/.config/new-wm
+#   cp config.example ~/.config/new-wm/config
+#
+# The format is `key = value`, one per line, `#` for a comment. An unknown key
+# or a value of the wrong shape is an error naming the line, and a file that
+# does not parse is not applied at all: the compositor keeps what it had.
+
+# The space between two tiles, in pixels. 0 is none, and the default.
+gaps = 8
+
+# A window's border, drawn outside it: the ring that says who has the focus.
+# 0 means no border. Default 4.
+border = 4
+
+# The corner radius, all four corners. 0 is a square window, and the default.
+radius = 6
+
+# ...or one corner at a time: top-left, top-right, bottom-right, bottom-left.
+# Whichever of `radius` and `corner_radii` comes later in the file wins.
+# corner_radii = 6 6 0 0
+
+# The shadow's sigma, and 0 for none: with the border, what makes a floating
+# window look above the tiled ones.
+shadow = 12
+
+# Blur: the number of passes (0..8) and the radius (0..64). `blur = 0 0`, the
+# default, is no blur and no blur nodes at all.
+blur = 2 4
+
+# A window's blur samples the cached backdrop instead of re-blurring the
+# wallpaper every frame. 0 or 1, default 0.
+blur_cache = 0
+
+# A window that maps fades in for this many milliseconds; 0, the default, is no
+# animation. Ignored with a line in the log on a renderer that cannot animate.
+animations = 200
+
+# A name for a workspace. The number is the key; the name is what a person
+# calls it (it is what `workspace` replies, and what a status bar would show).
+workspace 1 = main
+workspace 2 = code
+workspace 3 = chat
+
+# <super+key> = <action>, <super+shift+key> = <action>.
+#
+#   quit                end the compositor
+#   close               close the focused window
+#   swap                swap with the window used before this one
+#   float               take the focused window out of the layout, and back in
+#   workspace <n>       show workspace n (1..9)
+#   send <n>            send the focused window to n and stay here
+#   reload              read this file again
+#   spawn <command>     run the command line through /bin/sh
+#
+# The defaults: Super+Escape quit, Super+q close, Super+Tab swap, Super+f float,
+# Super+1..9 workspace n, Super+Shift+1..9 send n. A line replaces the binding
+# on its key, and a reload starts from the defaults again.
+bind super+return = spawn foot
+bind super+d = spawn fuzzel
+bind super+j = workspace 2
+bind super+shift+j = send 2
+bind super+r = reload
+
+# Programs that start with the compositor, one per line, in this order. They run
+# once, when the compositor's socket exists; `reload` reads the lines again but
+# does not run them a second time.
+exec = waybar
+exec = swaybg -i ~/wallpaper.png

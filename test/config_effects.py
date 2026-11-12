@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The effects in the config file: `border`, `radius`, `shadow`, `blur`,
-`animations`, and `reload` turning them off again.
+`animations`, `blur_cache`, and `reload` turning them off again.
 
 The effects are the compositor's own drawing, so they are asserted twice: in the
 pixels where they are visible, and through `set_effects` with no arguments, which
@@ -45,6 +45,7 @@ border = %d
 radius = %d
 shadow = 16
 blur = 2 6
+blur_cache = 1
 """ % (BORDER, RADIUS)
 
 OFF = """\
@@ -78,6 +79,10 @@ def main():
         state = query(compositor)
         if state != {"blur": "2 6", "shadow": "16", "radius": str(RADIUS)}:
             raise fx.ScenarioError("the effects were not applied: %r" % (state,))
+        # The cache changes what a blur samples, not what the screen shows: the
+        # compositor's own report is the observable state
+        if compositor.ok("blur_cache") != ["blur_cache 1"]:
+            raise fx.ScenarioError("blur_cache = 1 was not applied")
 
         compositor.ok("spawn_client %s --size %dx%d --color ffffff"
                       % (CLIENT, WIN_W, WIN_H))
@@ -102,6 +107,8 @@ def main():
         if state != {"blur": "0 0", "shadow": "0", "radius": "0"}:
             raise fx.ScenarioError("the reload did not clear the effects: %r"
                                    % (state,))
+        if compositor.ok("blur_cache") != ["blur_cache 0"]:
+            raise fx.ScenarioError("the reload kept the blur cache on")
         compositor.ok("settle")
         off = compositor.dump("-")
         check_pixel(off, 210, 75, "past the window with no border",
@@ -147,8 +154,8 @@ def main():
         check_pixel(end, WIN_W // 2, WIN_H // 2,
                     "the same window at the end of the fade", want=RED)
 
-    print("config effects: border, radius, shadow, blur and animations, from the "
-          "file and from a reload")
+    print("config effects: border, radius, shadow, blur, blur cache and "
+          "animations, from the file and from a reload")
     return 0
 
 

@@ -890,66 +890,21 @@ void cmd_blur_cache(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
 
-	if (argc != 2 || (strcmp(argv[1], "0") != 0 && strcmp(argv[1], "1") != 0)) {
-		control_reply_err(control, argv[0], "usage: %s <0|1>", argv[0]);
-		return;
-	}
-	bool enable = strcmp(argv[1], "1") == 0;
-	if (enable == wm->blur_cache) {
+	if (argc == 1) {
+		// The state, for a scenario that has a config file and no pixels to
+		// read it from: the cache changes what a blur samples, not what the
+		// screen shows
+		control_reply(control, "blur_cache %d\n", wm->blur_cache ? 1 : 0);
 		control_reply_ok(control, argv[0]);
 		return;
 	}
-	wm->blur_cache = enable;
-
-	struct output *output;
-	wl_list_for_each(output, &wm->outputs, link) {
-		if (!enable) {
-			if (output->blur_cache != NULL) {
-				wlr_scene_node_destroy(&output->blur_cache->node);
-				output->blur_cache = NULL;
-			}
-			continue;
-		}
-
-		if (output->blur_cache != NULL) {
-			continue;
-		}
-		struct wlr_box box;
-		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
-		output->blur_cache = wlr_scene_optimized_blur_create(&wm->scene->tree,
-			box.width, box.height);
-		if (output->blur_cache == NULL) {
-			control_reply_err(control, argv[0], "%s: no cached backdrop",
-				output->wlr_output->name);
-			return;
-		}
-		wlr_scene_node_set_position(&output->blur_cache->node, box.x, box.y);
+	if (argc != 2 || (strcmp(argv[1], "0") != 0 && strcmp(argv[1], "1") != 0)) {
+		control_reply_err(control, argv[0], "usage: %s [<0|1>]", argv[0]);
+		return;
 	}
-
-	// The cache is created last, so it lands above the windows that already
-	// exist: raising them in list order puts it back where it belongs (above
-	// the wallpaper, below every window) without disturbing their order
-	struct client *client;
-	wl_list_for_each(client, &wm->clients, link) {
-		if (enable) {
-			wlr_scene_node_raise_to_top(&client->group->node);
-		}
-		if (client->blur != NULL) {
-			wlr_scene_blur_set_should_only_blur_bottom_layer(client->blur,
-				enable);
-		}
-	}
-	if (wm->blur_rect != NULL) {
-		wlr_scene_blur_set_should_only_blur_bottom_layer(wm->blur_rect,
-			enable);
-	}
-	// A popup's blur samples the cache the same way a window's does
-	struct popup_watch *watch;
-	wl_list_for_each(watch, &wm->popup_watches, link) {
-		if (watch->blur != NULL) {
-			wlr_scene_blur_set_should_only_blur_bottom_layer(watch->blur,
-				enable);
-		}
+	if (!blur_cache_set(wm, strcmp(argv[1], "1") == 0)) {
+		control_reply_err(control, argv[0], "no cached backdrop");
+		return;
 	}
 
 	control_reply_ok(control, argv[0]);

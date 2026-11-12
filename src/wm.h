@@ -281,6 +281,10 @@ struct keybinding {
 /* How many bindings a config file may have, the defaults included */
 #define MAX_BINDINGS 64
 
+/* How many programs a config file may ask to start with the compositor, and how
+ * long one of their command lines may be */
+#define MAX_AUTOSTART 16
+
 /* A config file, parsed: everything the file can set, and nothing else. It is
  * built from the defaults first, so a file only says what it changes. */
 struct config {
@@ -297,6 +301,13 @@ struct config {
 	int border_width;
 	int animations_ms;
 	struct fx_corner_radii corner_radii;
+	// A window's blur samples the cached backdrop (`blur_cache = 1`)
+	bool blur_cache;
+
+	// `exec` lines: programs that start with the compositor, in the order the
+	// file gives them
+	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
+	int autostart_count;
 };
 
 /* How the windows are placed. A scenario starts in FLOAT, which is what every
@@ -354,6 +365,10 @@ struct wm {
 	int binding_count;
 	// The config file this compositor read, and the one `reload` reads again
 	char config_path[PATH_MAX];
+	// The `exec` lines, run once when the socket exists; a reload replaces the
+	// list but does not run it again
+	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
+	int autostart_count;
 	// Super held, from the keyboard's modifiers: a drag needs it, and the device
 	// path reads it from the same place a keybinding does
 	bool super_held;
@@ -849,6 +864,7 @@ void arrange(struct wm *wm);
 
 /* effects.c */
 void effects_refresh(struct wm *wm);
+bool blur_cache_set(struct wm *wm, bool enable);
 
 
 /* config.c */
@@ -856,6 +872,7 @@ void config_start(struct wm *wm);
 void config_defaults(struct config *config);
 void config_apply(struct wm *wm, const struct config *config);
 bool config_reload(struct wm *wm, char *err, size_t errlen);
+void config_autostart(struct wm *wm);
 bool key_from_name(const char *name, xkb_keysym_t *sym);
 const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,
 		bool shift);

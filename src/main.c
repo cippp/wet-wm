@@ -395,6 +395,10 @@ int main(int argc, char **argv) {
 		control_get_socket_path(wm.control));
 	fflush(stdout);
 
+	// The config's `exec` lines: after the socket, because a program that starts
+	// with the compositor has to be able to connect to it
+	config_autostart(&wm);
+
 	wl_display_run(wm.display);
 
 	wm_fini(&wm);

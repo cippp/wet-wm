@@ -1,6 +1,7 @@
 /*
- * The config file: the three things a person changes without recompiling — the
- * space between tiles, the names of the workspaces, and what the keys do. It is
+ * The config file: what a person changes without recompiling — the space between
+ * tiles, the names of the workspaces, what the keys do, the effects, and the
+ * programs that start with the compositor. It is
  * a flat list of `key = value` lines, parsed here by hand: a format this small
  * does not need a dependency, and the parse is strict so that a typo is a
  * message and not a setting that quietly did nothing.
@@ -31,6 +32,10 @@ void config_defaults(struct config *config) {
 	// The effects are off unless the file turns them on; the border is the one
 	// that exists by default, because it is what says who has the focus
 	config->border_width = BORDER_WIDTH;
+	// The cache is dwl's default for a tiled window but off here: it changes
+	// what the renderer samples, not what is drawn, and an effect that is on
+	// has to be one the person asked for
+	config->blur_cache = false;
 
 	config->bindings[config->binding_count++] =
 		(struct keybinding){ .sym = XKB_KEY_Escape, .action = BIND_QUIT };
@@ -342,6 +347,31 @@ static bool config_parse(const char *path, struct config *config, char *err,
 				snprintf(detail, sizeof(detail),
 					"corner_radii = <tl> <tr> <br> <bl>, each 0..200");
 			}
+		} else if (strcmp(key, "blur_cache") == 0) {
+			int enabled = 0;
+			good = parse_int(value, 0, 1, &enabled);
+			if (good) {
+				config->blur_cache = enabled != 0;
+			} else {
+				snprintf(detail, sizeof(detail),
+					"blur_cache = <0|1>");
+			}
+		} else if (strcmp(key, "exec") == 0) {
+			// A line each, so two programs are two lines and neither has to be
+			// quoted; they run in the order the file gives them
+			good = *value != '\0' && strlen(value) < BINDING_COMMAND
+				&& config->autostart_count < MAX_AUTOSTART;
+			if (good) {
+				snprintf(config->autostart[config->autostart_count++],
+					BINDING_COMMAND, "%s", value);
+			} else if (config->autostart_count == MAX_AUTOSTART) {
+				snprintf(detail, sizeof(detail),
+					"more than %d exec lines", MAX_AUTOSTART);
+			} else {
+				snprintf(detail, sizeof(detail),
+					"exec = <command of at most %d characters>",
+					BINDING_COMMAND - 1);
+			}
 		} else if (strcmp(key, "animations") == 0) {
 			good = parse_int(value, 0, 10000, &config->animations_ms);
 			if (!good) {
@@ -390,6 +420,13 @@ void config_apply(struct wm *wm, const struct config *config) {
 	memcpy(wm->workspace_name, config->names, sizeof(wm->workspace_name));
 	memcpy(wm->bindings, config->bindings, sizeof(wm->bindings));
 	wm->binding_count = config->binding_count;
+	memcpy(wm->autostart, config->autostart, sizeof(wm->autostart));
+	wm->autostart_count = config->autostart_count;
+	// The cache is a node per output, not a value the renderer reads, so turning
+	// it on or off is a change to what exists; leaving it alone is not
+	if (config->blur_cache != wm->blur_cache) {
+		blur_cache_set(wm, config->blur_cache);
+	}
 	effects_refresh(wm);
 	if (relayout) {
 		arrange(wm);
@@ -433,6 +470,16 @@ void config_start(struct wm *wm) {
 		}
 	}
 	config_apply(wm, &config);
+}
+
+/* The `exec` lines, run once: here, and not in config_apply(), because a program
+ * needs the socket the compositor has not made yet when the file is read, and
+ * because `reload` reads the file again but is not a reason to start everything
+ * a second time. */
+void config_autostart(struct wm *wm) {
+	for (int i = 0; i < wm->autostart_count; i++) {
+		spawn_command(wm->autostart[i]);
+	}
 }
 
 /* `reload`: the same file, read again. Nothing is applied unless all of it

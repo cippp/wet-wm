@@ -90,7 +90,8 @@ new_wm_exe = executable(
 # (`-Dtest_client=.../fx-test/build/test-toplevel`) rather than built twice.
 test_client = get_option('test_client')
 if test_client != ''
-	foreach scenario : ['config', 'config_spawn', 'config_effects']
+	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
+		'config_autostart']
 		test(
 			scenario,
 			python3,

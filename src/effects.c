@@ -431,6 +431,68 @@ void effects_refresh(struct wm *wm) {
 	}
 }
 
+/* The blur cache: one node per output, a copy of the backdrop that every window's
+ * blur samples instead of re-blurring the wallpaper each frame. It is a node and
+ * not a flag, so switching it is creating or destroying something, and it lands
+ * on top of whatever exists: the windows are raised back over it, in list order,
+ * which puts it where it belongs (above the wallpaper, below every window)
+ * without disturbing their own order. */
+bool blur_cache_set(struct wm *wm, bool enable) {
+	if (enable == wm->blur_cache) {
+		return true;
+	}
+	wm->blur_cache = enable;
+
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (!enable) {
+			if (output->blur_cache != NULL) {
+				wlr_scene_node_destroy(&output->blur_cache->node);
+				output->blur_cache = NULL;
+			}
+			continue;
+		}
+
+		if (output->blur_cache != NULL) {
+			continue;
+		}
+		struct wlr_box box;
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+		output->blur_cache = wlr_scene_optimized_blur_create(&wm->scene->tree,
+			box.width, box.height);
+		if (output->blur_cache == NULL) {
+			wlr_log(WLR_ERROR, "new-wm: %s: no cached backdrop",
+				output->wlr_output->name);
+			return false;
+		}
+		wlr_scene_node_set_position(&output->blur_cache->node, box.x, box.y);
+	}
+
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (enable) {
+			wlr_scene_node_raise_to_top(&client->group->node);
+		}
+		if (client->blur != NULL) {
+			wlr_scene_blur_set_should_only_blur_bottom_layer(client->blur,
+				enable);
+		}
+	}
+	if (wm->blur_rect != NULL) {
+		wlr_scene_blur_set_should_only_blur_bottom_layer(wm->blur_rect,
+			enable);
+	}
+	// A popup's blur samples the cache the same way a window's does
+	struct popup_watch *watch;
+	wl_list_for_each(watch, &wm->popup_watches, link) {
+		if (watch->blur != NULL) {
+			wlr_scene_blur_set_should_only_blur_bottom_layer(watch->blur,
+				enable);
+		}
+	}
+	return true;
+}
+
 void mark_blur_caches_dirty(struct wm *wm) {
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
