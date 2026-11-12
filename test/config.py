@@ -16,7 +16,8 @@ stored:
 
 Then `reload` with a different file, and all three turn around: no gap (the tiles
 touch), a renamed workspace, and Super+Shift+w is not bound any more — `key
-shift+w` is refused, which a table that merged instead of replacing would not do.
+super+shift+w` is refused, which a table that merged instead of replacing would
+not do.
 `reload` is the same file re-read, so its reply means the new file is in force.
 
 A file that does not parse is refused whole: the config that ends with a broken
