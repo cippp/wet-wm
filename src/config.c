@@ -30,6 +30,7 @@ void config_defaults(struct config *config) {
 	memset(config, 0, sizeof(*config));
 	config->gaps = 0;
 	config->out_gaps = 0;
+	config->snap = 0;
 	// The effects are off unless the file turns them on; the border is the one
 	// that exists by default, because it is what says who has the focus
 	config->border_width = BORDER_WIDTH;
@@ -291,6 +292,16 @@ static bool config_parse(const char *path, struct config *config, char *err,
 				snprintf(detail, sizeof(detail),
 					"out_gaps is a number 0..1000");
 			}
+		} else if (strcmp(key, "snap") == 0) {
+			char *end = NULL;
+			long snap = strtol(value, &end, 10);
+			good = end != value && *end == '\0' && snap >= 0 && snap <= 1000;
+			if (good) {
+				config->snap = (int)snap;
+			} else {
+				snprintf(detail, sizeof(detail),
+					"snap is a number 0..1000");
+			}
 		} else if (strcmp(key, "gaps") == 0) {
 			char *end = NULL;
 			long gaps = strtol(value, &end, 10);
@@ -450,6 +461,7 @@ void config_apply(struct wm *wm, const struct config *config) {
 		|| config->border_width != wm->border_width;
 	wm->gaps = config->gaps;
 	wm->out_gaps = config->out_gaps;
+	wm->snap = config->snap;
 	wm->border_width = config->border_width;
 	wm->blur_passes = config->blur_passes;
 	wm->blur_radius = config->blur_radius;

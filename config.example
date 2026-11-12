@@ -18,6 +18,9 @@
 gaps = 8
 # the space between the tiles and the output's edges; 0 is none, and the default
 out_gaps = 0
+# How near an edge a dragged window has to be released to take that half (or,
+# near two edges, that quarter). 0 is off, and the default.
+snap = 0
 
 # The backdrop under everything. A colour, as #RRGGBB (the hash is optional; the
 # default is #00ff00), and a PNG that wins over it. The picture is drawn

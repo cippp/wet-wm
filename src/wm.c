@@ -108,6 +108,84 @@ struct client *grabbable_at(struct wm *wm, double lx, double ly,
 	return client;
 }
 
+/* The box the edge nearest the pointer gives: the half of the usable area on
+ * that side, or the quarter when the pointer is near two edges. False when it is
+ * near none, which is the drag that snaps nowhere. */
+static bool snap_target(struct wm *wm, struct client *client,
+		struct wlr_box *box) {
+	struct output *output = output_of_client(wm, client);
+	if (output == NULL || wm->snap <= 0) {
+		return false;
+	}
+	struct wlr_box area = output->usable;
+	if (area.width <= 0 || area.height <= 0) {
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &area);
+	}
+	if (area.width <= 0 || area.height <= 0) {
+		return false;
+	}
+	bool left = wm->pointer_x < area.x + wm->snap;
+	bool right = wm->pointer_x >= area.x + area.width - wm->snap;
+	bool top = wm->pointer_y < area.y + wm->snap;
+	bool bottom = wm->pointer_y >= area.y + area.height - wm->snap;
+	if (!left && !right && !top && !bottom) {
+		return false;
+	}
+	int width = (left || right) ? area.width / 2 : area.width;
+	int height = (top || bottom) ? area.height / 2 : area.height;
+	*box = (struct wlr_box){
+		.x = right ? area.x + area.width - width : area.x,
+		.y = bottom ? area.y + area.height - height : area.y,
+		.width = width,
+		.height = height,
+	};
+	return true;
+}
+
+/* The drag is over: a floating window released near an edge covers that half,
+ * and remembers the box a later drag gives back. The window is configured to the
+ * size inside the box minus the border, as every other placement does, so the
+ * frame stays on screen. */
+static void snap_finish(struct wm *wm, struct client *client) {
+	struct wlr_box box = {0};
+	if (client == NULL || client->group == NULL || !client->floating
+			|| client->state != WINDOW_NORMAL
+			|| !snap_target(wm, client, &box)) {
+		return;
+	}
+	int border = wm->border_width;
+	int width = box.width - 2 * border;
+	int height = box.height - 2 * border;
+	if (width < 1 || height < 1) {
+		return;
+	}
+	struct wlr_surface *surface = client->toplevel->base->surface;
+	client->snap_box = (struct wlr_box){ .x = client->group->node.x,
+		.y = client->group->node.y, .width = surface->current.width,
+		.height = surface->current.height };
+	client->snapped = true;
+	wlr_scene_node_set_position(&client->group->node, box.x + border,
+		box.y + border);
+	wlr_xdg_toplevel_set_size(client->toplevel, width, height);
+	if (wm->wm_mode) {
+		wlr_log(WLR_DEBUG, "fx-test: client %d snapped to %d,%d %dx%d",
+			client->id, box.x, box.y, box.width, box.height);
+	}
+}
+
+/* A snapped window comes back to the box it had before the snap: the drag that
+ * starts is of a floating window, and the half it covers belongs to the snap. */
+static void snap_release(struct client *client) {
+	if (client == NULL || !client->snapped) {
+		return;
+	}
+	client->snapped = false;
+	wlr_scene_node_set_position(&client->group->node, client->snap_box.x,
+		client->snap_box.y);
+	wlr_xdg_toplevel_set_size(client->toplevel, client->snap_box.width,
+		client->snap_box.height);
+}
+
 /* dwl's moveresize(): Super and the left button drags the window, Super and the
  * right one resizes it. The window leaves the layout on the first press, as
  * dwl's setfloating() does, or the next arrange would put it back. */
@@ -119,6 +197,12 @@ void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
 		return;
 	}
 	client->floating = true;
+	// A snapped window is dragged as the floating window it was: the box it had
+	// before the snap is where the drag starts from
+	if (client->snapped) {
+		snap_release(client);
+		geo = client->snap_box;
+	}
 	wm->grabbed = client;
 	wm->grab_geo = geo;
 	wm->grab_x = (int)wm->pointer_x;
@@ -146,6 +230,11 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		wm->pointer_x, wm->pointer_y, wm->pointer_client);
 	if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
 		if (wm->cursor_mode != CURSOR_PASSTHROUGH) {
+			// Where a move ends is where a snap can happen; a resize keeps the
+			// edges the drag gave it
+			if (wm->cursor_mode == CURSOR_MOVE) {
+				snap_finish(wm, wm->grabbed);
+			}
 			wm->cursor_mode = CURSOR_PASSTHROUGH;
 			wm->grabbed = NULL;
 			return;
@@ -670,6 +759,10 @@ void toggle_floating(struct wm *wm) {
 		return;
 	}
 	client->floating = !client->floating;
+	if (!client->floating) {
+		// Back in the layout: the layout gives the geometry, not the snap
+		client->snapped = false;
+	}
 	if (wm->wm_mode) {
 		wlr_log(WLR_DEBUG, "fx-test: client %d %s", client->id,
 			client->floating ? "floating" : "tiled");
@@ -739,6 +832,10 @@ void client_set_state(struct wm *wm, struct client *client,
 		client->previous_state = client->state;
 	}
 	client->state = state;
+	if (state != WINDOW_NORMAL) {
+		// The half a snap gave up its geometry for is not the state's box
+		client->snapped = false;
+	}
 	wlr_xdg_toplevel_set_fullscreen(client->toplevel,
 		state == WINDOW_FULLSCREEN);
 	wlr_xdg_toplevel_set_maximized(client->toplevel,

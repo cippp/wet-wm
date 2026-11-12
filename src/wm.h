@@ -161,6 +161,10 @@ struct client {
 	// moves its own frame) has them rebuilt, or the border is left around a box
 	// the window has outgrown
 	struct wlr_box effect_box;
+	// Released near an edge: the window covers that half (or that quarter), and
+	// `snap_box` is the geometry it had before, which a drag gives back
+	bool snapped;
+	struct wlr_box snap_box;
 	// For signal_client: the test client changes its buffer on SIGUSR1, which
 	// is how a scenario changes the content without depending on time
 	pid_t pid;
@@ -303,6 +307,7 @@ struct keybinding {
 struct config {
 	int gaps;
 	int out_gaps;
+	int snap;
 	char names[WORKSPACES][WORKSPACE_NAME];
 	struct keybinding bindings[MAX_BINDINGS];
 	int binding_count;
@@ -520,6 +525,9 @@ struct wm {
 	int gaps;
 	// The space between the tiles and the output's edges, dwl's `out_gaps`
 	int out_gaps;
+	// How near an edge a dragged window has to be released to snap there; 0 is
+	// off, and the default
+	int snap;
 	// Per corner, like the renderer takes them: `set_effects radius N` sets all
 	// four, `corner_radii` sets them apart. The scenario that rotates the output
 	// needs one corner rounded and three square, because a symmetric shape would
