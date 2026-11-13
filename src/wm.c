@@ -813,10 +813,30 @@ static struct wlr_box tile_buffer(struct wm *wm, struct wlr_box tile) {
 	return tile;
 }
 
-/* One window, given a tile: the size it is configured to and where its group
- * goes. Only a window whose size really changes has a commit to wait for — a
- * configure with the size it already has needs no ack, and the command that
- * asked for the arrangement would wait for one that never comes. */
+/* One share of a column's height: the windows of a tile split what is left once
+ * the gaps between them are taken out, and the few pixels the division leaves
+ * over — fewer than there are windows — go to the first ones, so no two tiles
+ * differ by more than a pixel and the last one ends on the box's edge. Dividing
+ * the height left by the windows left instead (dwl's arithmetic, gap added after
+ * each) counts the gap twice: 600px split in three rows of 8px gaps came out
+ * 200/196/188, and the rows below were short by 12px.
+ *
+ * A box too small to hold the gaps gives every share one pixel rather than a
+ * negative height: the tiles run past the box, which is what a window narrower
+ * than its borders already does. */
+static int tile_share(int height, int gap, int count, int index) {
+	if (count <= 0) {
+		return height;
+	}
+	int available = height - gap * (count - 1);
+	if (available < count) {
+		available = count;
+	}
+	int each = available / count;
+	int extra = available % count;
+	return each + (index < extra ? 1 : 0);
+}
+
 /* The one place a window is given a box: where its node goes, the size in the
  * configure, and the record of what was asked. The record is what keeps the
  * frame where the layout put it when the client answers with something smaller
@@ -827,6 +847,10 @@ static void client_ask_box(struct client *client, struct wlr_box box) {
 	client->asked = box;
 }
 
+/* One window, given a tile: the size it is configured to and where its group
+ * goes. Only a window whose size really changes has a commit to wait for — a
+ * configure with the size it already has needs no ack, and the command that
+ * asked for the arrangement would wait for one that never comes. */
 static void place(struct wm *wm, struct client *client, struct wlr_box tile) {
 	struct wlr_box buffer = tile_buffer(wm, tile);
 	struct wlr_surface *surface = client->toplevel->base->surface;
@@ -911,23 +935,19 @@ void arrange_output(struct wm *wm, struct output *output) {
 			.width = box.width, .height = box.height,
 		};
 		if (index < masters) {
-			int height = (box.height - master_y) / (masters - index);
+			tile.height = tile_share(box.height, gap, masters, index);
 			tile.y = box.y + master_y;
-			tile.height = height;
 			// Only the column that has a stack beside it leaves the gap
 			tile.width = count > masters ? master_width - gap : box.width;
-			master_y += height + gap;
+			master_y += tile.height + gap;
 		} else {
 			int rows = count - masters;
 			int row = index - masters;
-			// Like dwl: what is left of the height, divided by the rows left,
-			// so the gaps that were taken out are not counted again
-			int height = (box.height - stacked_y) / (rows - row);
 			tile.x = box.x + master_width;
 			tile.width = box.width - master_width;
+			tile.height = tile_share(box.height, gap, rows, row);
 			tile.y = box.y + stacked_y;
-			tile.height = height;
-			stacked_y += height + gap;
+			stacked_y += tile.height + gap;
 		}
 		place(wm, client, tile);
 		index++;
