@@ -1,6 +1,7 @@
 # new-wm's config file: everything the compositor can be told without a
 # recompile. Every value here is a default or an example; a file only has to
-# name what it changes, and `reload` reads it again.
+# name what it changes. Saving the file is enough: it is read again a second
+# later (and `reload`, or `bind super+r = reload`, reads it at once).
 #
 # Where it goes (the first one that exists is used):
 #   $NEW_WM_CONFIG
@@ -30,7 +31,7 @@ snap = 0
 #   tile     the master column on the left, the rest stacked on the right
 #   float    the windows keep the boxes they have; new ones are cascaded
 #   monocle  every window takes the whole area, the focused one on top
-layout = float
+layout = tile
 
 # One workspace can start in another layout; the rest of them take the line
 # above. A number outside 1..9 or a name that is not a layout refuses the file.
@@ -41,8 +42,8 @@ layout = float
 # cover-style: scaled to the output and cropped from its middle, so it keeps its
 # aspect and leaves no band empty. `~` is the home directory, and a path that
 # cannot be read is reported while the colour stays.
-wallpaper_color = #1e1e2e
-wallpaper_path = ~/pictures/wall.png
+wallpaper_color = #fe1e2e
+wallpaper_path = ~/Pictures/wallhaven-ml136k.png
 
 # A window's border, drawn outside it: the ring that says who has the focus.
 # 0 means no border. Default 4.
@@ -124,7 +125,7 @@ bind super+h = setmfact -5
 bind super+l = setmfact +5
 bind super+i = incnmaster +1
 bind super+d = incnmaster -1
-bind super+Return = zoom
+bind super+alt+Return = zoom
 bind super+t = layout tile
 bind super+m = layout monocle
 bind super+space = layout float

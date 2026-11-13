@@ -379,6 +379,15 @@ struct config {
 	int autostart_count;
 };
 
+/* How the config file looked when it was last read. The watcher compares this
+ * with what a `stat` says now, and a difference is an edit: `present` is part of
+ * it, so a file that did not exist and now does counts as one. */
+struct config_stamp {
+	bool present;
+	struct timespec mtime;
+	long long size;
+};
+
 struct wm {
 	struct wl_display *display;
 	struct wlr_backend *backend;
@@ -426,6 +435,10 @@ struct wm {
 	int binding_count;
 	// The config file this compositor read, and the one `reload` reads again
 	char config_path[PATH_MAX];
+	// The file as the last read found it, and the tick that reads it again when
+	// it changes (see config_watch_start())
+	struct config_stamp config_stamp;
+	struct wl_event_source *config_watch;
 	// The `exec` lines, run once when the socket exists; a reload replaces the
 	// list but does not run it again
 	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
@@ -955,6 +968,7 @@ void config_start(struct wm *wm);
 void config_defaults(struct config *config);
 void config_apply(struct wm *wm, const struct config *config, bool startup);
 bool config_reload(struct wm *wm, char *err, size_t errlen);
+void config_watch_start(struct wm *wm);
 void config_autostart(struct wm *wm);
 bool key_from_name(const char *name, xkb_keysym_t *sym);
 const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,

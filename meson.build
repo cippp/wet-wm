@@ -99,7 +99,7 @@ new_wm_exe = executable(
 test_client = get_option('test_client')
 if test_client != ''
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
-		'config_autostart', 'config_wallpaper',
+		'config_autostart', 'config_wallpaper', 'config_watch',
 		'fullscreen', 'maximize', 'gaps', 'snap', 'damage', 'modifiers', 'master',
 		'workspace_layout', 'workspace_settings', 'layouts', 'focus_walk',
 		'effects_release', 'layer_corners']

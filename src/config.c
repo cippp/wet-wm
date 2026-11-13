@@ -6,9 +6,10 @@
  * does not need a dependency, and the parse is strict so that a typo is a
  * message and not a setting that quietly did nothing.
  *
- * The file is read once at startup and again on `reload`, and the whole file is
- * applied or none of it is: a half-applied config is a state nobody can reason
- * about, and `reload` is exactly when a person is editing it.
+ * The file is read once at startup, again on `reload`, and again on its own when
+ * it changes (`config_watch_start()`), and the whole file is applied or none of
+ * it is: a half-applied config is a state nobody can reason about, and `reload`
+ * is exactly when a person is editing it.
  *
  * Path: $NEW_WM_CONFIG if it is set, else $XDG_CONFIG_HOME/new-wm/config, else
  * $HOME/.config/new-wm/config. A missing file is not an error — the defaults are
@@ -21,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 /* The defaults, which are also what a config file starts from: it only has to
  * name what it changes. Super+Escape quits, Super+q closes, Super+Tab swaps with
@@ -717,14 +719,45 @@ void config_autostart(struct wm *wm) {
 	}
 }
 
+/* The file as it is now, for the stamp a read leaves behind and the watcher
+ * compares. A file that is not there is a stamp of its own: creating one is an
+ * edit, and so is the first save of a config nobody had. */
+static void config_stamp_get(const char *path, struct config_stamp *stamp) {
+	struct stat st;
+	if (path[0] == '\0' || stat(path, &st) != 0) {
+		stamp->present = false;
+		return;
+	}
+	stamp->present = true;
+	stamp->mtime = st.st_mtim;
+	stamp->size = (long long)st.st_size;
+}
+
+static bool config_stamp_same(const struct config_stamp *a,
+		const struct config_stamp *b) {
+
+	if (a->present != b->present) {
+		return false;
+	}
+	if (!a->present) {
+		return true;
+	}
+	return a->mtime.tv_sec == b->mtime.tv_sec
+		&& a->mtime.tv_nsec == b->mtime.tv_nsec
+		&& a->size == b->size;
+}
+
 /* `reload`: the same file, read again. Nothing is applied unless all of it
- * parses, and the error says which line is wrong. */
+ * parses, and the error says which line is wrong. The stamp is taken either way:
+ * a file caught half-written is reported once, not once per tick until the next
+ * save. */
 bool config_reload(struct wm *wm, char *err, size_t errlen) {
 	if (wm->config_path[0] == '\0') {
 		snprintf(err, errlen, "no config file: $NEW_WM_CONFIG and "
 			"$XDG_CONFIG_HOME are empty");
 		return false;
 	}
+	config_stamp_get(wm->config_path, &wm->config_stamp);
 	struct config config;
 	config_defaults(&config);
 	if (!config_parse(wm->config_path, &config, err, errlen)) {
@@ -732,4 +765,43 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
 	}
 	config_apply(wm, &config, false);
 	return true;
+}
+
+/* The file once a second, and its stamp compared with the one the last read
+ * left: a `stat` and not an inotify watch, because an editor that saves by
+ * writing another file and renaming it over this one keeps the path and loses
+ * the inode, and a tick has nothing to lose. A second is also the debounce — a
+ * file that is still being written does not parse, so what is on screen stays as
+ * it was until it does. */
+#define CONFIG_WATCH_MS 1000
+
+static int config_watch_tick(void *data) {
+	struct wm *wm = data;
+	struct config_stamp now;
+
+	// A wayland timer is one shot: the next tick is armed here, and not at the
+	// end, so that a changed file and an unchanged one both keep the watch
+	wl_event_source_timer_update(wm->config_watch, CONFIG_WATCH_MS);
+	config_stamp_get(wm->config_path, &now);
+	if (config_stamp_same(&now, &wm->config_stamp)) {
+		return 0;
+	}
+	char err[256] = "";
+	if (!config_reload(wm, err, sizeof(err))) {
+		wlr_log(WLR_ERROR, "new-wm: config changed, keeping what is on "
+			"screen: %s", err);
+	}
+	return 0;
+}
+
+void config_watch_start(struct wm *wm) {
+	config_stamp_get(wm->config_path, &wm->config_stamp);
+	struct wl_event_loop *loop = wl_display_get_event_loop(wm->display);
+	wm->config_watch = wl_event_loop_add_timer(loop, config_watch_tick, wm);
+	if (wm->config_watch == NULL) {
+		wlr_log(WLR_ERROR, "new-wm: cannot watch %s, `reload` still works",
+			wm->config_path);
+		return;
+	}
+	wl_event_source_timer_update(wm->config_watch, CONFIG_WATCH_MS);
 }
