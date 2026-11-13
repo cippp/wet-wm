@@ -19,6 +19,7 @@
 #include "wm.h"
 
 #include <ctype.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,16 +132,34 @@ const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,
 	return NULL;
 }
 
-/* Adds a binding, or replaces the one on the same key: a config that says
- * `bind super+q = float` means that key, not a second meaning for it. */
-static bool binding_put(struct config *config, const struct keybinding *binding,
-		char *err, size_t errlen) {
+/* The binding already on these modifiers and this key, or NULL. Two lines that
+ * name the same key are one key, and this is what says so — both when the later
+ * one replaces the earlier and when it is only worth a warning. */
+static struct keybinding *binding_lookup(struct config *config,
+		const struct keybinding *binding) {
 	for (int i = 0; i < config->binding_count; i++) {
 		if (config->bindings[i].sym == binding->sym
 				&& config->bindings[i].mods == binding->mods) {
-			config->bindings[i] = *binding;
-			return true;
+			return &config->bindings[i];
 		}
+	}
+	return NULL;
+}
+
+/* Adds a binding, or replaces the one on the same key: a config that says
+ * `bind super+q = float` means that key, not a second meaning for it. The
+ * caller warns when the file wrote the key twice, so the replaced line is not
+ * lost without a word. */
+static bool binding_put(struct config *config, const struct keybinding *binding,
+		char *err, size_t errlen) {
+	struct keybinding *existing = binding_lookup(config, binding);
+	if (existing != NULL) {
+		existing->action = binding->action;
+		existing->arg = binding->arg;
+		snprintf(existing->command, BINDING_COMMAND, "%s", binding->command);
+		existing->from_file = binding->from_file;
+		existing->line = binding->line;
+		return true;
 	}
 	if (config->binding_count == MAX_BINDINGS) {
 		snprintf(err, errlen, "more than %d bindings", MAX_BINDINGS);
@@ -150,15 +169,18 @@ static bool binding_put(struct config *config, const struct keybinding *binding,
 	return true;
 }
 
-/* "workspace 2", "send 3", "quit": an action and its argument, if it has one. */
-static bool action_parse(const char *text, struct keybinding *binding,
-		char *err, size_t errlen) {
-	struct {
-		const char *name;
-		enum binding_action action;
-		// 0: no argument, 1: a workspace, 2: a command line
-		int argument;
-	} actions[] = {
+/* One row per action: the word the file writes, the action, and what follows it.
+ * One table for both directions — parsing, and describing a binding back to the
+ * person in a warning — so the two cannot drift. */
+struct action {
+	const char *name;
+	enum binding_action action;
+	// 0: no argument, 1: a workspace, 2: a command line, 3: a step,
+	// 4: a layout
+	int argument;
+};
+
+static const struct action actions[] = {
 		{ "quit", BIND_QUIT, 0 },
 		{ "close", BIND_CLOSE, 0 },
 		{ "swap", BIND_SWAP, 0 },
@@ -173,8 +195,11 @@ static bool action_parse(const char *text, struct keybinding *binding,
 		{ "setmfact", BIND_SETMFACT, 3 },
 		{ "incnmaster", BIND_INCNMASTER, 3 },
 		{ "layout", BIND_LAYOUT, 4 },
-	};
+};
 
+/* "workspace 2", "send 3", "quit": an action and its argument, if it has one. */
+static bool action_parse(const char *text, struct keybinding *binding,
+		char *err, size_t errlen) {
 	for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++) {
 		size_t len = strlen(actions[i].name);
 		if (strncmp(text, actions[i].name, len) != 0) {
@@ -242,18 +267,60 @@ static bool action_parse(const char *text, struct keybinding *binding,
 }
 
 /* "tile", "float", "monocle": the layout a name means. One copy, because the
- * config file, the `layout` action and the channel's command all name it. */
+ * config file, the `layout` action and the channel's command all name it — and a
+ * table rather than a chain of comparisons because the warning about a replaced
+ * `layout` binding needs the name that goes with the number. */
+static const char *layout_names[] = {
+	[LAYOUT_TILE] = "tile",
+	[LAYOUT_FLOAT] = "float",
+	[LAYOUT_MONOCLE] = "monocle",
+};
+
 bool layout_from_name(const char *name, enum layout *layout) {
-	if (strcmp(name, "tile") == 0) {
-		*layout = LAYOUT_TILE;
-	} else if (strcmp(name, "float") == 0) {
-		*layout = LAYOUT_FLOAT;
-	} else if (strcmp(name, "monocle") == 0) {
-		*layout = LAYOUT_MONOCLE;
-	} else {
-		return false;
+	for (size_t i = 0; i < sizeof(layout_names) / sizeof(layout_names[0]); i++) {
+		if (strcmp(name, layout_names[i]) == 0) {
+			*layout = (enum layout)i;
+			return true;
+		}
 	}
-	return true;
+	return false;
+}
+
+static const char *layout_to_name(enum layout layout) {
+	if (layout < 0
+			|| (size_t)layout >= sizeof(layout_names) / sizeof(layout_names[0])) {
+		return "?";
+	}
+	return layout_names[layout];
+}
+
+/* A binding back in the words the file writes it in: what a warning about a line
+ * that was replaced has to say, since the line itself is not quoted back. */
+static void binding_describe(const struct keybinding *binding, char *out,
+		size_t outlen) {
+	for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++) {
+		if (actions[i].action != binding->action) {
+			continue;
+		}
+		switch (actions[i].argument) {
+		case 2:
+			snprintf(out, outlen, "%s %s", actions[i].name,
+				binding->command);
+			return;
+		case 4:
+			snprintf(out, outlen, "%s %s", actions[i].name,
+				layout_to_name((enum layout)binding->arg));
+			return;
+		case 1:
+		case 3:
+			snprintf(out, outlen, "%s %d", actions[i].name, binding->arg);
+			return;
+		default:
+			snprintf(out, outlen, "%s", actions[i].name);
+			return;
+		}
+	}
+	snprintf(out, outlen, "an action that is no longer known");
 }
 
 /* "super+shift" to the bits a binding stores: the four modifiers, in any order,
@@ -352,11 +419,56 @@ static char *trim(char *text) {
 	return text;
 }
 
+/* What the file says that does not stop it from being applied but is almost
+ * certainly a mistake: a key bound on two lines, where the first one has no
+ * effect. Collected while parsing and logged only once the whole file is taken,
+ * so a file that is rejected does not report warnings about a config nobody has. */
+#define CONFIG_WARNINGS 8
+#define CONFIG_WARNING 200
+
+struct warnings {
+	char text[CONFIG_WARNINGS][CONFIG_WARNING];
+	int count;
+	int dropped;
+};
+
+static void warn_add(struct warnings *warnings, const char *fmt, ...) {
+	if (warnings == NULL) {
+		return;
+	}
+	if (warnings->count == CONFIG_WARNINGS) {
+		warnings->dropped++;
+		return;
+	}
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(warnings->text[warnings->count], CONFIG_WARNING, fmt, args);
+	va_end(args);
+	warnings->count++;
+}
+
+/* At ERROR because it is the level a log always shows, and a line that has no
+ * effect is not something to find out by pressing the key and watching nothing
+ * happen. */
+static void warnings_log(const struct warnings *warnings) {
+	if (warnings == NULL) {
+		return;
+	}
+	for (int i = 0; i < warnings->count; i++) {
+		wlr_log(WLR_ERROR, "new-wm: config: %s", warnings->text[i]);
+	}
+	if (warnings->dropped > 0) {
+		wlr_log(WLR_ERROR, "new-wm: config: and %d more like it",
+			warnings->dropped);
+	}
+}
+
 /* Reads the file into `config`, which comes in holding the defaults. Returns
  * false with a message that names the line — the file is only applied when the
- * whole of it parses. */
+ * whole of it parses. Warnings about lines that parse but cannot do anything are
+ * collected in `warnings`, which may be NULL. */
 static bool config_parse(const char *path, struct config *config, char *err,
-		size_t errlen) {
+		size_t errlen, struct warnings *warnings) {
 	FILE *file = fopen(path, "r");
 	if (file == NULL) {
 		snprintf(err, errlen, "cannot open %s", path);
@@ -463,8 +575,23 @@ static bool config_parse(const char *path, struct config *config, char *err,
 			struct keybinding binding = {0};
 			good = binding_parse(trim(key + 5), &binding, detail,
 				sizeof(detail))
-				&& action_parse(value, &binding, detail, sizeof(detail))
-				&& binding_put(config, &binding, detail, sizeof(detail));
+				&& action_parse(value, &binding, detail, sizeof(detail));
+			if (good) {
+				binding.line = number;
+				const struct keybinding *replaced =
+					binding_lookup(config, &binding);
+				// Only a line replacing another line: a file that gives a
+				// default key another action is doing what it is there for
+				if (replaced != NULL && replaced->from_file) {
+					char was[CONFIG_WARNING];
+					binding_describe(replaced, was, sizeof(was));
+					warn_add(warnings, "line %d: `%s` was already bound to "
+						"`%s` on line %d, so that line has no effect",
+						number, trim(key + 5), was, replaced->line);
+				}
+				good = binding_put(config, &binding, detail,
+					sizeof(detail));
+			}
 		} else if (strcmp(key, "blur") == 0) {
 			int passes = 0;
 			int radius = 0;
@@ -695,10 +822,15 @@ void config_start(struct wm *wm) {
 
 	struct config config;
 	config_defaults(&config);
+	struct warnings warnings = {0};
 	if (wm->config_path[0] != '\0') {
 		char err[256];
-		if (config_parse(wm->config_path, &config, err, sizeof(err))) {
+		if (config_parse(wm->config_path, &config, err, sizeof(err),
+				&warnings)) {
 			wlr_log(WLR_INFO, "new-wm: config from %s", wm->config_path);
+			// Only a file that is taken, so that a rejected one does not
+			// report warnings about a config nobody has
+			warnings_log(&warnings);
 		} else if (strstr(err, "cannot open") == NULL) {
 			// Missing is the normal case; unreadable is worth saying out loud
 			wlr_log(WLR_ERROR, "new-wm: %s", err);
@@ -760,9 +892,11 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
 	config_stamp_get(wm->config_path, &wm->config_stamp);
 	struct config config;
 	config_defaults(&config);
-	if (!config_parse(wm->config_path, &config, err, errlen)) {
+	struct warnings warnings = {0};
+	if (!config_parse(wm->config_path, &config, err, errlen, &warnings)) {
 		return false;
 	}
+	warnings_log(&warnings);
 	config_apply(wm, &config, false);
 	return true;
 }

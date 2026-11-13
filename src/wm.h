@@ -307,6 +307,9 @@ struct keybinding {
 	// Named by the config file: it stays what it says when `mod` moves the
 	// defaults to another key
 	bool from_file;
+	// The line it was written on, 0 for a default: what a warning about a key
+	// bound twice has to name
+	int line;
 };
 
 /* How many bindings a config file may have, the defaults included */
