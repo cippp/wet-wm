@@ -48,6 +48,12 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/fx/clipped_region.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/types/wlr_xdg_activation_v1.h>
+#include <wlr/types/wlr_xdg_system_bell_v1.h>
+#include <wlr/types/wlr_xdg_toplevel_icon_v1.h>
+#include <wlr/types/wlr_cursor_shape_v1.h>
+#include <wlr/types/wlr_text_input_v3.h>
+#include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_server_decoration.h>
 #include <wlr/util/log.h>
@@ -413,6 +419,37 @@ struct clipboard {
 	bool started;
 };
 
+/* The protocols a client asks for before it draws anything, one file each in
+ * src/protocols/. They are small on purpose: what a client needs is the global,
+ * and the behaviour each one gets here is the least that is honest — nobody is
+ * told the compositor can do something it cannot. `wm` is on the two that act on
+ * a window, because acting on one means asking the WM. */
+struct activation {
+	struct wm *wm;
+	struct wlr_xdg_activation_v1 *manager;
+	struct wl_listener request_activate;
+};
+
+struct cursor_shape {
+	struct wm *wm;
+	struct wlr_cursor_shape_manager_v1 *manager;
+	struct wl_listener request_set_shape;
+};
+
+struct toplevel_icon {
+	struct wlr_xdg_toplevel_icon_manager_v1 *manager;
+};
+
+struct text_input {
+	struct wlr_text_input_manager_v3 *manager;
+};
+
+struct system_bell {
+	struct wm *wm;
+	struct wlr_xdg_system_bell_v1 *manager;
+	struct wl_listener ring;
+};
+
 struct wm {
 	struct wl_display *display;
 	struct wlr_backend *backend;
@@ -426,6 +463,11 @@ struct wm {
 	struct wlr_output_layout *output_layout;
 	struct wlr_seat *seat;
 	struct clipboard clipboard;
+	struct activation activation;
+	struct cursor_shape cursor_shape;
+	struct toplevel_icon toplevel_icon;
+	struct text_input text_input;
+	struct system_bell system_bell;
 	struct control *control;
 
 	// A session: a compositor with input and outputs of its own, not the fixture a
@@ -972,6 +1014,7 @@ void arrange_output(struct wm *wm, struct output *output);
 void cmd_workspace(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_gaps(struct control *control, int argc, char **argv, void *data);
+void cmd_focused(struct control *control, int argc, char **argv, void *data);
 void cmd_out_gaps(struct control *control, int argc, char **argv, void *data);
 
 /* wm.c */

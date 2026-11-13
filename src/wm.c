@@ -4,6 +4,7 @@
  * and the pointer and keyboard devices that feed them.
  */
 #include "wm.h"
+#include "protocols/protocols.h"
 
 /* The window that takes the focus when a workspace comes on screen: the one in
  * it that was used most recently, as dwl takes the head of the stack. */
@@ -40,6 +41,12 @@ void wm_set_focus(struct wm *wm, int id) {
 	if (wm->wm_mode) {
 		seat_set_focus_keyboard(wm, focused);
 	}
+	// ...and the client's text inputs, after the keyboard: a field is told
+	// which surface the keyboard went to, so foot counts a text input enter
+	// before the keyboard's own as an error. The seat's focused surface is
+	// what says the keyboard really went somewhere — in the fixture, and in a
+	// session with no keyboard, it did not, and there is no field either
+	text_input_set_focus(wm, wm->seat->keyboard_state.focused_surface);
 }
 
 /* The keys are delivered by the seat to the surface that has the focus, so the

@@ -38,6 +38,17 @@ void wm_fini(struct wm *wm) {
 		wl_list_remove(&wm->clipboard.request_selection.link);
 		wl_list_remove(&wm->clipboard.request_primary_selection.link);
 	}
+	// The same for the managers of src/protocols/: each one asserts on its way
+	// out that nothing is left listening to it
+	if (wm->activation.manager != NULL) {
+		wl_list_remove(&wm->activation.request_activate.link);
+	}
+	if (wm->cursor_shape.manager != NULL) {
+		wl_list_remove(&wm->cursor_shape.request_set_shape.link);
+	}
+	if (wm->system_bell.manager != NULL) {
+		wl_list_remove(&wm->system_bell.ring.link);
+	}
 	control_destroy(wm->control);
 	if (wm->cursor_mgr != NULL) {
 		wlr_xcursor_manager_destroy(wm->cursor_mgr);
@@ -262,6 +273,20 @@ int main(int argc, char **argv) {
 		goto error_allocator;
 	}
 
+	// The rest of what a terminal asks for before it draws, one global each: a
+	// client that finds none of them says so on its first line, and a warning in
+	// the window a person just opened is the kind of thing that makes them read
+	// the compositor's log instead of their shell. None of these is decoration:
+	// the activation is a focus, the cursor shapes are the cursor's, the text
+	// input is which field the keyboard is in, the icon and the bell are things
+	// this compositor has no place to show yet (src/protocols/ says why each one
+	// is a global and nothing more)
+	if (!activation_init(&wm) || !cursor_shape_init(&wm)
+			|| !toplevel_icon_init(&wm) || !text_input_init(&wm)
+			|| !system_bell_init(&wm)) {
+		goto error_allocator;
+	}
+
 	struct wlr_xdg_shell *xdg_shell = wlr_xdg_shell_create(wm.display, 6);
 	if (xdg_shell == NULL) {
 		wlr_log(WLR_ERROR, "fx-test: cannot create xdg-shell");
@@ -318,6 +343,14 @@ int main(int argc, char **argv) {
 	// hears is the one output_scale sets. Without this global a client that asks
 	// for it has nothing to bind
 	(void)wlr_fractional_scale_manager_v1_create(wm.display, 1);
+	// ...and wp-viewporter, without which the scale above is a number nobody may
+	// draw with: a buffer at another scale is shown through a viewport, and foot
+	// checks for the two together ("compositor does not implement fractional
+	// scaling" when either is missing)
+	if (wlr_viewporter_create(wm.display) == NULL) {
+		wlr_log(WLR_ERROR, "fx-test: cannot create the viewporter");
+		goto error_allocator;
+	}
 
 	wm.new_output.notify = handle_new_output;
 	wl_signal_add(&wm.backend->events.new_output, &wm.new_output);
@@ -384,6 +417,7 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "card_outputs", cmd_card_outputs, &wm);
 	control_add_command(wm.control, "signal_client", cmd_signal_client, &wm);
 	control_add_command(wm.control, "focus", cmd_focus, &wm);
+	control_add_command(wm.control, "focused", cmd_focused, &wm);
 	control_add_command(wm.control, "key", cmd_key, &wm);
 	control_add_command(wm.control, "key_press", cmd_key_press, &wm);
 	control_add_command(wm.control, "key_release", cmd_key_release, &wm);

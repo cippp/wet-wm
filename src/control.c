@@ -1059,6 +1059,20 @@ void cmd_focus(struct control *control, int argc, char **argv, void *data) {
 	control_reply_ok(control, argv[0]);
 }
 
+/* focused: the window that has the focus, 0 for none. The other half of
+ * `focus <id>`, and what a scenario asserts after something that was not a key
+ * moved it — an activation, a window closing. */
+void cmd_focused(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 1) {
+		control_reply_err(control, argv[0], "usage: %s", argv[0]);
+		return;
+	}
+	control_reply(control, "focused %d\n", wm->focused);
+	control_reply_ok(control, argv[0]);
+}
+
 /* Another headless output, placed by the layout next to the ones there already.
  * Each one has its own scene output, its own damage and its own commit, so a
  * scenario can capture them apart from each other. */
