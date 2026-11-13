@@ -163,12 +163,16 @@ struct client {
 	struct wlr_box effect_box;
 	// The window box this compositor last asked for, which for a tiled window is
 	// the box the layout gave. A client that draws smaller than it was
-	// configured — foot rounds a window down to its own cell grid — leaves the
-	// difference inside its border, where dwl leaves it, instead of outside it,
-	// where it reads as a gap the layout did not ask for. Empty until the
-	// compositor has configured the window, and not used while it floats: there
-	// the size the client gave itself is the truth
+	// configured leaves the difference inside its border, where dwl leaves it,
+	// instead of outside it, where it reads as a gap the layout did not ask for.
+	// Empty until the compositor has configured the window, and not used while
+	// it floats: there the size the client gave itself is the truth
 	struct wlr_box asked;
+	// The edges this client was told are tiled (xdg_toplevel.set_tiled): all
+	// four in the tiling layouts, none when it floats. It is what tells a client
+	// to fill the box it is given rather than round it down to its own cell grid
+	// — foot does exactly that, for windows it believes are floating
+	uint32_t tiled;
 	// Released near an edge: the window covers that half (or that quarter), and
 	// `snap_box` is the geometry it had before, which a drag gives back
 	bool snapped;
@@ -974,6 +978,7 @@ void cmd_out_gaps(struct control *control, int argc, char **argv, void *data);
 void toggle_floating(struct wm *wm);
 void client_set_fullscreen(struct wm *wm, struct client *client,
 		bool fullscreen);
+void client_set_tiled(struct client *client, bool tiled);
 void client_set_state(struct wm *wm, struct client *client,
 		enum window_state state);
 void toggle_fullscreen(struct wm *wm);

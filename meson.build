@@ -101,7 +101,7 @@ test_client = get_option('test_client')
 if test_client != ''
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
 		'config_autostart', 'config_wallpaper', 'config_watch',
-		'config_duplicate_bind',
+		'config_duplicate_bind', 'tiled_state',
 		'fullscreen', 'maximize', 'gaps', 'snap', 'tile_smaller',
 		'tile_even', 'damage',
 		'modifiers', 'master',
@@ -134,6 +134,24 @@ if test_client != ''
 				new_wm_exe.full_path(),
 				wl_copy,
 				wl_paste,
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
+	endif
+
+	# foot is the client the tiled state was found on, and the one that fills a
+	# tile only when it is told: a build without it skips the capture instead of
+	# failing
+	foot = find_program('foot', required: false)
+	if foot.found()
+		test(
+			'foot_tiled',
+			python3,
+			args: [
+				files('test/foot_tiled.py'),
+				new_wm_exe.full_path(),
+				foot,
 			],
 			suite: 'gpu',
 			timeout: 120,

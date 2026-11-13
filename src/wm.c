@@ -197,6 +197,9 @@ void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
 		return;
 	}
 	client->floating = true;
+	// It is out of the layout from this press on, so it is not tiled any more:
+	// the same tell as Super+f, and the configure that next resizes it says so
+	client_set_tiled(client, false);
 	// A snapped window is dragged as the floating window it was: the box it had
 	// before the snap is where the drag starts from
 	if (client->snapped) {
@@ -856,6 +859,10 @@ static void place(struct wm *wm, struct client *client, struct wlr_box tile) {
 	struct wlr_surface *surface = client->toplevel->base->surface;
 	bool resized = buffer.width != surface->current.width
 		|| buffer.height != surface->current.height;
+	// The window is in the layout, and the configure that gives it the tile is
+	// the one that says so: a client that rounds itself to its own grid (foot)
+	// stops doing it, and fills the box it is given
+	client_set_tiled(client, true);
 	client_ask_box(client, buffer);
 	if (resized && !client->arrange_pending) {
 		client->arrange_pending = true;
@@ -966,6 +973,12 @@ void toggle_floating(struct wm *wm) {
 	if (!client->floating) {
 		// Back in the layout: the layout gives the geometry, not the snap
 		client->snapped = false;
+		// arrange() puts it back in its tile, and says so in that configure
+	} else {
+		// Out of the layout, so nothing is adjacent to it any more: a client
+		// that has to round its floating window to its own grid may do it
+		// again from this configure on
+		client_set_tiled(client, false);
 	}
 	if (wm->wm_mode) {
 		wlr_log(WLR_DEBUG, "fx-test: client %d %s", client->id,
@@ -1127,6 +1140,10 @@ void client_set_state(struct wm *wm, struct client *client,
 		// was given back (arrange() leaves it alone)
 		arrange(wm);
 	} else {
+		// Maximized and fullscreen are states of their own, and a window that
+		// fills the screen is not in a grid any more (for a tiled window the
+		// next arrange() says it again)
+		client_set_tiled(client, false);
 		client_apply_state(wm, client);
 		// Above the rest of its workspace: covering it is the point
 		wlr_scene_node_raise_to_top(&client->group->node);
@@ -1163,7 +1180,17 @@ void toggle_maximize(struct wm *wm) {
 
 void arrange(struct wm *wm) {
 	struct workspace *workspace = current_workspace(wm);
-	if (wm->shutting_down || workspace->layout == LAYOUT_FLOAT) {
+	if (wm->shutting_down) {
+		return;
+	}
+	if (workspace->layout == LAYOUT_FLOAT) {
+		// Float keeps the boxes the windows have, so there is nothing to place —
+		// but they are all floating now, and a window told it is tiled would go
+		// on filling whatever box it was given instead of rounding itself
+		struct client *client;
+		wl_list_for_each(client, &wm->clients, link) {
+			client_set_tiled(client, false);
+		}
 		return;
 	}
 	struct output *output;

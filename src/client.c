@@ -34,6 +34,35 @@ void notify_preferred_scale(struct wm *wm, struct wlr_surface *surface) {
 	wlr_fractional_scale_v1_notify_scale(surface, output->wlr_output->scale);
 }
 
+/* Tells the client what xdg-shell calls its tiled state: the four edges are the
+ * tiling grid's, and the window is not free to choose how much of the box it
+ * fills. A tiling compositor owes the client this, and foot is the client that
+ * shows what it is worth: `resize-by-cells` in foot.ini rounds a window down to
+ * its own cell grid and "only applies to floating windows", so a window that is
+ * not told it is tiled draws a surface up to a cell short of the tile and
+ * leaves the strip of wallpaper inside the border. dwl sends the same state at
+ * the client's first commit; here it goes out with the configure that gives the
+ * window its tile (place()), and none with the one that takes it back out of
+ * the layout.
+ *
+ * All four edges, because every side of a tiled window is against another tile
+ * or the edge of the output; a floating window sends none, so foot rounds
+ * itself again when it is dragged by the edge — which is what a floating window
+ * is allowed to do. Only when the edges change: the state is a property of the
+ * layout, not of the box, and the layout does not change on every arrange.
+ *
+ * wlroots sends these four states only to a client whose xdg-shell version
+ * knows them, and older ones are out of this protocol's reach. */
+void client_set_tiled(struct client *client, bool tiled) {
+	uint32_t edges = tiled ? (WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT
+		| WLR_EDGE_RIGHT) : WLR_EDGE_NONE;
+	if (client->tiled == edges) {
+		return;
+	}
+	client->tiled = edges;
+	wlr_xdg_toplevel_set_tiled(client->toplevel, edges);
+}
+
 void handle_client_map(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, map);
 	// A window that maps belongs to the workspace on screen: there is no other
