@@ -63,8 +63,8 @@ layer_shell_server_header = custom_target(
 
 # One file per thing the compositor does, and one header for what they share:
 # the WM, a client's life, popups, layer surfaces, outputs, the effects, the
-# card, the animation, the control channel's commands, the config file, and
-# main.
+# card, the animation, the control channel's commands, the config file, the
+# protocols it answers by itself (src/protocols/), and main.
 sources = files(
 	'src/main.c',
 	'src/wm.c',
@@ -77,6 +77,7 @@ sources = files(
 	'src/animation.c',
 	'src/control.c',
 	'src/config.c',
+	'src/protocols/clipboard.c',
 	'lib/wallpaper.c',
 )
 
@@ -114,6 +115,26 @@ if test_client != ''
 			],
 			suite: 'gpu',
 			timeout: 120,
+		)		endforeach
+
+	# The clipboard's client is wl-clipboard: it is the one program here that
+	# speaks wl_data_control and wp_primary_selection, and without it the
+	# scenario has nothing to copy with — a build that has no wl-clipboard skips
+	# the scenario instead of failing
+	wl_copy = find_program('wl-copy', required: false)
+	wl_paste = find_program('wl-paste', required: false)
+	if wl_copy.found() and wl_paste.found()
+		test(
+			'clipboard',
+			python3,
+			args: [
+				files('test/clipboard.py'),
+				new_wm_exe.full_path(),
+				wl_copy,
+				wl_paste,
+			],
+			suite: 'gpu',
+			timeout: 120,
 		)
-	endforeach
+	endif
 endif

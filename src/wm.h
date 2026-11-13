@@ -391,6 +391,16 @@ struct config_stamp {
 	long long size;
 };
 
+/* The clipboard (src/protocols/clipboard.c): the seat holds the two selections,
+ * and these listeners are what accept a copy. `started` because the cleanup has
+ * to know whether they are on the seat's signals. */
+struct clipboard {
+	struct wlr_seat *seat;
+	struct wl_listener request_selection;
+	struct wl_listener request_primary_selection;
+	bool started;
+};
+
 struct wm {
 	struct wl_display *display;
 	struct wlr_backend *backend;
@@ -403,6 +413,7 @@ struct wm {
 	struct wlr_scene_output_layout *scene_layout;
 	struct wlr_output_layout *output_layout;
 	struct wlr_seat *seat;
+	struct clipboard clipboard;
 	struct control *control;
 
 	// A session: a compositor with input and outputs of its own, not the fixture a

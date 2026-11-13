@@ -5,6 +5,8 @@
  */
 #include "wm.h"
 
+#include "protocols/protocols.h"
+
 /* Destroys whatever exists, in the order wlroots wants: no listener may be left
  * on an object that is being freed. */
 void wm_fini(struct wm *wm) {
@@ -30,6 +32,11 @@ void wm_fini(struct wm *wm) {
 	}
 	if (wm->new_input_added) {
 		wl_list_remove(&wm->new_input.link);
+	}
+	if (wm->clipboard.started) {
+		// The seat asserts on the way out that nobody listens any more
+		wl_list_remove(&wm->clipboard.request_selection.link);
+		wl_list_remove(&wm->clipboard.request_primary_selection.link);
 	}
 	control_destroy(wm->control);
 	if (wm->cursor_mgr != NULL) {
@@ -206,14 +213,6 @@ int main(int argc, char **argv) {
 		goto error_allocator;
 	}
 
-	// The clipboard and the primary selection. A terminal asks for the global
-	// before it draws anything and refuses to start without it (`foot`: "no
-	// clipboard available"), and drag and drop needs it as well.
-	if (wlr_data_device_manager_create(wm.display) == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create wl_data_device_manager");
-		goto error_allocator;
-	}
-
 	// A window can be more than one surface: without the global a client cannot
 	// make a subsurface, and the scene's subsurface trees never have anything to
 	// draw (`--subsurface` on the test client, and a card has to cover them)
@@ -253,6 +252,13 @@ int main(int argc, char **argv) {
 	wm.seat = wlr_seat_create(wm.display, "seat0");
 	if (wm.seat == NULL) {
 		wlr_log(WLR_ERROR, "fx-test: cannot create the seat");
+		goto error_allocator;
+	}
+
+	// The clipboard and the primary selection, which the seat holds: a terminal
+	// asks for the global before it draws anything (`foot`: "no clipboard
+	// available"), and a copy is only a copy once the seat has the source
+	if (!clipboard_init(&wm)) {
 		goto error_allocator;
 	}
 
