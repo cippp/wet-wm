@@ -134,20 +134,36 @@ struct wlr_box client_frame_box(struct client *client) {
 
 	struct wlr_box extents;
 	wlr_surface_get_extents(xdg->surface, &extents);
-	if (wlr_box_empty(&extents)) {
-		return frame;
-	}
-	extents.x -= xdg->geometry.x;
-	extents.y -= xdg->geometry.y;
+	if (!wlr_box_empty(&extents)) {
+		extents.x -= xdg->geometry.x;
+		extents.y -= xdg->geometry.y;
 
-	int left = frame.x < extents.x ? frame.x : extents.x;
-	int top = frame.y < extents.y ? frame.y : extents.y;
-	int right = frame.x + frame.width > extents.x + extents.width
-		? frame.x + frame.width : extents.x + extents.width;
-	int bottom = frame.y + frame.height > extents.y + extents.height
-		? frame.y + frame.height : extents.y + extents.height;
-	return (struct wlr_box){ .x = left, .y = top, .width = right - left,
-		.height = bottom - top };
+		int left = frame.x < extents.x ? frame.x : extents.x;
+		int top = frame.y < extents.y ? frame.y : extents.y;
+		int right = frame.x + frame.width > extents.x + extents.width
+			? frame.x + frame.width : extents.x + extents.width;
+		int bottom = frame.y + frame.height > extents.y + extents.height
+			? frame.y + frame.height : extents.y + extents.height;
+		frame = (struct wlr_box){ .x = left, .y = top, .width = right - left,
+			.height = bottom - top };
+	}
+
+	// The frame is the box the layout gave, even when the client drew something
+	// smaller: foot rounds a window down to its own cell grid and lands up to a
+	// cell short, and a frame built around what it drew leaves that difference
+	// outside the border, where an 8px gap reads as 17px of wallpaper and the
+	// column looks misaligned. Inside the border it is the same leftover dwl
+	// has, and the tiles stay where the layout put them. A floating window is
+	// given no box by anyone, so there its own size is the frame.
+	if (!client->floating && !wlr_box_empty(&client->asked)) {
+		if (frame.width < client->asked.width) {
+			frame.width = client->asked.width;
+		}
+		if (frame.height < client->asked.height) {
+			frame.height = client->asked.height;
+		}
+	}
+	return frame;
 }
 
 void client_apply_effects(struct client *client) {

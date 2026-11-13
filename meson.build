@@ -102,7 +102,8 @@ if test_client != ''
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
 		'config_autostart', 'config_wallpaper', 'config_watch',
 		'config_duplicate_bind',
-		'fullscreen', 'maximize', 'gaps', 'snap', 'damage', 'modifiers', 'master',
+		'fullscreen', 'maximize', 'gaps', 'snap', 'tile_smaller', 'damage',
+		'modifiers', 'master',
 		'workspace_layout', 'workspace_settings', 'layouts', 'focus_walk',
 		'effects_release', 'layer_corners']
 		test(

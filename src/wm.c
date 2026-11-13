@@ -817,13 +817,22 @@ static struct wlr_box tile_buffer(struct wm *wm, struct wlr_box tile) {
  * goes. Only a window whose size really changes has a commit to wait for — a
  * configure with the size it already has needs no ack, and the command that
  * asked for the arrangement would wait for one that never comes. */
+/* The one place a window is given a box: where its node goes, the size in the
+ * configure, and the record of what was asked. The record is what keeps the
+ * frame where the layout put it when the client answers with something smaller
+ * (see client_frame_box()). */
+static void client_ask_box(struct client *client, struct wlr_box box) {
+	wlr_scene_node_set_position(&client->group->node, box.x, box.y);
+	wlr_xdg_toplevel_set_size(client->toplevel, box.width, box.height);
+	client->asked = box;
+}
+
 static void place(struct wm *wm, struct client *client, struct wlr_box tile) {
 	struct wlr_box buffer = tile_buffer(wm, tile);
 	struct wlr_surface *surface = client->toplevel->base->surface;
 	bool resized = buffer.width != surface->current.width
 		|| buffer.height != surface->current.height;
-	wlr_xdg_toplevel_set_size(client->toplevel, buffer.width, buffer.height);
-	wlr_scene_node_set_position(&client->group->node, buffer.x, buffer.y);
+	client_ask_box(client, buffer);
 	if (resized && !client->arrange_pending) {
 		client->arrange_pending = true;
 		wm->arrange_pending++;
@@ -1053,9 +1062,7 @@ static struct wlr_box state_box(struct wm *wm, struct client *client) {
 /* Puts the window where its state says it goes, in the same configure that says
  * the state: a client that honours xdg-shell has nothing left to guess. */
 static void client_apply_state(struct wm *wm, struct client *client) {
-	struct wlr_box box = state_box(wm, client);
-	wlr_scene_node_set_position(&client->group->node, box.x, box.y);
-	wlr_xdg_toplevel_set_size(client->toplevel, box.width, box.height);
+	client_ask_box(client, state_box(wm, client));
 }
 
 /* Maximized and fullscreen are the same move with a different box, so they are
@@ -1095,10 +1102,7 @@ void client_set_state(struct wm *wm, struct client *client,
 		state == WINDOW_MAXIMIZED);
 
 	if (state == WINDOW_NORMAL) {
-		wlr_scene_node_set_position(&client->group->node, client->restore.x,
-			client->restore.y);
-		wlr_xdg_toplevel_set_size(client->toplevel, client->restore.width,
-			client->restore.height);
+		client_ask_box(client, client->restore);
 		// A tiled window is laid out again; a floating one keeps the box it
 		// was given back (arrange() leaves it alone)
 		arrange(wm);

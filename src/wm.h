@@ -161,6 +161,14 @@ struct client {
 	// moves its own frame) has them rebuilt, or the border is left around a box
 	// the window has outgrown
 	struct wlr_box effect_box;
+	// The window box this compositor last asked for, which for a tiled window is
+	// the box the layout gave. A client that draws smaller than it was
+	// configured — foot rounds a window down to its own cell grid — leaves the
+	// difference inside its border, where dwl leaves it, instead of outside it,
+	// where it reads as a gap the layout did not ask for. Empty until the
+	// compositor has configured the window, and not used while it floats: there
+	// the size the client gave itself is the truth
+	struct wlr_box asked;
 	// Released near an edge: the window covers that half (or that quarter), and
 	// `snap_box` is the geometry it had before, which a drag gives back
 	bool snapped;
