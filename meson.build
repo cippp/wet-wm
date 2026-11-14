@@ -112,7 +112,7 @@ if test_client != ''
 		'modifiers', 'master',
 		'workspace_layout', 'workspace_settings', 'layouts', 'focus_walk',
 		'effects_release', 'layer_corners', 'border_gradient',
-		'smart_border']
+		'smart_border', 'close_animation']
 		test(
 			scenario,
 			python3,

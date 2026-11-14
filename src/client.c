@@ -63,6 +63,15 @@ void client_set_tiled(struct client *client, bool tiled) {
 	wlr_xdg_toplevel_set_tiled(client->toplevel, edges);
 }
 
+/* The window leaves the screen: a client that closed, or one that hid itself.
+ * Its nodes go with the surface, so a fade-out has to run on a copy of it — that
+ * is the whole of what this does, and the copy takes care of itself. */
+void handle_client_unmap(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, unmap);
+
+	close_animation_start(client->wm, client);
+}
+
 void handle_client_map(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, map);
 	// A window that maps belongs to the workspace on screen: there is no other
@@ -303,6 +312,7 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 	}
 	wl_list_remove(&client->new_popup.link);
 	wl_list_remove(&client->map.link);
+	wl_list_remove(&client->unmap.link);
 	wl_list_remove(&client->commit.link);
 	wl_list_remove(&client->destroy.link);
 	wl_list_remove(&client->request_fullscreen.link);
@@ -439,9 +449,17 @@ void handle_new_toplevel(struct wl_listener *listener, void *data) {
 		free(client);
 		return;
 	}
+	// Before the scene builds its own nodes for the surface: on an unmap the
+	// scene disables them, and the close animation copies the window as it was
+	// a moment earlier. Listeners run in the order they were added, so this one
+	// has to come first.
+	client->unmap.notify = handle_client_unmap;
+	wl_signal_add(&toplevel->base->surface->events.unmap, &client->unmap);
+
 	client->scene_tree = wlr_scene_xdg_surface_create(client->group,
 		toplevel->base);
 	if (client->scene_tree == NULL) {
+		wl_list_remove(&client->unmap.link);
 		wlr_scene_node_destroy(&client->group->node);
 		free(client);
 		return;

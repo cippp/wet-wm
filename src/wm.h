@@ -237,6 +237,9 @@ struct client {
 	// counts them for `wait_popups`: a scenario cannot see the client's state
 	struct wl_listener new_popup;
 	struct wl_listener map;
+	// The window is going away: the surface's own nodes leave the scene with it,
+	// so the close animation runs on a copy (see close_animation_start())
+	struct wl_listener unmap;
 	// Every surface commit, for wait_committed: a scenario that changes the
 	// client's buffer has to know when the change arrived
 	struct wl_listener commit;
@@ -607,6 +610,9 @@ struct wm {
 	struct wlr_fx_effect_shader *animation_shader;
 	struct wlr_fx_effect_shader *animation_close_shader;
 	bool animation_supported;
+	// The windows fading out, each with its own clock: what the close animation
+	// draws while the client it came from is already gone
+	struct wl_list fading; // struct fading_window.link
 	// The clock the animations run on: the monotonic one, unless a scenario
 	// pins it with `animation_clock` so its frames land on a known progress
 	bool animation_clock_pinned;
@@ -704,6 +710,18 @@ struct wm {
 	struct wlr_scene_blur *blur_rect;
 };
 
+/* A window that is closing, as a copy in the scene. The surface's nodes are
+ * destroyed with it, so a fade-out has nothing to draw by the time the close
+ * arrives: the window's subtree is copied (`snapshot_node()`), the buffers
+ * locked, and the copy sits where the window was until the fade reaches 1. */
+struct fading_window {
+	struct wm *wm;
+	struct wlr_scene_node *node;
+	int64_t start_ms;
+	int duration_ms;
+	struct wl_list link; // wm.fading
+};
+
 /* Each popup is watched until it is gone: `wait_popups` reports how many of
  * them are alive, and a scenario that closes a menu waits for that number
  * instead of sleeping. */
@@ -789,6 +807,13 @@ int64_t animation_now(struct wm *wm);
 void animation_set_slot(struct wm *wm, struct wlr_scene_node *node,
 		bool closing, const struct fx_animation_parameters *parameters);
 bool animation_update(struct wm *wm);
+// A copy of a visible subtree, its buffers locked: what a fade can run on once
+// the original is gone. NULL for a node that is not drawn
+struct wlr_scene_node *snapshot_node(struct wlr_scene_node *node,
+		struct wlr_scene_tree *parent);
+// Starts the fade-out of a window that is leaving, false when there is nothing
+// to animate (no `animations`, no animation pass) or nothing to copy
+bool close_animation_start(struct wm *wm, struct client *client);
 
 /* output.c */
 void perf_timer_release(struct wm *wm, struct perf_timer *slot);
@@ -837,6 +862,7 @@ void effects_refresh_frames(struct wm *wm);
 
 /* client.c */
 void handle_client_map(struct wl_listener *listener, void *data);
+void handle_client_unmap(struct wl_listener *listener, void *data);
 
 /* popup.c */
 void check_popup_wait(struct wm *wm);

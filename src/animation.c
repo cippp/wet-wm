@@ -21,6 +21,117 @@ const char *animation_close_source =
 	"  return vec4(src.rgb * (1.0 - umbriel_clamped_progress), src.a);\n"
 	"}\n";
 
+/* A copy of a visible subtree, which is what a fade can run on once the original
+ * is gone: the surface's nodes are destroyed with it, and a window that closes
+ * therefore has nothing left to draw by the time the unmap arrives. Trees, rects
+ * and buffers are copied — a rect keeps the hole cut out of it (the rounded
+ * border is one rect with the window's shape taken out, and a copy without it
+ * would be a plate over the window) and a buffer keeps its lock on the image,
+ * which is what makes it outlive the client. A node that is not enabled is not
+ * drawn and is not copied. */
+struct wlr_scene_node *snapshot_node(struct wlr_scene_node *node,
+		struct wlr_scene_tree *parent) {
+	if (!node->enabled) {
+		return NULL;
+	}
+
+	struct wlr_scene_node *copy = NULL;
+	switch (node->type) {
+	case WLR_SCENE_NODE_TREE: {
+		struct wlr_scene_tree *tree = wlr_scene_tree_create(parent);
+		if (tree == NULL) {
+			return NULL;
+		}
+		struct wlr_scene_node *child;
+		wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children,
+				link) {
+			snapshot_node(child, tree);
+		}
+		copy = &tree->node;
+		break;
+	}
+	case WLR_SCENE_NODE_RECT: {
+		struct wlr_scene_rect *source = wlr_scene_rect_from_node(node);
+		struct wlr_scene_rect *rect = wlr_scene_rect_create(parent,
+			source->width, source->height, source->color);
+		if (rect == NULL) {
+			return NULL;
+		}
+		wlr_scene_rect_set_corner_radii(rect, source->corners);
+		wlr_scene_rect_set_clipped_region(rect, source->clipped_region);
+		if (source->has_gradient) {
+			wlr_scene_rect_set_gradient(rect, &source->gradient);
+		}
+		copy = &rect->node;
+		break;
+	}
+	case WLR_SCENE_NODE_BUFFER: {
+		struct wlr_scene_buffer *source = wlr_scene_buffer_from_node(node);
+		struct wlr_scene_buffer *buffer = wlr_scene_buffer_create(parent,
+			NULL);
+		if (buffer == NULL) {
+			return NULL;
+		}
+		wlr_scene_buffer_set_dest_size(buffer, source->dst_width,
+			source->dst_height);
+		wlr_scene_buffer_set_opaque_region(buffer, &source->opaque_region);
+		wlr_scene_buffer_set_opacity(buffer, source->opacity);
+		wlr_scene_buffer_set_filter_mode(buffer, source->filter_mode);
+		wlr_scene_buffer_set_transfer_function(buffer,
+			source->transfer_function);
+		wlr_scene_buffer_set_primaries(buffer, source->primaries);
+		wlr_scene_buffer_set_color_encoding(buffer,
+			source->color_encoding);
+		wlr_scene_buffer_set_color_range(buffer, source->color_range);
+		wlr_scene_buffer_set_source_box(buffer, &source->src_box);
+		wlr_scene_buffer_set_transform(buffer, source->transform);
+		wlr_scene_buffer_set_corner_radii(buffer, source->corners);
+		wlr_scene_buffer_set_buffer(buffer, source->buffer);
+		copy = &buffer->node;
+		break;
+	}
+	default:
+		return NULL;
+	}
+
+	wlr_scene_node_set_position(copy, node->x, node->y);
+	return copy;
+}
+
+/* The close animation: the window is copied where it stands, in the tree it was
+ * drawn in, and the copy fades out. The copy is above the window in the sibling
+ * order (it was created last), so it is what is seen while the client's own
+ * nodes are still there — and it is all that is left of it a frame later. The
+ * clock is the animation clock, so a scenario that pins it lands on a known
+ * progress. */
+bool close_animation_start(struct wm *wm, struct client *client) {
+	if (wm->shutting_down || wm->animations_ms <= 0
+			|| !wm->animation_supported) {
+		return false;
+	}
+	struct wlr_scene_node *node = snapshot_node(&client->group->node,
+		client->group->node.parent);
+	if (node == NULL) {
+		return false;
+	}
+	struct fading_window *fading = calloc(1, sizeof(*fading));
+	if (fading == NULL) {
+		wlr_scene_node_destroy(node);
+		return false;
+	}
+	fading->wm = wm;
+	fading->node = node;
+	fading->start_ms = animation_now(wm);
+	fading->duration_ms = wm->animations_ms;
+	wl_list_insert(&wm->fading, &fading->link);
+
+	// The slot is set now, at progress 0, so the first frame after this is the
+	// window as it stands and not one with no slot at all
+	struct fx_animation_parameters parameters = {0};
+	animation_set_slot(wm, node, true, &parameters);
+	return true;
+}
+
 int64_t animation_now(struct wm *wm) {
 	if (wm->animation_clock_pinned) {
 		return wm->animation_clock_ms;
@@ -93,6 +204,33 @@ bool animation_update(struct wm *wm) {
 		parameters.linear_progress = progress;
 		animation_set_slot(wm, &client->group->node, client->animation_closing,
 			&parameters);
+		running = true;
+	}
+
+	// The windows that are closing are copies, not clients: nothing takes them
+	// out of the scene but this loop
+	struct fading_window *fading, *next;
+	wl_list_for_each_safe(fading, next, &wm->fading, link) {
+		float progress = 1.0f;
+		if (fading->duration_ms > 0) {
+			progress = (float)(now - fading->start_ms) /
+				(float)fading->duration_ms;
+		}
+		if (progress >= 1.0f) {
+			wl_list_remove(&fading->link);
+			wlr_scene_node_set_animation(fading->node,
+				FX_SLOT_WINDOWS_OUT, NULL, NULL);
+			wlr_scene_node_destroy(fading->node);
+			free(fading);
+			continue;
+		}
+		if (progress < 0.0f) {
+			progress = 0.0f;
+		}
+		struct fx_animation_parameters parameters = {0};
+		parameters.progress = progress;
+		parameters.linear_progress = progress;
+		animation_set_slot(wm, fading->node, true, &parameters);
 		running = true;
 	}
 	return running;

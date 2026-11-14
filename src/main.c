@@ -12,6 +12,13 @@
 void wm_fini(struct wm *wm) {
 	// The display destroys the clients below, and each one re-arranges
 	wm->shutting_down = true;
+	// The windows that are closing are copies of clients the display is about
+	// to destroy: the nodes go with the scene, the entries are ours
+	struct fading_window *fading, *next;
+	wl_list_for_each_safe(fading, next, &wm->fading, link) {
+		wl_list_remove(&fading->link);
+		free(fading);
+	}
 	if (wm->config_watch != NULL) {
 		// The source belongs to the display's loop, so it goes before the loop
 		wl_event_source_remove(wm->config_watch);
@@ -140,6 +147,7 @@ int main(int argc, char **argv) {
 	wl_list_init(&wm.keyboards);
 	wl_list_init(&wm.layer_surfaces);
 	wl_list_init(&wm.popup_watches);
+	wl_list_init(&wm.fading);
 	wm.popup_wait = -1;
 	// Solid green, as the rect this replaced was: a scenario that wants a
 	// backdrop with something to blur asks for the checker

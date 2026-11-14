@@ -1247,6 +1247,13 @@ void cmd_animate(struct control *control, int argc, char **argv, void *data) {
 					client->animation_closing ? "close" : "open");
 			}
 		}
+		// A window that closed is not a client any more: what is left of it is
+		// the copy the fade runs on, and this is how a scenario waits for that
+		// copy to appear and to be gone
+		struct fading_window *fading;
+		wl_list_for_each(fading, &wm->fading, link) {
+			control_reply(control, "fading %d\n", fading->duration_ms);
+		}
 		control_reply_ok(control, argv[0]);
 		return;
 	}
