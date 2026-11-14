@@ -58,10 +58,13 @@ BACKGROUND = (0, 255, 0)
 FOOT_BACKGROUND = (255, 0, 255)
 FOCUSED = (0, 84, 120)
 
+# The border is where the capture stops: a single foot is the only tiled window
+# here, and the frame has to be drawn for that edge to mean anything
 CONFIG = """\
 border = %d
 gaps = 0
 shadow = 0
+smart_border = 0
 layout = tile
 """ % BORDER
 

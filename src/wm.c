@@ -805,11 +805,51 @@ static struct wlr_box layout_box(struct wm *wm, struct output *output) {
 	return box;
 }
 
+/* dwl's client_decorated(): whether a window is drawn with a frame at all. A
+ * fullscreen window is the screen, and with `smart_border` a lone tiled window is
+ * the desktop, so neither gets a frame, rounded corners or a shadow — an arc at
+ * the edge of the desktop is a notch of backdrop in it. A floating window keeps
+ * its frame whatever else is on screen: it is not part of the tiling the option
+ * is about, and dwl draws it decorated too. The count is dwl's: the windows that
+ * share the output and are neither floating nor fullscreen, the maximized one
+ * included (it covers the others, it is not the only thing there). */
+bool client_decorated(struct client *client) {
+	struct wm *wm = client->wm;
+	if (client->state == WINDOW_FULLSCREEN) {
+		return false;
+	}
+	if (!wm->smart_border || client->floating) {
+		return true;
+	}
+	struct output *output = output_of_client(wm, client);
+	if (output == NULL) {
+		return true;
+	}
+	int count = 0;
+	struct client *other;
+	wl_list_for_each(other, &wm->clients, link) {
+		if (client_visible(wm, other) && !other->floating
+				&& other->state != WINDOW_FULLSCREEN
+				&& output_of_client(wm, other) == output) {
+			count++;
+		}
+	}
+	return count > 1;
+}
+
+/* The width of the frame, which is what the layout has to make room for: a
+ * window without decorations is given the whole tile, so no ring of backdrop is
+ * left around the only window on the screen. */
+int client_border(struct client *client) {
+	return client_decorated(client) ? client->wm->border_width : 0;
+}
+
 /* The box a tiled window's buffer gets: the tile less the border, which is drawn
  * outside the buffer — a window at the output's edge would otherwise have its
  * frame off screen — and never less than a pixel. */
-static struct wlr_box tile_buffer(struct wm *wm, struct wlr_box tile) {
-	int border = wm->border_width;
+static struct wlr_box tile_buffer(struct wm *wm, struct client *client,
+		struct wlr_box tile) {
+	int border = client_border(client);
 	tile.x += border;
 	tile.y += border;
 	tile.width -= 2 * border;
@@ -862,7 +902,7 @@ static void client_ask_box(struct client *client, struct wlr_box box) {
  * configure with the size it already has needs no ack, and the command that
  * asked for the arrangement would wait for one that never comes. */
 static void place(struct wm *wm, struct client *client, struct wlr_box tile) {
-	struct wlr_box buffer = tile_buffer(wm, tile);
+	struct wlr_box buffer = tile_buffer(wm, client, tile);
 	struct wlr_surface *surface = client->toplevel->base->surface;
 	bool resized = buffer.width != surface->current.width
 		|| buffer.height != surface->current.height;
@@ -1087,7 +1127,7 @@ static struct wlr_box state_box(struct wm *wm, struct client *client) {
 	if (box.width <= 0 || box.height <= 0) {
 		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
 	}
-	int border = client->state == WINDOW_FULLSCREEN ? 0 : wm->border_width;
+	int border = client_border(client);
 	box.x += border;
 	box.y += border;
 	box.width -= 2 * border;
@@ -1157,6 +1197,10 @@ void client_set_state(struct wm *wm, struct client *client,
 	}
 	wlr_xdg_surface_schedule_configure(client->toplevel->base);
 	client_apply_effects(client);
+	// A window that stops being the only thing on its output says so to the
+	// others: with `smart_border` their frames are drawn for a count this one
+	// has just changed, and the layout they were given is the same
+	effects_refresh_frames(wm);
 	if (wm->wm_mode) {
 		wlr_log(WLR_DEBUG, "fx-test: client %d state %d", client->id,
 			(int)state);
@@ -1198,6 +1242,9 @@ void arrange(struct wm *wm) {
 		wl_list_for_each(client, &wm->clients, link) {
 			client_set_tiled(client, false);
 		}
+		// Every window is floating now, so a window that was undecorated as the
+		// only tiled one has a frame again
+		effects_refresh_frames(wm);
 		return;
 	}
 	struct output *output;
@@ -1208,4 +1255,7 @@ void arrange(struct wm *wm) {
 			arrange_output(wm, output);
 		}
 	}
+	// The boxes are handed out; the frames that were drawn for another set of
+	// windows are not
+	effects_refresh_frames(wm);
 }

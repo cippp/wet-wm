@@ -57,6 +57,9 @@ def main():
                    % (CLIENT, BIG_W, BIG_H))
         file.write("bind super+e = spawn %s --size %dx%d --color 00ff00\n"
                    % (CLIENT, SMALL_W, SMALL_H))
+        # The window a key spawns is checked by its border, and it is the only
+        # tiled one on its workspace
+        file.write("smart_border = 0\n")
     os.environ["NEW_WM_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:

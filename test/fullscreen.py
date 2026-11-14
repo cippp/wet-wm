@@ -39,9 +39,11 @@ FOCUSED = (0, 84, 120)
 
 CONFIG = """\
 bind super+shift+f = fullscreen
-# A frame and rounded corners to lose when the window becomes the screen
+# A frame and rounded corners to lose when the window becomes the screen. The
+# window is the only tiled one, so the frame has to be asked for
 border = 4
 radius = 24
+smart_border = 0
 """
 
 

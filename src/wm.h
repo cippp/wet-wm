@@ -210,6 +210,10 @@ struct client {
 	// plate behind the window would show through a translucent one.
 	struct wlr_scene_rect *border[4];
 	int border_count;
+	// What the border above was drawn for: `client_decorated()` as it was when
+	// the decorations were built. A window's frame depends on what else is on
+	// screen (smart_border), so a change to another window can change this one
+	bool decorated;
 
 	bool mapped;
 	unsigned commit_count;
@@ -386,6 +390,17 @@ struct config {
 	int blur_radius;
 	float shadow_sigma;
 	int border_width;
+	// dwl's `smart_border`: a lone tiled window is drawn without a frame, a
+	// corner radius or a shadow, because it is the whole of what is on screen
+	bool smart_border;
+	// The focused window's border as a gradient at `gradient_angle` degrees
+	// (CSS convention, clockwise, 0 pointing up), running from
+	// `gradient_from` at the start to `gradient_to` at the end; off unless the
+	// file names an angle
+	bool gradient;
+	float gradient_angle;
+	uint32_t gradient_from;
+	uint32_t gradient_to;
 	int animations_ms;
 	struct fx_corner_radii corner_radii;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
@@ -645,6 +660,19 @@ struct wm {
 	float shadow_sigma;
 	// The ring of opaque rects around every window, default BORDER_WIDTH
 	int border_width;
+	// dwl's `smart_border`, on by default: a lone tiled window on an output is
+	// the desktop, so it is drawn without a border, corners or shadow — and the
+	// layout gives it the space the border would have taken. 0 is the picture
+	// this compositor had before the option existed
+	bool smart_border;
+	// The focused window's border as a gradient: the angle in degrees (CSS's
+	// convention, 0 is bottom to top, 90 is left to right) and the two stops,
+	// 0xRRGGBB. An unfocused window keeps the solid grey: the gradient is what
+	// says which window has the focus
+	bool gradient;
+	float gradient_angle;
+	uint32_t gradient_from;
+	uint32_t gradient_to;
 	// The space between two tiles, dwl's `gaps`; 0 by default, and `gaps <px>`
 	// changes it
 	int gaps;
@@ -791,6 +819,12 @@ bool client_visible(struct wm *wm, struct client *client);
 void spawn_command(const char *command);
 int workspace_top(struct wm *wm);
 void wm_set_focus(struct wm *wm, int id);
+// dwl's client_decorated(): whether a window is drawn with a frame at all, which
+// is the border, the corner radius and the shadow together
+bool client_decorated(struct client *client);
+// The width of that frame: the configured border, or none for a window that has
+// no decorations — and the layout gives an undecorated window the space
+int client_border(struct client *client);
 
 /* client.c */
 void notify_preferred_scale(struct wm *wm, struct wlr_surface *surface);
@@ -799,6 +833,7 @@ void notify_preferred_scale(struct wm *wm, struct wlr_surface *surface);
 struct wlr_box client_box(struct client *client);
 struct wlr_box client_frame_box(struct client *client);
 void client_apply_effects(struct client *client);
+void effects_refresh_frames(struct wm *wm);
 
 /* client.c */
 void handle_client_map(struct wl_listener *listener, void *data);

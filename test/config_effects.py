@@ -46,6 +46,8 @@ radius = %d
 shadow = 16
 blur = 2 6
 blur_cache = 1
+# The one window here is the only tiled one, and its frame is what is looked at
+smart_border = 0
 """ % (BORDER, RADIUS)
 
 OFF = """\

@@ -35,9 +35,11 @@ BACKGROUND = (0, 255, 0)
 RED = (255, 0, 0)
 FOCUSED = (0, 84, 120)
 
+# The frame is what the maximized window keeps, and it is the only tiled one
 CONFIG = """\
 border = 4
 radius = 24
+smart_border = 0
 """
 
 

@@ -64,14 +64,65 @@ void client_clear_effects(struct client *client) {
 	}
 }
 
-/* The border is the only feedback the focus has, so it is redrawn from the
- * focused id every time it might have changed. */
-void client_apply_focus(struct client *client) {
-	bool focused = client->id == client->wm->focused;
+/* One channel of a 0xRRGGBB colour as the renderer wants it: linear-ish 0..1,
+ * alpha 1 so the premultiplied value is the colour itself */
+static float color_channel(uint32_t color, int shift) {
+	return (float)((color >> shift) & 0xff) / 255.0f;
+}
+
+/* The border of the focused window as a gradient of two stops, when the config
+ * asks for one; every other window, and every window when it does not, keeps a
+ * solid ring. The gradient is a function of the position in the *window*, not in
+ * the rect that draws a piece of the ring: the four opaque strips and the
+ * rounded ring are all given the window's box as their range, so the ring reads
+ * as one gradient all the way round instead of four small ones that meet at the
+ * corners at different colours. A strip that lies outside the range (the top one
+ * above the window, say) gets the stop the range's end has, which is the colour
+ * that side of the ring should be. */
+static void client_paint_border(struct client *client) {
+	struct wm *wm = client->wm;
+	bool focused = client->id == wm->focused;
+	if (focused && wm->gradient) {
+		const float colors[8] = {
+			color_channel(wm->gradient_from, 16),
+			color_channel(wm->gradient_from, 8),
+			color_channel(wm->gradient_from, 0), 1.0f,
+			color_channel(wm->gradient_to, 16),
+			color_channel(wm->gradient_to, 8),
+			color_channel(wm->gradient_to, 0), 1.0f,
+		};
+		struct wlr_box box = client->effect_box;
+		for (int i = 0; i < client->border_count; i++) {
+			struct wlr_scene_rect *rect = client->border[i];
+			struct fx_gradient gradient = {
+				.kind = FX_GRADIENT_LINEAR,
+				.angle = wm->gradient_angle,
+				.range = {
+					.x = box.x - (int)rect->node.x,
+					.y = box.y - (int)rect->node.y,
+					.width = box.width,
+					.height = box.height,
+				},
+				.origin = { 0.5f, 0.5f },
+				.blend = true,
+				.colors_size = 2,
+				.colors = colors,
+			};
+			wlr_scene_rect_set_gradient(rect, &gradient);
+		}
+		return;
+	}
 	for (int i = 0; i < client->border_count; i++) {
 		wlr_scene_rect_set_color(client->border[i],
 			focused ? BORDER_FOCUSED : BORDER_UNFOCUSED);
 	}
+}
+
+/* The border is the only feedback the focus has, so it is redrawn from the
+ * focused id every time it might have changed. */
+void client_apply_focus(struct client *client) {
+	bool focused = client->id == client->wm->focused;
+	client_paint_border(client);
 	if (focused) {
 		// Stacking follows the focus, as in any WM: the window you are working
 		// in is not covered by the one you are not
@@ -179,16 +230,23 @@ void client_apply_effects(struct client *client) {
 	int width = box.width;
 	int height = box.height;
 	// A fullscreen window is the screen: no frame, and no rounded corners either
-	// — an arc at the screen's edge is a piece of desktop showing through it
+	// — an arc at the screen's edge is a piece of desktop showing through it.
+	// With `smart_border` the same goes for the only tiled window on an output:
+	// it is the desktop
+	bool decorated = client_decorated(client);
 	struct fx_corner_radii radii = client->state == WINDOW_NORMAL
-		? wm->corner_radii : (struct fx_corner_radii){0};
+		&& decorated ? wm->corner_radii : (struct fx_corner_radii){0};
+	// What the nodes below are built for, so that a later arrange() can tell
+	// whether another window's arrival changed this one's frame
+	client->decorated = decorated;
 
 	client_clear_effects(client);
 	if (width <= 0 || height <= 0) {
 		return;
 	}
 
-	if (client->state == WINDOW_NORMAL && wm->shadow_sigma > 0.0f) {
+	if (client->state == WINDOW_NORMAL && decorated
+			&& wm->shadow_sigma > 0.0f) {
 		// The node is the window grown by one sigma on each side and moved in by
 		// one: the blur ramps down inside that ring, so the shadow is strongest
 		// at the window and gone at the node's edge. dwl places its shadow the
@@ -247,11 +305,10 @@ void client_apply_effects(struct client *client) {
 	}
 
 	// Above the blur (a frame that is part of the backdrop makes no sense) and
-	// below the window, which is raised last.
-	const float *border_color = client->id == wm->focused ? BORDER_FOCUSED
-		: BORDER_UNFOCUSED;
-	// No frame at all when fullscreen: the window is the screen
-	int border = client->state == WINDOW_FULLSCREEN ? 0 : wm->border_width;
+	// below the window, which is raised last. No frame at all when fullscreen, or
+	// for the lone window `smart_border` leaves undecorated
+	int border = client_border(client);
+	const float *border_color = BORDER_UNFOCUSED;
 	if (border > 0 && !corner_radii_is_empty(radii)) {
 		// One rect the size of the window and its border, with the window's own
 		// rounded rect cut out of it: the interior is a hole, not a plate, so a
@@ -292,12 +349,17 @@ void client_apply_effects(struct client *client) {
 		}
 	}
 
+	// The colour the focus and the config ask for, either way: solid, or the
+	// gradient the range of each rect is measured against — which is the window's
+	// box, so it is set before the frames are painted
+	client->effect_box = box;
+	client_paint_border(client);
+
 	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_corner_radii,
 		&radii);
 
 	// The window is created before the effects, so it has to stay on top
 	wlr_scene_node_raise_to_top(&client->scene_tree->node);
-	client->effect_box = box;
 }
 
 /* A popup is configured by the compositor, not by its initial commit: without
@@ -469,6 +531,24 @@ void layer_surface_apply_effects(struct layer_surface *layer_surface) {
  * contrast or saturation change) and not zeros: a brightness of 0 switches the
  * post-processing pass on and multiplies the whole blur by it, which drew a
  * black blur under every window for as long as this was passed as 0. */
+/* A window's frame is not only its own business: with `smart_border` the only
+ * tiled window on an output has none, so a window that closes, maps, is floated
+ * or goes fullscreen changes what the *others* look like. Called after anything
+ * that changes which windows are tiled, and it redraws only the windows whose
+ * answer actually changed — rebuilding nodes that are already right would
+ * invalidate the blur cache and the damage bookkeeping for nothing. */
+void effects_refresh_frames(struct wm *wm) {
+	if (!wm->smart_border) {
+		return;
+	}
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->decorated != client_decorated(client)) {
+			client_apply_effects(client);
+		}
+	}
+}
+
 void effects_refresh(struct wm *wm) {
 	wlr_scene_set_blur_data(wm->scene, wm->blur_passes, wm->blur_radius, 0.0f,
 		1.0f, 1.0f, 1.0f);

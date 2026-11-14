@@ -40,6 +40,17 @@ void config_defaults(struct config *config) {
 	// The effects are off unless the file turns them on; the border is the one
 	// that exists by default, because it is what says who has the focus
 	config->border_width = BORDER_WIDTH;
+	// dwl's default, and the reason the option exists: the only tiled window on
+	// an output is the desktop, and a frame around the desktop is a frame around
+	// the screen. `smart_border = 0` keeps the border there
+	config->smart_border = true;
+	// No gradient until the file asks for one; the stops under it are the two
+	// colours the border already has, so a file that only says `gradient = 45`
+	// gets the focus colour running into the resting one
+	config->gradient = false;
+	config->gradient_angle = 45.0f;
+	config->gradient_from = 0x005577;
+	config->gradient_to = 0x444444;
 	// The cache is dwl's default for a tiled window but off here: it changes
 	// what the renderer samples, not what is drawn, and an effect that is on
 	// has to be one the person asked for
@@ -395,6 +406,20 @@ static bool parse_int(const char *text, int min, int max, int *out) {
 	return true;
 }
 
+/* A colour as a person writes it, `#RRGGBB`, or `RRGGBB` like the control
+ * channel's commands: the one number the backdrop, the gradient's stops and the
+ * wallpaper's colour are written in. */
+static bool parse_color(const char *text, uint32_t *out) {
+	const char *digits = *text == '#' ? text + 1 : text;
+	char *end = NULL;
+	unsigned long color = strtoul(digits, &end, 16);
+	if (*digits == '\0' || end == NULL || *end != '\0' || color > 0xffffff) {
+		return false;
+	}
+	*out = (uint32_t)color;
+	return true;
+}
+
 /* The same for a float: sigma is one, and the post-processing parameters are
  * not configurable, so this is the only one. */
 static bool parse_float(const char *text, float min, float max, float *out) {
@@ -640,17 +665,47 @@ static bool config_parse(const char *path, struct config *config, char *err,
 				snprintf(detail, sizeof(detail),
 					"corner_radii = <tl> <tr> <br> <bl>, each 0..200");
 			}
-		} else if (strcmp(key, "wallpaper_color") == 0) {
-			// `#RRGGBB` as a person writes it, or `RRGGBB` like the control
-			// channel's commands
-			const char *digits = *value == '#' ? value + 1 : value;
-			char *end = NULL;
-			unsigned long color = strtoul(digits, &end, 16);
-			good = *digits != '\0' && end != NULL && *end == '\0'
-				&& color <= 0xffffff;
+		} else if (strcmp(key, "smart_border") == 0) {
+			int enabled = 0;
+			good = parse_int(value, 0, 1, &enabled);
 			if (good) {
-				config->wallpaper_color = (uint32_t)color;
+				config->smart_border = enabled != 0;
 			} else {
+				snprintf(detail, sizeof(detail),
+					"smart_border = <0|1>");
+			}
+		} else if (strcmp(key, "gradient") == 0) {
+			// `off` is what the default is; an angle in degrees, CSS's order
+			if (strcmp(value, "off") == 0) {
+				config->gradient = false;
+				good = true;
+			} else {
+				good = parse_float(value, 0.0f, 360.0f,
+					&config->gradient_angle);
+				if (good) {
+					config->gradient = true;
+				} else {
+					snprintf(detail, sizeof(detail),
+						"gradient = off|<degrees 0..360>");
+				}
+			}
+		} else if (strcmp(key, "gradient_from") == 0
+				|| strcmp(key, "gradient_to") == 0) {
+			uint32_t color = 0;
+			good = parse_color(value, &color);
+			if (good) {
+				if (key[9] == 'f') {
+					config->gradient_from = color;
+				} else {
+					config->gradient_to = color;
+				}
+			} else {
+				snprintf(detail, sizeof(detail),
+					"%s = <#RRGGBB>", key);
+			}
+		} else if (strcmp(key, "wallpaper_color") == 0) {
+			good = parse_color(value, &config->wallpaper_color);
+			if (!good) {
 				snprintf(detail, sizeof(detail),
 					"wallpaper_color = <#RRGGBB>");
 			}
@@ -717,7 +772,10 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// on that box
 	bool relayout = config->gaps != wm->gaps
 		|| config->out_gaps != wm->out_gaps
-		|| config->border_width != wm->border_width;
+		|| config->border_width != wm->border_width
+		// `smart_border` decides whether a window has a border at all, and
+		// that is room in its box, not paint on it
+		|| config->smart_border != wm->smart_border;
 	// The file's `layout` is the one the compositor starts in, and every workspace
 	// starts in it unless the file names that workspace — `layout 2 = monocle` —
 	// because a workspace the session never visited still starts where the file
@@ -740,6 +798,11 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->out_gaps = config->out_gaps;
 	wm->snap = config->snap;
 	wm->border_width = config->border_width;
+	wm->smart_border = config->smart_border;
+	wm->gradient = config->gradient;
+	wm->gradient_angle = config->gradient_angle;
+	wm->gradient_from = config->gradient_from;
+	wm->gradient_to = config->gradient_to;
 	wm->blur_passes = config->blur_passes;
 	wm->blur_radius = config->blur_radius;
 	wm->shadow_sigma = config->shadow_sigma;
