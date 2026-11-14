@@ -642,3 +642,41 @@ void mark_blur_caches_dirty(struct wm *wm) {
 		}
 	}
 }
+
+/* The output changed size: the backdrop and the cached blur are pictures of the
+ * box it used to have, and neither is resizable, so they are made again. The
+ * order matters the way it does in blur_cache_set(): the new cache node goes on
+ * top of the scene, so the windows are raised over it again. */
+void output_effects_resized(struct wm *wm, struct output *output) {
+	struct wlr_box box = output->box;
+
+	if (output->background != NULL) {
+		wlr_scene_node_destroy(&output->background->node);
+		output->background = NULL;
+	}
+	if (wm->wallpaper_set && output->background_tree != NULL) {
+		output->background = wallpaper_create(&wm->wallpaper,
+			output->background_tree, &box);
+	}
+
+	if (output->blur_cache == NULL) {
+		return;
+	}
+	wlr_scene_node_destroy(&output->blur_cache->node);
+	output->blur_cache = wlr_scene_optimized_blur_create(&wm->scene->tree,
+		box.width, box.height);
+	if (output->blur_cache == NULL) {
+		wlr_log(WLR_ERROR, "new-wm: %s: no cached backdrop",
+			output->wlr_output->name);
+		return;
+	}
+	wlr_scene_node_set_position(&output->blur_cache->node, box.x, box.y);
+
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		wlr_scene_node_raise_to_top(&client->group->node);
+	}
+	if (wm->blur_rect != NULL) {
+		wlr_scene_node_raise_to_top(&wm->blur_rect->node);
+	}
+}

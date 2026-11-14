@@ -741,12 +741,20 @@ bool wm_input_init(struct wm *wm) {
 	return true;
 }
 
-/* Floating and cascaded: the window keeps the size it asked for and lands 40 px
- * off the one before it. This is what an unplaced window does, and it stays the
- * whole placement when the layout is floating. */
+/* Where a window that is not tiled appears: floating and cascaded, 40 px off the
+ * one before it, and in the output the pointer is over — dwl's selmon, because
+ * the screen a person is looking at is the one they started the program on. With
+ * one output, or a pointer off the layout, that is the whole layout's box, which
+ * is what it was before there was a second screen. This stays the whole
+ * placement when the layout is floating. */
 void place_client(struct wm *wm, struct client *client) {
 	struct wlr_box box;
-	wlr_output_layout_get_box(wm->output_layout, NULL, &box);
+	struct wlr_output *wlr_output = wlr_output_layout_output_at(
+		wm->output_layout, wm->pointer_x, wm->pointer_y);
+	wlr_output_layout_get_box(wm->output_layout, wlr_output, &box);
+	if (box.width <= 0 || box.height <= 0) {
+		wlr_output_layout_get_box(wm->output_layout, NULL, &box);
+	}
 	if (box.width <= 0 || box.height <= 0) {
 		return;
 	}
@@ -756,20 +764,23 @@ void place_client(struct wm *wm, struct client *client) {
 		box.y + offset);
 }
 
-/* The output a window belongs to: the one under the centre of its box, or the
- * first one when that centre is off the layout, so a window dragged half off an
- * edge keeps the output it still covers. */
+/* The output a window belongs to: the one its top-left corner is on, which is
+ * where the layout put it. The corner and not the middle of the box, because the
+ * box can be one configure behind the position: a window that is being told it
+ * has a narrower tile still draws its old, wider self for a frame, and a middle
+ * measured from that would fall on the output next door and take the window
+ * there. A window dragged past the left or the top edge starts off the layout, so
+ * then its middle decides — the screen that is showing it. */
 struct output *output_of_client(struct wm *wm, struct client *client) {
 	int x = 0, y = 0;
 	wlr_scene_node_coords(&client->group->node, &x, &y);
-	struct wlr_box box = client->effect_box;
-	if (box.width <= 0 || box.height <= 0) {
-		box.width = client->toplevel->base->surface->current.width;
-		box.height = client->toplevel->base->surface->current.height;
-	}
 	struct wlr_output *wlr_output = wlr_output_layout_output_at(
-		wm->output_layout, x + box.x + box.width / 2,
-		y + box.y + box.height / 2);
+		wm->output_layout, x, y);
+	if (wlr_output == NULL) {
+		struct wlr_surface *surface = client->toplevel->base->surface;
+		wlr_output = wlr_output_layout_output_at(wm->output_layout,
+			x + surface->current.width / 2, y + surface->current.height / 2);
+	}
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (output->wlr_output == wlr_output) {

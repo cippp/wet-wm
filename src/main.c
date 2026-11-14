@@ -452,6 +452,9 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "corner_radii", cmd_corner_radii, &wm);
 	control_add_command(wm.control, "frame_stats", cmd_frame_stats, &wm);
 	control_add_command(wm.control, "output_transform", cmd_output_transform, &wm);
+	control_add_command(wm.control, "output_mode", cmd_output_mode, &wm);
+	control_add_command(wm.control, "remove_output", cmd_remove_output, &wm);
+	control_add_command(wm.control, "place", cmd_place, &wm);
 	control_add_command(wm.control, "output_scale", cmd_output_scale, &wm);
 	// The harness and the old scenarios say dump_framebuffer; a scenario written
 	// for this project should not have to

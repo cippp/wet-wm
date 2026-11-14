@@ -120,6 +120,12 @@ struct output {
 	// Empty until the first arrange, and then the whole output
 	struct wlr_box usable;
 
+	// Where the output sits in the layout, as of the last time it was placed.
+	// Compared on every frame commit: an output whose size changed (a mode set)
+	// is put back in the layout, or it would keep the place `add_auto` gave it
+	// for the size it used to have
+	struct wlr_box box;
+
 	// `perf`: one timer per frame that is still in flight
 	struct perf_timer perf_timers[PERF_TIMERS];
 	int perf_next;
@@ -962,6 +968,11 @@ void cmd_output_transform(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_output_scale(struct control *control, int argc, char **argv,
 		void *data);
+void cmd_place(struct control *control, int argc, char **argv, void *data);
+void cmd_remove_output(struct control *control, int argc, char **argv,
+		void *data);
+void cmd_output_mode(struct control *control, int argc, char **argv,
+		void *data);
 
 /* effects.c */
 void mark_blur_caches_dirty(struct wm *wm);
@@ -1092,6 +1103,9 @@ void arrange(struct wm *wm);
 /* effects.c */
 void effects_refresh(struct wm *wm);
 bool blur_cache_set(struct wm *wm, bool enable);
+// The backdrop and the cached blur were cut for the box the output had; an
+// output that changed size asks for them again
+void output_effects_resized(struct wm *wm, struct output *output);
 
 
 /* config.c */

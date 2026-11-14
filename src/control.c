@@ -1330,10 +1330,130 @@ void cmd_outputs(struct control *control, int argc, char **argv, void *data) {
 	struct output *output;
 
 	wl_list_for_each(output, &wm->outputs, link) {
-		control_reply(control, "output %s %dx%d %s\n", output->wlr_output->name,
-			output->wlr_output->width, output->wlr_output->height,
+		// The place is part of the answer: a second screen is somewhere beside
+		// the first one, and two outputs drawn in the same box is the failure a
+		// scenario has to be able to see
+		struct wlr_box box;
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+		control_reply(control, "output %s %dx%d at %d,%d %s\n",
+			output->wlr_output->name, output->wlr_output->width,
+			output->wlr_output->height, box.x, box.y,
 			output->wlr_output->enabled ? "enabled" : "disabled");
 	}
+	control_reply_ok(control, argv[0]);
+}
+
+static struct output *output_by_name(struct wm *wm, const char *name) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (strcmp(output->wlr_output->name, name) == 0) {
+			return output;
+		}
+	}
+	return NULL;
+}
+
+/*
+ * place <id>
+ *
+ * Where a window goes when nothing else decides: in a session that is the
+ * output the pointer is over, and the fixture does not go through that path (a
+ * scenario there puts its clients where it wants them). This asks the same
+ * function, so the rule — the pointer's output, the cascade inside it — is what
+ * a scenario reads.
+ */
+void cmd_place(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: place <id>");
+		return;
+	}
+	struct client *client = find_client(wm, atoi(argv[1]));
+	if (client == NULL) {
+		control_reply_err(control, argv[0], "no client %s", argv[1]);
+		return;
+	}
+
+	place_client(wm, client);
+	arrange(wm);
+	control_reply_ok(control, argv[0]);
+}
+
+/*
+ * remove_output <name>
+ *
+ * Hotplug out: the output goes away the way an unplugged cable does, and the
+ * windows it had come back to the ones that are left. The last output stays,
+ * because a compositor with no screen has nothing to arrange in.
+ */
+void cmd_remove_output(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: remove_output <name>");
+		return;
+	}
+	struct output *output = output_by_name(wm, argv[1]);
+	if (output == NULL) {
+		control_reply_err(control, argv[0], "no output %s", argv[1]);
+		return;
+	}
+	if (wl_list_length(&wm->outputs) <= 1) {
+		control_reply_err(control, argv[0],
+			"%s is the last output: a compositor needs a screen", argv[1]);
+		return;
+	}
+
+	// `output` is gone once this returns, so nothing of it is read afterwards
+	wlr_output_destroy(output->wlr_output);
+	control_reply_ok(control, argv[0]);
+}
+
+/*
+ * output_mode <name> <width> <height>
+ *
+ * The mode a scenario sets. A real panel can come up at a fallback size and be
+ * set to its own afterwards (or come back from sleep at another one), and the
+ * layout has to follow the output rather than the box it was placed for.
+ */
+void cmd_output_mode(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc != 4) {
+		control_reply_err(control, argv[0],
+			"usage: output_mode <name> <width> <height>");
+		return;
+	}
+	int width = atoi(argv[2]);
+	int height = atoi(argv[3]);
+	if (width <= 0 || height <= 0) {
+		control_reply_err(control, argv[0], "the size must be positive");
+		return;
+	}
+	struct output *output = output_by_name(wm, argv[1]);
+	if (output == NULL) {
+		control_reply_err(control, argv[0], "no output %s", argv[1]);
+		return;
+	}
+
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_custom_mode(&state, width, height, 60000);
+	if (!wlr_output_commit_state(output->wlr_output, &state)) {
+		wlr_output_state_finish(&state);
+		control_reply_err(control, argv[0], "%s: the mode was rejected",
+			argv[1]);
+		return;
+	}
+	wlr_output_state_finish(&state);
+
+	struct wlr_box box;
+	wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+	control_reply(control, "output %s %dx%d at %d,%d\n", argv[1],
+		output->wlr_output->width, output->wlr_output->height, box.x, box.y);
 	control_reply_ok(control, argv[0]);
 }
 

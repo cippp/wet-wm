@@ -146,12 +146,40 @@ bool write_ppm(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
 	return written;
 }
 
+/* The output is not the size it was placed for: `add_auto` gave it a place when
+ * it arrived, and that place was computed from the box it had then. A panel that
+ * comes up at a fallback mode and is set to its own resolution afterwards, or a
+ * cable that comes back from sleep at another size, would otherwise end up drawn
+ * under its neighbour — which is what makes windows land on the wrong screen and
+ * the pointer stop agreeing with them. The place is recomputed here, and the
+ * parts of the scene cut to the old box are made again. */
+static void output_place(struct wm *wm, struct output *output) {
+	wlr_output_layout_add_auto(wm->output_layout, output->wlr_output);
+	wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
+		&output->box);
+
+	// The usable area was the old box minus whatever a panel reserved: the next
+	// arrange_layers() takes the new one
+	arrange_layers(wm, output->wlr_output);
+	output_effects_resized(wm, output);
+	arrange(wm);
+}
+
 /* The answer to "settle" and to "dump_framebuffer": the frame they were waiting
  * for has been committed, so everything the harness did before is on screen. */
 void handle_output_commit(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, commit);
 	struct wm *wm = output->wm;
 	struct wlr_output_event_commit *event = data;
+
+	// Every commit passes through here, so the size is read rather than the
+	// event's state: a mode is not the only way an output grows
+	struct wlr_box box;
+	wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+	if (box.width > 0 && box.height > 0 && !wlr_box_equal(&box, &output->box)
+			&& !wm->shutting_down) {
+		output_place(wm, output);
+	}
 
 	bool settling = wm->settle_pending && output->wlr_output == wm->settle_output;
 	bool dumping = wm->dump_pending && output->wlr_output == wm->dump_output;
@@ -195,6 +223,7 @@ void handle_output_commit(struct wl_listener *listener, void *data) {
 
 void handle_output_destroy(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, destroy);
+	struct wm *wm = output->wm;
 	if (output->wm->settle_output == output->wlr_output) {
 		output->wm->settle_pending = false;
 		output->wm->settle_output = NULL;
@@ -204,11 +233,28 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 		output->wm->dump_pending = false;
 		output->wm->dump_output = NULL;
 	}
+	if (output->background != NULL) {
+		// A backdrop is sized for one output's box; it goes with it
+		wlr_scene_node_destroy(&output->background->node);
+		output->background = NULL;
+	}
+	// The scene output is what told the windows' surfaces that they are on this
+	// output, and it is where they stop being on it: an output left in the scene
+	// keeps a listener on a wlr_output that is being freed, which the rest of the
+	// scene asserts against. dwl destroys it in cleanupmon() for the same reason
+	wlr_scene_output_destroy(output->scene_output);
 	wl_list_remove(&output->frame.link);
 	wl_list_remove(&output->commit.link);
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
 	free(output);
+
+	// The windows it had come back to the ones that are left: `output_of_client`
+	// no longer has an output to answer for a window that was on this one, so an
+	// arrange is what gives them their place again
+	if (!wm->shutting_down && !wl_list_empty(&wm->outputs)) {
+		arrange(wm);
+	}
 }
 
 /* A new backdrop for every output. The old nodes go first, so the scene damages
@@ -272,6 +318,7 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	// that measures a blur asks for the checker.
 	struct wlr_box box;
 	wlr_output_layout_get_box(wm->output_layout, wlr_output, &box);
+	output->box = box;
 	output->background_tree = wlr_scene_tree_create(&wm->scene->tree);
 	if (output->background_tree != NULL) {
 		wlr_scene_node_lower_to_bottom(&output->background_tree->node);
@@ -330,6 +377,12 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	wl_signal_add(&wlr_output->events.destroy, &output->destroy);
 
 	wl_list_insert(&wm->outputs, &output->link);
+
+	// An output that appears while the session runs is not a special case: the
+	// area its panels left, whatever was sized from its box, and the windows it
+	// takes are the same work the first one got at startup
+	arrange_layers(wm, wlr_output);
+	arrange(wm);
 }
 
 void handle_new_output(struct wl_listener *listener, void *data) {
