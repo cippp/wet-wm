@@ -433,6 +433,40 @@ static bool parse_float(const char *text, float min, float max, float *out) {
 	return true;
 }
 
+/* The words of a `rule` line: a token is a run of characters up to a space, or a
+ * quoted string, which is how a title with spaces stays one token. The titles a
+ * rule exists for are sentences ("Private Browsing — Mozilla Firefox"), and the
+ * rest of the line is space separated, so this is the one place the file needs
+ * quotes. */
+static int rule_split(char *line, char *tokens[], int max) {
+	int count = 0;
+	char *p = line;
+
+	while (*p != '\0' && count < max) {
+		while (*p == ' ' || *p == '\t') {
+			*p++ = '\0';
+		}
+		if (*p == '\0') {
+			break;
+		}
+		if (*p == '"') {
+			tokens[count++] = ++p;
+			while (*p != '\0' && *p != '"') {
+				p++;
+			}
+			if (*p == '"') {
+				*p++ = '\0';
+			}
+		} else {
+			tokens[count++] = p;
+			while (*p != '\0' && *p != ' ' && *p != '\t') {
+				p++;
+			}
+		}
+	}
+	return count;
+}
+
 static char *trim(char *text) {
 	while (*text == ' ' || *text == '\t') {
 		text++;
@@ -764,6 +798,56 @@ static bool config_parse(const char *path, struct config *config, char *err,
 				snprintf(detail, sizeof(detail),
 					"monitor = <output name> off");
 			}
+		} else if (strcmp(key, "rule") == 0) {
+			// `<app_id|*> "<title|*>" [float|tile] [workspace <n>]`: the app_id
+			// is one word (an app_id has no spaces), the title is quoted because
+			// a page title is a sentence, and `*` is "anything" in either place.
+			// The actions are words too, in the order a window goes through them
+			char *tokens[8];
+			int count = rule_split(value, tokens, 8);
+			good = false;
+			snprintf(detail, sizeof(detail), "rule = <app_id|*> \"<title|*>\" "
+				"[float|tile] [workspace <n>]");
+			if (count >= 2 && config->rules_count < MAX_RULES) {
+				struct rule *rule = &config->rules[config->rules_count];
+				rule->floating = -1;
+				rule->workspace = 0;
+				bool ok_rule = true;
+				if (strcmp(tokens[0], "*") != 0) {
+					ok_rule = strlen(tokens[0]) < RULE_APP_ID;
+					if (ok_rule) {
+						snprintf(rule->app_id, RULE_APP_ID, "%s", tokens[0]);
+					}
+				}
+				if (ok_rule && strcmp(tokens[1], "*") != 0) {
+					ok_rule = strlen(tokens[1]) < RULE_TITLE;
+					if (ok_rule) {
+						snprintf(rule->title, RULE_TITLE, "%s", tokens[1]);
+					}
+				}
+				for (int i = 2; ok_rule && i < count; i++) {
+					if (strcmp(tokens[i], "float") == 0) {
+						rule->floating = 1;
+					} else if (strcmp(tokens[i], "tile") == 0) {
+						rule->floating = 0;
+					} else if (strcmp(tokens[i], "workspace") == 0
+							&& i + 1 < count) {
+						if (!parse_int(tokens[++i], 1, WORKSPACES,
+								&rule->workspace)) {
+							ok_rule = false;
+						}
+					} else {
+						ok_rule = false;
+					}
+				}
+				if (ok_rule) {
+					config->rules_count++;
+					good = true;
+				}
+			} else if (config->rules_count == MAX_RULES) {
+				snprintf(detail, sizeof(detail),
+					"more than %d rule lines", MAX_RULES);
+			}
 		} else if (strcmp(key, "animations") == 0) {
 			good = parse_int(value, 0, 10000, &config->animations_ms);
 			if (!good) {
@@ -853,6 +937,10 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	}
 	memcpy(wm->autostart, config->autostart, sizeof(wm->autostart));
 	wm->autostart_count = config->autostart_count;
+	// The rules are the file's, and a window that maps asks them what to do with
+	// it: a reload changes what the next window gets, not the one on screen
+	memcpy(wm->rules, config->rules, sizeof(wm->rules));
+	wm->rules_count = config->rules_count;
 	// The file's `monitor` lines go into the same list the channel writes, so a
 	// line and a `monitor off` are one state: the panel stays dark across a
 	// replug, and `monitor on` is what takes its name out. A name the file no

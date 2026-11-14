@@ -382,6 +382,64 @@ void workspace_move(struct wm *wm, struct client *client, int index) {
 	arrange(wm);
 }
 
+/* The config's rules, applied in the order the file gave them: a rule that says
+ * nothing about floating or the workspace leaves that alone, so the last rule
+ * that speaks wins — dwl's tags OR together because a window can be on several
+ * at once, and here a window is on exactly one workspace, so the last one is the
+ * only answer that means anything. Matching is a substring of the app_id and of
+ * the title, in the app's own case, which is dwl's choice and the one that lets
+ * `firefox "Private Browsing"` catch "Private Browsing — Mozilla Firefox".
+ *
+ * Called at map and, while the title is still missing, on the title's arrival:
+ * a rule that matched on a title has nothing left to wait for, and a window that
+ * merely changed its title afterwards is left where the person put it. */
+void rules_apply(struct wm *wm, struct client *client) {
+	const char *app_id = client->toplevel->app_id != NULL
+		? client->toplevel->app_id : "";
+	const char *title = client->toplevel->title != NULL
+		? client->toplevel->title : "";
+	int floating = -1;
+	int workspace = 0;
+	bool title_matched = false;
+
+	for (int i = 0; i < wm->rules_count; i++) {
+		const struct rule *rule = &wm->rules[i];
+		if (rule->app_id[0] != '\0'
+				&& strstr(app_id, rule->app_id) == NULL) {
+			continue;
+		}
+		if (rule->title[0] != '\0') {
+			if (strstr(title, rule->title) == NULL) {
+				continue;
+			}
+			title_matched = true;
+		}
+		if (rule->floating >= 0) {
+			floating = rule->floating;
+		}
+		if (rule->workspace > 0) {
+			workspace = rule->workspace;
+		}
+	}
+
+	if (title_matched) {
+		client->rules_pending = false;
+	}
+	if (floating >= 0 && (bool)floating != client->floating) {
+		client->floating = floating != 0;
+		if (client->floating) {
+			// Out of the layout, so nothing is adjacent to it any more (see
+			// toggle_floating())
+			client_set_tiled(client, false);
+		} else {
+			client->snapped = false;
+		}
+	}
+	if (workspace > 0 && workspace != client->workspace) {
+		workspace_move(wm, client, workspace);
+	}
+}
+
 /* dwl's swap, and the walk it becomes when the key is pressed again: the first
  * press takes the window the walk started on and focuses the one after it in the
  * focus order — the window used before this one — and every press after that

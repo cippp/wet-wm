@@ -171,6 +171,12 @@ struct client {
 	// Out of the layout: the window keeps the geometry it has and `arrange()`
 	// leaves it alone (Super+f, or a dialog that asks to float)
 	bool floating;
+	// The rules are still waiting for a title: a rule that matches on one cannot
+	// be applied to a window that has not said what it is called yet, and the
+	// first title that does match is the only chance the rules get — a browser
+	// changes its title on every page, and re-applying them would drag a window
+	// the person moved back to where the rule wanted it
+	bool rules_pending;
 	// Maximized or fullscreen, asked by the user (Super+Shift+m / +f) or by the
 	// client (xdg_toplevel.set_maximized / set_fullscreen). `restore` is the box
 	// that goes with `previous_state`: the geometry to put back on the way out
@@ -262,6 +268,10 @@ struct client {
 	// with NULL data, so the client comes from the listener
 	struct wl_listener request_fullscreen;
 	struct wl_listener request_maximize;
+	// The window's name, for the rules that match on it: both may arrive after
+	// the window is on screen
+	struct wl_listener set_title;
+	struct wl_listener set_app_id;
 	// Until the first commit the xdg surface is not initialized, and it cannot be
 	// configured before that
 	struct wl_listener initial_commit;
@@ -363,6 +373,13 @@ struct keybinding {
 #define MAX_MONITORS 8
 #define MONITOR_NAME 64
 
+// The rules a config file may carry, and the room a match has to share with the
+// longest app_id and title worth matching on (a browser's title is a page title,
+// and a page title is a sentence)
+#define MAX_RULES 16
+#define RULE_APP_ID 64
+#define RULE_TITLE 128
+
 /* How the windows are placed: dwl's three. A scenario starts in FLOAT, which is
  * what every other scenario and the fixture rely on — the size the client asked
  * for, one cascade step per window; TILE is arrange_output()'s master column and
@@ -388,6 +405,19 @@ struct workspace {
 
 /* A config file, parsed: everything the file can set, and nothing else. It is
  * built from the defaults first, so a file only says what it changes. */
+/* A rule from the config file: what a window has to say about itself to match,
+ * and what to do with it when it does. An empty `app_id` or `title` matches
+ * anything (the file writes `*`), `floating` -1 and `workspace` 0 mean the rule
+ * says nothing about that; the rules are applied in the order the file gives
+ * them and the last one that speaks wins, which for a window on exactly one
+ * workspace is the only thing "the last one" can mean. */
+struct rule {
+	char app_id[RULE_APP_ID];
+	char title[RULE_TITLE];
+	int floating;
+	int workspace;
+};
+
 struct config {
 	int gaps;
 	int out_gaps;
@@ -438,6 +468,9 @@ struct config {
 	// `monitor = <name> off`: the outputs that are to stay dark, one line each
 	char monitors_off[MAX_MONITORS][MONITOR_NAME];
 	int monitors_off_count;
+	// `rule = ...` lines, in the order the file gives them
+	struct rule rules[MAX_RULES];
+	int rules_count;
 };
 
 /* How the config file looked when it was last read. The watcher compares this
@@ -557,6 +590,11 @@ struct wm {
 	// what takes it out
 	char monitors_off[MAX_MONITORS][MONITOR_NAME];
 	int monitors_off_count;
+	// The rules in force: read from the file and copied here by config_apply(),
+	// because a client that maps asks what to do with it and a reload is not a
+	// reason to walk the file again
+	struct rule rules[MAX_RULES];
+	int rules_count;
 	// The WM's modifier held, from the keyboard's modifiers: a drag needs it, and
 	// the device path reads it from the same place a keybinding does
 	bool mod_held;
@@ -1080,6 +1118,9 @@ void handle_cursor_axis(struct wl_listener *listener, void *data);
 void handle_cursor_frame(struct wl_listener *listener, void *data);
 void workspace_switch(struct wm *wm, int index);
 void workspace_move(struct wm *wm, struct client *client, int index);
+// The config's rules, applied to a window: at map, and once more if the title
+// that makes a rule match arrives after it
+void rules_apply(struct wm *wm, struct client *client);
 /* The settings of the workspace on screen, which are the ones the layout and the
  * layout keys read; `wm->workspace` is 1-based */
 struct workspace *current_workspace(struct wm *wm);

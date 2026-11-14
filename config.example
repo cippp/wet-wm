@@ -167,6 +167,19 @@ bind ctrl+shift+e = spawn foot -e vim
 # windows either.
 # monitor = eDP-1 off
 
+# What a window gets, by what it says about itself: `rule = <app_id> "<title>"`
+# and then the actions, `float` or `tile` and `workspace <1..9>`. Both halves of
+# the match are substrings, and `*` is "anything" in either place — the title
+# is what tells Firefox's windows apart, since all of them say `firefox` as
+# their app_id. A rule that says nothing about floating or the workspace leaves
+# that alone, the rules apply in this order, and the last one that speaks wins
+# (a window is on exactly one workspace here, so there is nothing to add up).
+# `float` keeps the size the client gave itself, out of the layout; a window
+# with no matching rule is tiled on the workspace it was started on.
+# rule = firefox "Private Browsing" workspace 4
+# rule = firefox "Developer Tools" float
+# rule = mpv * float
+
 # Programs that start with the compositor, one per line, in this order. They run
 # once, when the compositor's socket exists; `reload` reads the lines again but
 # does not run them a second time.

@@ -72,12 +72,34 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 	close_animation_start(client->wm, client);
 }
 
+/* The window's name, which may arrive after it is on screen: a rule that matches
+ * on a title cannot be applied to a window that has not said what it is called
+ * yet. `rules_apply()` is asked again only while `rules_pending` is set, and it
+ * is the app_id and the title together that clear it, so the rename a browser
+ * does on every page is not a reason to move a window the person moved. */
+static void handle_client_set_title(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, set_title);
+	if (client->rules_pending) {
+		rules_apply(client->wm, client);
+	}
+}
+
+static void handle_client_set_app_id(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, set_app_id);
+	if (client->rules_pending) {
+		rules_apply(client->wm, client);
+	}
+}
+
 void handle_client_map(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, map);
 	// A window that maps belongs to the workspace on screen: there is no other
 	// way to get it where you can see it, and a client that unmaps and maps
 	// again comes back to the one you are looking at
 	client->workspace = client->wm->workspace;
+	// Before anything is placed or laid out: a rule that floats the window or
+	// puts it on another workspace changes both, and both are decided here
+	rules_apply(client->wm, client);
 	// A buffer is what gives the surface a size, and the effects are sized from it
 	wlr_log(WLR_DEBUG, "fx-test: client %d mapped (%dx%d)", client->id,
 		client->toplevel->base->surface->current.width,
@@ -98,8 +120,12 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		client_start_animation(client->wm, client, false,
 			client->wm->animations_ms);
 	}
-	// A new window takes the focus, and a scenario says otherwise with `focus`
-	wm_set_focus(client->wm, client->id);
+	// A new window takes the focus, and a scenario says otherwise with `focus` —
+	// unless a rule put it on another workspace, where nothing of it is on screen
+	// and focusing it would be typing into a surface nobody can see
+	if (client_visible(client->wm, client)) {
+		wm_set_focus(client->wm, client->id);
+	}
 
 	if (client->wm->map_wait == client->id) {
 		client->wm->map_wait = 0;
@@ -317,6 +343,11 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&client->destroy.link);
 	wl_list_remove(&client->request_fullscreen.link);
 	wl_list_remove(&client->request_maximize.link);
+	// The toplevel is destroyed with its listeners still on it otherwise, and
+	// wlroots asserts on exactly that: a listener whose signal went away is a
+	// use-after-free waiting for the next title
+	wl_list_remove(&client->set_title.link);
+	wl_list_remove(&client->set_app_id.link);
 
 	// Who takes over: the window that had the focus before this one is the head
 	// of the focus order once the dead one is out of it, and it is what moves
@@ -479,6 +510,12 @@ void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	client->request_maximize.notify = handle_request_maximize;
 	wl_signal_add(&toplevel->events.request_maximize,
 		&client->request_maximize);
+	client->set_title.notify = handle_client_set_title;
+	wl_signal_add(&toplevel->events.set_title, &client->set_title);
+	client->set_app_id.notify = handle_client_set_app_id;
+	wl_signal_add(&toplevel->events.set_app_id, &client->set_app_id);
+	// The rules get one more chance, when the name they match on arrives
+	client->rules_pending = true;
 	client->initial_commit.notify = handle_client_initial_commit;
 	wl_signal_add(&toplevel->base->surface->events.commit,
 		&client->initial_commit);
