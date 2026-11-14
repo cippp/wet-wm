@@ -49,6 +49,14 @@ wallpaper_path = ~/Pictures/wallhaven-ml136k.png
 # 0 means no border. Default 4.
 border = 4
 
+# dwl's smart border, 1 or 0, default the file's 1. The only tiled window on an
+# output is the desktop, so it is drawn without the ring, without the corner
+# radius and without the shadow — and it is given the space the ring would have
+# taken, so no strip of wallpaper is left around it. 0 draws the ring around a
+# window that is alone on its screen, which is what this compositor did before
+# the option existed.
+smart_border = 1
+
 # The corner radius, all four corners. 0 is a square window, and the default.
 radius = 6
 
@@ -68,8 +76,22 @@ blur = 2 4
 # wallpaper every frame. 0 or 1, default 0.
 blur_cache = 0
 
-# A window that maps fades in for this many milliseconds; 0, the default, is no
-# animation. Ignored with a line in the log on a renderer that cannot animate.
+# The focused window's border as a gradient instead of one colour: the angle in
+# degrees and the two stops, #RRGGBB. The angle is CSS's — 0 runs from the bottom
+# of the window to the top, 90 from its left to its right — and `gradient_from`
+# is the colour the ramp starts on, `gradient_to` the one it ends on. `off`, the
+# default, keeps the solid ring. An unfocused window is solid grey either way:
+# the border is what says which window has the focus, and a second gradient
+# would say nothing with it.
+# gradient = 45
+# gradient_from = #005577
+# gradient_to = #444444
+
+# A window that maps fades in for this many milliseconds, and one that closes
+# fades out over the same time (the window is copied as it leaves, so what fades
+# is a copy of it: the client's own nodes go away with its surface). 0, the
+# default, is no animation. Ignored with a line in the log on a renderer that
+# cannot animate.
 animations = 200
 
 # A name for a workspace. The number is the key; the name is what a person
@@ -115,7 +137,8 @@ mod = super
 # layout tile/monocle/float, Super+1..9 workspace n, Super+Shift+1..9 send n. A line replaces the binding on the same modifiers and
 # key, and a reload starts from the defaults again.
 bind super+return = spawn foot
-bind super+d = spawn fuzzel
+# Super+d is the defaults' `incnmaster -1`: a launcher takes the shift of it.
+bind super+shift+d = spawn fuzzel
 bind super+j = workspace 2
 bind super+shift+j = send 2
 bind super+r = reload
