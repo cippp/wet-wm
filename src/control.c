@@ -5,6 +5,10 @@
  */
 #include "wm.h"
 
+// Defined with the other output commands at the bottom; a capture and the first
+// render of the fixture ask for an output by name before that
+static struct output *output_by_name(struct wm *wm, const char *name);
+
 /* Starts a program the way a scenario needs it: its own process group, so it can
  * be killed as a tree, and Wayland backends pinned for the toolkits that would
  * otherwise pick X11 underneath a test compositor. */
@@ -56,12 +60,11 @@ void cmd_settle(struct control *control, int argc, char **argv, void *data) {
 		control_reply_err(control, argv[0], "a settle is already pending");
 		return;
 	}
-	if (wl_list_empty(&wm->outputs)) {
-		control_reply_err(control, argv[0], "no output");
+	struct output *output = first_output(wm);
+	if (output == NULL) {
+		control_reply_err(control, argv[0], "no output is drawing");
 		return;
 	}
-
-	struct output *output = wl_container_of(wm->outputs.next, output, link);
 
 	// Damage the whole output: a frame with nothing damaged is not committed at
 	// all, so "wait for the next commit" would never answer. The damage is also
@@ -798,8 +801,9 @@ void cmd_perf_frame(struct control *control, int argc, char **argv,
 		control_reply_err(control, argv[0], "a frame is already pending");
 		return;
 	}
-	if (wl_list_empty(&wm->outputs)) {
-		control_reply_err(control, argv[0], "no output");
+	struct output *output = first_output(wm);
+	if (output == NULL) {
+		control_reply_err(control, argv[0], "no output is drawing");
 		return;
 	}
 
@@ -812,7 +816,6 @@ void cmd_perf_frame(struct control *control, int argc, char **argv,
 		return;
 	}
 
-	struct output *output = wl_container_of(wm->outputs.next, output, link);
 	pixman_region32_t damage;
 	pixman_region32_init_rect(&damage, x, y, width, height);
 	wlr_scene_output_damage(output->scene_output, &damage);
@@ -1131,19 +1134,18 @@ void cmd_dump_common(struct control *control, int argc, char **argv,
 
 	struct output *match = NULL;
 	if (strcmp(argv[1], "-") == 0) {
-		struct output *first = wl_container_of(wm->outputs.next, first, link);
-		match = first;
+		match = first_output(wm);
 	} else {
-		struct output *output;
-		wl_list_for_each(output, &wm->outputs, link) {
-			if (strcmp(output->wlr_output->name, argv[1]) == 0) {
-				match = output;
-				break;
-			}
-		}
+		match = output_by_name(wm, argv[1]);
 	}
 	if (match == NULL) {
 		control_reply_err(control, argv[0], "no output %s", argv[1]);
+		return;
+	}
+	if (match->off) {
+		// A switched-off output commits no frames, so a capture of it would wait
+		// for a frame that is not coming
+		control_reply_err(control, argv[0], "%s is switched off", argv[1]);
 		return;
 	}
 
@@ -1338,7 +1340,8 @@ void cmd_outputs(struct control *control, int argc, char **argv, void *data) {
 		control_reply(control, "output %s %dx%d at %d,%d %s\n",
 			output->wlr_output->name, output->wlr_output->width,
 			output->wlr_output->height, box.x, box.y,
-			output->wlr_output->enabled ? "enabled" : "disabled");
+			output->off || !output->wlr_output->enabled
+				? "disabled" : "enabled");
 	}
 	control_reply_ok(control, argv[0]);
 }
@@ -1454,6 +1457,64 @@ void cmd_output_mode(struct control *control, int argc, char **argv,
 	wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
 	control_reply(control, "output %s %dx%d at %d,%d\n", argv[1],
 		output->wlr_output->width, output->wlr_output->height, box.x, box.y);
+	control_reply_ok(control, argv[0]);
+}
+
+/*
+ * monitor <name> <on|off>
+ *
+ * The panel that is on the other side of the room, switched off: this is dwl's
+ * `setmonoff()` and the same state a config line sets. Off means the output is
+ * disabled — the DPMS commit, so on a real panel the backlight goes — out of the
+ * layout, so the pointer cannot enter a part of the desktop that is not there,
+ * and out of the scene, so the windows it had are arranged on the screens that
+ * are left. It is not removed: `on` brings it back where it stood, without a
+ * replug and without the mode being asked for again.
+ */
+void cmd_monitor(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 3) {
+		control_reply_err(control, argv[0], "usage: monitor <name> <on|off>");
+		return;
+	}
+	bool on = strcmp(argv[2], "on") == 0;
+	if (!on && strcmp(argv[2], "off") != 0) {
+		control_reply_err(control, argv[0],
+			"usage: monitor <name> <on|off>");
+		return;
+	}
+	struct output *output = output_by_name(wm, argv[1]);
+	if (output == NULL) {
+		control_reply_err(control, argv[0], "no output %s", argv[1]);
+		return;
+	}
+
+	if (!on) {
+		// The name first would leave a panel marked off that never went dark,
+		// so the failure is reported before the list says anything
+		if (!output_set_off(wm, output, true)) {
+			control_reply_err(control, argv[0], "%s is the last screen: a "
+				"compositor needs one", argv[1]);
+			return;
+		}
+		monitor_off_name_set(wm, argv[1], true);
+	} else {
+		// ...and here it goes first: the output is really on, and a name that
+		// stayed in the list would switch it off again on the next hotplug
+		monitor_off_name_set(wm, argv[1], false);
+		if (!output_set_off(wm, output, false)) {
+			control_reply_err(control, argv[0], "%s cannot be switched on",
+				argv[1]);
+			return;
+		}
+	}
+
+	struct wlr_box box;
+	wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+	control_reply(control, "output %s %dx%d at %d,%d %s\n", argv[1],
+		output->wlr_output->width, output->wlr_output->height, box.x, box.y,
+		output->off ? "disabled" : "enabled");
 	control_reply_ok(control, argv[0]);
 }
 

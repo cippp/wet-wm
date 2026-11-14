@@ -32,6 +32,7 @@
  * Super and moved to `mod` when the file asks for another key; a binding the
  * file names is never moved. */
 void config_defaults(struct config *config) {
+	// No `monitor` lines unless the file has them: every output draws
 	memset(config, 0, sizeof(*config));
 	config->mod_key = WLR_MODIFIER_LOGO;
 	config->gaps = 0;
@@ -743,6 +744,26 @@ static bool config_parse(const char *path, struct config *config, char *err,
 					"exec = <command of at most %d characters>",
 					BINDING_COMMAND - 1);
 			}
+		} else if (strcmp(key, "monitor") == 0) {
+			// `<name> off`: the panel that is on the other side of the room, and
+			// the words are the ones the channel's `monitor` takes. `on` is what
+			// a config file means when it says nothing, so writing it is an error
+			// that says what the line should look like
+			char name[MONITOR_NAME] = {0};
+			char state[16] = {0};
+			int fields = sscanf(value, "%63s %15s", name, state);
+			good = fields == 2 && strcmp(state, "off") == 0
+				&& config->monitors_off_count < MAX_MONITORS;
+			if (good) {
+				snprintf(config->monitors_off[config->monitors_off_count++],
+					MONITOR_NAME, "%s", name);
+			} else if (config->monitors_off_count == MAX_MONITORS) {
+				snprintf(detail, sizeof(detail),
+					"more than %d monitor lines", MAX_MONITORS);
+			} else {
+				snprintf(detail, sizeof(detail),
+					"monitor = <output name> off");
+			}
 		} else if (strcmp(key, "animations") == 0) {
 			good = parse_int(value, 0, 10000, &config->animations_ms);
 			if (!good) {
@@ -832,6 +853,15 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	}
 	memcpy(wm->autostart, config->autostart, sizeof(wm->autostart));
 	wm->autostart_count = config->autostart_count;
+	// The file's `monitor` lines go into the same list the channel writes, so a
+	// line and a `monitor off` are one state: the panel stays dark across a
+	// replug, and `monitor on` is what takes its name out. A name the file no
+	// longer has is left as it is — the file says what to switch off, and coming
+	// back on is a command
+	for (int i = 0; i < config->monitors_off_count; i++) {
+		monitor_off_name_set(wm, config->monitors_off[i], true);
+	}
+	monitors_off_apply(wm);
 	// The cache is a node per output, not a value the renderer reads, so turning
 	// it on or off is a change to what exists; leaving it alone is not
 	if (config->blur_cache != wm->blur_cache) {

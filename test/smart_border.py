@@ -150,10 +150,14 @@ def main():
         # and all, which is the picture this compositor drew before the option
         # existed
         write_config(path, CONFIG + "smart_border = 0\n")
-        off = pump(compositor, 1, 1, FOCUSED,
-                   "the lone window's border, the option off", timeout=15)
-        check(off, WIDTH // 2, HEIGHT - 4, FOCUSED,
-              "the bottom of the ring, the option off")
+        # The wait is on the bottom ring and not the top one: the top of the
+        # frame is drawn for the box the window had before the reload too (a
+        # strip at y=0 is a strip at y=0 whether the window is inset or not),
+        # so a frame from before the configure has landed would satisfy it and
+        # the next line would read a window that still fills the output
+        off = pump(compositor, WIDTH // 2, HEIGHT - 4, FOCUSED,
+                   "the bottom of the ring, the option off", timeout=15)
+        check(off, 1, 1, FOCUSED, "the corner of the ring, the option off")
 
     print("smart_border: a lone tiled window fills the output with no frame, "
           "and a neighbour brings the frames back")

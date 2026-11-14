@@ -4,6 +4,13 @@
  */
 #include "wm.h"
 
+// All three are used before they are defined: the destroy path asks how many
+// outputs draw and what happens when the last of them goes, and a size change
+// re-places every output
+static int outputs_active(struct wm *wm);
+static void outputs_revive(struct wm *wm);
+static void layout_place_outputs(struct wm *wm);
+
 /* Takes the reading out of a slot and gives the slot back. The duration is only
  * there once the GPU has finished that frame; waiting for it here, inside the
  * benchmark, is what turns "the GPU was still running" into a sample instead of
@@ -35,6 +42,12 @@ void perf_timer_release(struct wm *wm, struct perf_timer *slot) {
 void handle_output_frame(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, frame);
 	struct wm *wm = output->wm;
+
+	// An output that is switched off has no scene output: it can still have a
+	// frame in flight from the commit before the switch
+	if (output->scene_output == NULL) {
+		return;
+	}
 
 	// Before the commit: the parameters have to be on the slot before the pass
 	// reads them, and setting them is what damages the window for this frame.
@@ -154,7 +167,9 @@ bool write_ppm(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
  * the pointer stop agreeing with them. The place is recomputed here, and the
  * parts of the scene cut to the old box are made again. */
 static void output_place(struct wm *wm, struct output *output) {
-	wlr_output_layout_add_auto(wm->output_layout, output->wlr_output);
+	// The order gives every output its place again, so an output that grew
+	// pushes the ones after it instead of being drawn on top of them
+	layout_place_outputs(wm);
 	wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
 		&output->box);
 
@@ -242,17 +257,34 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	// output, and it is where they stop being on it: an output left in the scene
 	// keeps a listener on a wlr_output that is being freed, which the rest of the
 	// scene asserts against. dwl destroys it in cleanupmon() for the same reason
-	wlr_scene_output_destroy(output->scene_output);
+	if (output->scene_output != NULL) {
+		wlr_scene_output_destroy(output->scene_output);
+	}
+	if (output->background_tree != NULL) {
+		wlr_scene_node_destroy(&output->background_tree->node);
+	}
+	wl_list_remove(&output->request_state.link);
 	wl_list_remove(&output->frame.link);
 	wl_list_remove(&output->commit.link);
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
 	free(output);
 
+	if (wm->shutting_down) {
+		return;
+	}
+	// Whatever is left closes the gap, so the desktop still starts at 0,0
+	layout_place_outputs(wm);
+	// The screen that went away might have been the only one drawing: a panel
+	// that is still here and was switched off comes back, or the session is left
+	// with windows nothing can show
+	if (outputs_active(wm) == 0) {
+		outputs_revive(wm);
+	}
 	// The windows it had come back to the ones that are left: `output_of_client`
 	// no longer has an output to answer for a window that was on this one, so an
 	// arrange is what gives them their place again
-	if (!wm->shutting_down && !wl_list_empty(&wm->outputs)) {
+	if (!wl_list_empty(&wm->outputs)) {
 		arrange(wm);
 	}
 }
@@ -277,7 +309,12 @@ void wallpaper_apply(struct wm *wm, struct wallpaper *next) {
 	wm->wallpaper_set = true;
 
 	wl_list_for_each(output, &wm->outputs, link) {
-		if (output->background_tree != NULL) {
+		// A switched-off output has no place in the layout and nothing drawn on
+		// it: it gets its backdrop when it comes back, from output_attach()
+		if (output->off || output->background_tree == NULL) {
+			continue;
+		}
+		{
 			struct wlr_box box;
 			wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
 				&box);
@@ -288,55 +325,155 @@ void wallpaper_apply(struct wm *wm, struct wallpaper *next) {
 	mark_blur_caches_dirty(wm);
 }
 
-void add_output(struct wm *wm, struct wlr_output *wlr_output) {
-	struct output *output = calloc(1, sizeof(*output));
-	if (output == NULL) {
-		return;
+/* How many outputs are drawing: a switched-off one is not one of them, and that
+ * count is what keeps the last screen from being switched off. */
+static int outputs_active(struct wm *wm) {
+	struct output *output;
+	int count = 0;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (!output->off) {
+			count++;
+		}
 	}
-	wlr_output_init_render(wlr_output, wm->allocator, wm->renderer);
+	return count;
+}
 
+struct output *first_output(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (!output->off) {
+			return output;
+		}
+	}
+	return NULL;
+}
+
+bool monitor_off_named(struct wm *wm, const char *name) {
+	for (int i = 0; i < wm->monitors_off_count; i++) {
+		if (strcmp(wm->monitors_off[i], name) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void monitor_off_name_set(struct wm *wm, const char *name, bool off) {
+	int index = -1;
+	for (int i = 0; i < wm->monitors_off_count; i++) {
+		if (strcmp(wm->monitors_off[i], name) == 0) {
+			index = i;
+			break;
+		}
+	}
+	if (off) {
+		if (index >= 0 || wm->monitors_off_count >= MAX_MONITORS) {
+			return;
+		}
+		snprintf(wm->monitors_off[wm->monitors_off_count++], MONITOR_NAME,
+			"%s", name);
+	} else if (index >= 0) {
+		// The order is not a promise: the last name takes the hole (through a
+		// copy, because both strings are in the same array)
+		char last[MONITOR_NAME];
+		snprintf(last, sizeof(last), "%s",
+			wm->monitors_off[--wm->monitors_off_count]);
+		snprintf(wm->monitors_off[index], MONITOR_NAME, "%s", last);
+	}
+}
+
+/* Where the outputs are, in the order they appeared: the oldest at 0,0 and each
+ * one after it to the right of the one before. dwl gives its monitors their boxes
+ * the same way, out of its own list, and this is a list too — but the reason it is
+ * here and not `wlr_output_layout_add_auto()` is that the layout moves the auto
+ * outputs around whenever another one is placed by hand: a panel coming back from
+ * `monitor off` is placed by hand, and the layout answered that by moving the
+ * screen it came back beside to x=1440. Placed here, no output is ever moved by
+ * the layout behind the WM's back, and a panel that was switched off comes back in
+ * its own place because it is still where it belongs in the order. */
+static void layout_place_outputs(struct wm *wm) {
+	struct output *output;
+	int x = 0;
+	// The list is newest first, so the walk goes backwards and the first screen
+	// ends up leftmost
+	wl_list_for_each_reverse(output, &wm->outputs, link) {
+		if (output->off) {
+			continue;
+		}
+		struct wlr_box box;
+		wlr_output_layout_add(wm->output_layout, output->wlr_output, x, 0);
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+		x = box.x + box.width;
+	}
+}
+
+/* The scene side of an output: its window onto the scene, the backdrop under it
+ * and the cached blur above that. Everything here exists while the output draws
+ * and goes when it is switched off; the listeners and the tree the backdrop
+ * lives in stay, so coming back is this function and nothing else. */
+static bool output_attach(struct wm *wm, struct output *output) {
+	struct wlr_output *wlr_output = output->wlr_output;
+	// In the layout before the scene, because a scene output is attached to a
+	// layout output and not to a wlr_output
 	struct wlr_output_layout_output *layout_output =
-		wlr_output_layout_add_auto(wm->output_layout, wlr_output);
+		wlr_output_layout_add(wm->output_layout, wlr_output, 0, 0);
 	if (layout_output == NULL) {
-		free(output);
-		return;
+		return false;
 	}
+	layout_place_outputs(wm);
 
-	output->wm = wm;
-	output->wlr_output = wlr_output;
+	// The scene output is what tells the windows' surfaces that they are on this
+	// output, so it is created with the place and not before it
 	output->scene_output = wlr_scene_output_create(wm->scene, wlr_output);
 	if (output->scene_output == NULL) {
-		free(output);
-		return;
+		wlr_output_layout_remove(wm->output_layout, wlr_output);
+		return false;
 	}
 	wlr_scene_output_layout_add_output(wm->scene_layout, layout_output,
 		output->scene_output);
 
-	// A background under everything, at the output's place in the layout: a
-	// capture of a bare scene would otherwise be black, and a shadow (black,
-	// 50%) on black cannot be measured. Green and solid by default; a scenario
-	// that measures a blur asks for the checker.
-	struct wlr_box box;
-	wlr_output_layout_get_box(wm->output_layout, wlr_output, &box);
-	output->box = box;
-	output->background_tree = wlr_scene_tree_create(&wm->scene->tree);
-	if (output->background_tree != NULL) {
-		wlr_scene_node_lower_to_bottom(&output->background_tree->node);
-	}
+	wlr_output_layout_get_box(wm->output_layout, wlr_output, &output->box);
 	if (wm->wallpaper_set && output->background_tree != NULL) {
 		output->background = wallpaper_create(&wm->wallpaper,
-			output->background_tree, &box);
+			output->background_tree, &output->box);
 	}
 	if (wm->blur_cache) {
 		output->blur_cache = wlr_scene_optimized_blur_create(&wm->scene->tree,
-			box.width, box.height);
+			output->box.width, output->box.height);
 		if (output->blur_cache != NULL) {
-			wlr_scene_node_set_position(&output->blur_cache->node, box.x, box.y);
+			wlr_scene_node_set_position(&output->blur_cache->node,
+				output->box.x, output->box.y);
 		}
 	}
+	return true;
+}
 
-	// A headless output starts disabled, and a disabled output never asks for a
-	// frame: enabling it is what makes the scene render at all.
+/* The other direction. Out of the layout first: the part of the desktop that is
+ * not there is a part the pointer cannot enter and the windows cannot be put on.
+ * The scene output follows, so the surfaces are told they left it, and then the
+ * nodes cut to its box. */
+static void output_detach(struct wm *wm, struct output *output) {
+	wlr_output_layout_remove(wm->output_layout, output->wlr_output);
+	if (output->background != NULL) {
+		wlr_scene_node_destroy(&output->background->node);
+		output->background = NULL;
+	}
+	if (output->blur_cache != NULL) {
+		wlr_scene_node_destroy(&output->blur_cache->node);
+		output->blur_cache = NULL;
+	}
+	if (output->scene_output != NULL) {
+		wlr_scene_output_destroy(output->scene_output);
+		output->scene_output = NULL;
+	}
+	output->usable = (struct wlr_box){0};
+	output->box = (struct wlr_box){0};
+}
+
+/* A headless output starts disabled, and a disabled output never asks for a
+ * frame: enabling it is what makes the scene render at all. The same commit
+ * brings a panel back from `monitor off`, which is why it is one function. */
+static void output_enable(struct wm *wm, struct output *output) {
+	struct wlr_output *wlr_output = output->wlr_output;
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	wlr_output_state_set_enabled(&state, true);
@@ -368,6 +505,129 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 		}
 	}
 	wlr_output_state_finish(&state);
+}
+
+bool output_set_off(struct wm *wm, struct output *output, bool off) {
+	if (output->off == off) {
+		return true;
+	}
+	if (off) {
+		if (outputs_active(wm) <= 1) {
+			wlr_log(WLR_INFO, "new-wm: %s stays on: it is the only screen",
+				output->wlr_output->name);
+			return false;
+		}
+		output->off = true;
+		output_detach(wm, output);
+		// The screens that are left close the gap the dark one leaves, so the
+		// desktop still starts at 0,0
+		layout_place_outputs(wm);
+
+		// The panel goes dark here: on DRM this is the DPMS commit, and on the
+		// fixture it is the same commit an unplug would make
+		struct wlr_output_state state;
+		wlr_output_state_init(&state);
+		wlr_output_state_set_enabled(&state, false);
+		if (!wlr_output_commit_state(output->wlr_output, &state)) {
+			wlr_log(WLR_ERROR, "new-wm: cannot switch off the output %s",
+				output->wlr_output->name);
+		}
+		wlr_output_state_finish(&state);
+
+		// Its windows are somebody else's now: `output_of_client` no longer
+		// finds this output in the layout, and an arrange puts them back
+		arrange(wm);
+		return true;
+	}
+
+	output->off = false;
+	if (!output_attach(wm, output)) {
+		output->off = true;
+		wlr_log(WLR_ERROR, "new-wm: cannot bring the output %s back",
+			output->wlr_output->name);
+		return false;
+	}
+	output_enable(wm, output);
+	arrange_layers(wm, output->wlr_output);
+	arrange(wm);
+	return true;
+}
+
+void monitors_off_apply(struct wm *wm) {
+	for (int i = 0; i < wm->monitors_off_count; i++) {
+		struct output *output;
+		wl_list_for_each(output, &wm->outputs, link) {
+			if (strcmp(output->wlr_output->name, wm->monitors_off[i]) != 0
+					|| output->off) {
+				continue;
+			}
+			// Refused for the screen that would leave the session blind
+			output_set_off(wm, output, true);
+			break;
+		}
+	}
+}
+
+/* Nothing is drawing and there is a panel that was switched off: it comes back.
+ * A session with no screen is a session with no windows, and a person who turned
+ * a panel off to save power did not ask for a compositor that cannot show
+ * anything. The name stays in the list, so the config still says what it says
+ * and the panel goes dark again as soon as another screen is there. */
+static void outputs_revive(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (!output->off) {
+			continue;
+		}
+		wlr_log(WLR_INFO, "new-wm: %s comes back: nothing else is drawing",
+			output->wlr_output->name);
+		output_set_off(wm, output, false);
+		return;
+	}
+}
+
+/* The session asks for the panel back — after a VT switch, or a resume. An
+ * output that was switched off by name stays off: the person said so, and this
+ * is the session talking, not them. dwl keeps the outputs clients turned off for
+ * the same reason, and its `requestmonstate()` is the same commit. */
+static void handle_output_request_state(struct wl_listener *listener, void *data) {
+	struct output *output = wl_container_of(listener, output, request_state);
+	struct wlr_output_event_request_state *event = data;
+
+	if (!output->off) {
+		wlr_output_commit_state(output->wlr_output, event->state);
+		return;
+	}
+	if (!event->state->enabled) {
+		return;
+	}
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_enabled(&state, false);
+	wlr_output_commit_state(output->wlr_output, &state);
+	wlr_output_state_finish(&state);
+}
+
+void add_output(struct wm *wm, struct wlr_output *wlr_output) {
+	struct output *output = calloc(1, sizeof(*output));
+	if (output == NULL) {
+		return;
+	}
+	wlr_output_init_render(wlr_output, wm->allocator, wm->renderer);
+
+	output->wm = wm;
+	output->wlr_output = wlr_output;
+
+	// A background under everything, at the output's place in the layout: a
+	// capture of a bare scene would otherwise be black, and a shadow (black,
+	// 50%) on black cannot be measured. Green and solid by default; a scenario
+	// that measures a blur asks for the checker. The tree outlives the backdrop:
+	// an output that is switched off and back on gets a new shape in the same
+	// place in the scene
+	output->background_tree = wlr_scene_tree_create(&wm->scene->tree);
+	if (output->background_tree != NULL) {
+		wlr_scene_node_lower_to_bottom(&output->background_tree->node);
+	}
 
 	output->frame.notify = handle_output_frame;
 	wl_signal_add(&wlr_output->events.frame, &output->frame);
@@ -375,14 +635,46 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	wl_signal_add(&wlr_output->events.commit, &output->commit);
 	output->destroy.notify = handle_output_destroy;
 	wl_signal_add(&wlr_output->events.destroy, &output->destroy);
+	output->request_state.notify = handle_output_request_state;
+	wl_signal_add(&wlr_output->events.request_state, &output->request_state);
 
 	wl_list_insert(&wm->outputs, &output->link);
+
+	// An output that is to stay dark — a config line, or a `monitor off` that
+	// outlived the cable — is not drawn and is not part of the layout, so the
+	// pointer and the windows leave it alone. The exception is the only screen
+	// there is: darkening it would be a session with no windows, and a config
+	// that names a panel which has not come back yet would do exactly that
+	if (monitor_off_named(wm, wlr_output->name) && outputs_active(wm) > 0) {
+		output->off = true;
+		wlr_log(WLR_INFO, "new-wm: %s starts off: the config or `monitor off` "
+			"said so", wlr_output->name);
+		return;
+	}
+
+	if (!output_attach(wm, output)) {
+		wl_list_remove(&output->request_state.link);
+		wl_list_remove(&output->destroy.link);
+		wl_list_remove(&output->commit.link);
+		wl_list_remove(&output->frame.link);
+		wl_list_remove(&output->link);
+		if (output->background_tree != NULL) {
+			wlr_scene_node_destroy(&output->background_tree->node);
+		}
+		free(output);
+		return;
+	}
+	output_enable(wm, output);
 
 	// An output that appears while the session runs is not a special case: the
 	// area its panels left, whatever was sized from its box, and the windows it
 	// takes are the same work the first one got at startup
 	arrange_layers(wm, wlr_output);
 	arrange(wm);
+
+	// A panel that stayed on only because it was the only screen goes dark now
+	// that there is another one, which is what its config line said all along
+	monitors_off_apply(wm);
 }
 
 void handle_new_output(struct wl_listener *listener, void *data) {

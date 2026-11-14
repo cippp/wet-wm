@@ -156,6 +156,17 @@ bind super+space = layout float
 bind ctrl+shift+e = spawn foot -e vim
 # bind XF86AudioRaiseVolume = spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+
 
+# Outputs to keep dark, one per line: `monitor = <output name> off`, the same
+# words the channel's `monitor` command takes, with the name `outputs` reports
+# (`eDP-1`, `HDMI-A-1`). The panel is switched off, not removed: it leaves the
+# layout, so its windows are tiled on the screens that are left, and the pointer
+# cannot walk into it. `monitor eDP-1 on` brings it back, and a screen switched
+# off this way stays off when it comes back on a cable — taking the line out of
+# this file or running the command is what turns it on again. The last screen
+# that is drawing is never switched off: a compositor with no output has no
+# windows either.
+# monitor = eDP-1 off
+
 # Programs that start with the compositor, one per line, in this order. They run
 # once, when the compositor's socket exists; `reload` reads the lines again but
 # does not run them a second time.

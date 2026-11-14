@@ -455,6 +455,7 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "output_mode", cmd_output_mode, &wm);
 	control_add_command(wm.control, "remove_output", cmd_remove_output, &wm);
 	control_add_command(wm.control, "place", cmd_place, &wm);
+	control_add_command(wm.control, "monitor", cmd_monitor, &wm);
 	control_add_command(wm.control, "output_scale", cmd_output_scale, &wm);
 	// The harness and the old scenarios say dump_framebuffer; a scenario written
 	// for this project should not have to

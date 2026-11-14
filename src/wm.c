@@ -787,10 +787,9 @@ struct output *output_of_client(struct wm *wm, struct client *client) {
 			return output;
 		}
 	}
-	if (wl_list_empty(&wm->outputs)) {
-		return NULL;
-	}
-	return wl_container_of(wm->outputs.next, output, link);
+	// Nothing on the layout: the first output that is drawing, because an
+	// output that was switched off would take the window where nothing shows it
+	return first_output(wm);
 }
 
 /* The box both layouts place in: the usable area once a layer surface has
@@ -1260,6 +1259,10 @@ void arrange(struct wm *wm) {
 	}
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->off) {
+			// Nothing is drawn there, so no window belongs on it
+			continue;
+		}
 		if (workspace->layout == LAYOUT_MONOCLE) {
 			arrange_monocle(wm, output);
 		} else {

@@ -41,8 +41,8 @@ void handle_popup_initial_commit(struct wl_listener *listener,
 
 	// Constrained to the first output: a popup asked for off-screen would stay
 	// there otherwise, and a scenario compares pixels inside the frame
-	if (!wl_list_empty(&wm->outputs)) {
-		struct output *output = wl_container_of(wm->outputs.next, output, link);
+	struct output *output = first_output(wm);
+	if (output != NULL) {
 		struct wlr_box box = { 0, 0, output->wlr_output->width,
 			output->wlr_output->height };
 		wlr_xdg_popup_unconstrain_from_box(watch->popup, &box);

@@ -27,10 +27,10 @@ bool client_visible(struct wm *wm, struct client *client) {
  * nothing, so this is called on each commit — notify_scale() does nothing when
  * the value has not moved. */
 void notify_preferred_scale(struct wm *wm, struct wlr_surface *surface) {
-	if (wl_list_empty(&wm->outputs)) {
+	struct output *output = first_output(wm);
+	if (output == NULL) {
 		return;
 	}
-	struct output *output = wl_container_of(wm->outputs.next, output, link);
 	wlr_fractional_scale_v1_notify_scale(surface, output->wlr_output->scale);
 }
 

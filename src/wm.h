@@ -120,6 +120,11 @@ struct output {
 	// Empty until the first arrange, and then the whole output
 	struct wlr_box usable;
 
+	// Switched off by `monitor <name> off` or by the config: out of the layout
+	// and out of the scene, so nothing is drawn on it and the pointer cannot
+	// reach it, and still here — `on` puts it back in its place in the order
+	bool off;
+
 	// Where the output sits in the layout, as of the last time it was placed.
 	// Compared on every frame commit: an output whose size changed (a mode set)
 	// is put back in the layout, or it would keep the place `add_auto` gave it
@@ -133,6 +138,9 @@ struct output {
 	struct wl_listener frame;
 	struct wl_listener commit;
 	struct wl_listener destroy;
+	// The session asking for the panel back, after a VT switch for instance:
+	// an output that was switched off by name stays off
+	struct wl_listener request_state;
 
 	struct wl_list link; // wm.outputs
 };
@@ -350,6 +358,11 @@ struct keybinding {
  * long one of their command lines may be */
 #define MAX_AUTOSTART 16
 
+/* How many outputs may be switched off by name — the config's `monitor` lines
+ * and the channel's commands together — and how long a name may be */
+#define MAX_MONITORS 8
+#define MONITOR_NAME 64
+
 /* How the windows are placed: dwl's three. A scenario starts in FLOAT, which is
  * what every other scenario and the fixture rely on — the size the client asked
  * for, one cascade step per window; TILE is arrange_output()'s master column and
@@ -422,6 +435,9 @@ struct config {
 	// file gives them
 	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
 	int autostart_count;
+	// `monitor = <name> off`: the outputs that are to stay dark, one line each
+	char monitors_off[MAX_MONITORS][MONITOR_NAME];
+	int monitors_off_count;
 };
 
 /* How the config file looked when it was last read. The watcher compares this
@@ -535,6 +551,12 @@ struct wm {
 	// list but does not run it again
 	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
 	int autostart_count;
+	// The outputs switched off by name: the config's `monitor` lines and the
+	// channel's `monitor off`. A name stays here while the output does not draw,
+	// so one that comes back on a cable starts switched off, and `monitor on` is
+	// what takes it out
+	char monitors_off[MAX_MONITORS][MONITOR_NAME];
+	int monitors_off_count;
 	// The WM's modifier held, from the keyboard's modifiers: a drag needs it, and
 	// the device path reads it from the same place a keybinding does
 	bool mod_held;
@@ -832,6 +854,19 @@ void handle_output_destroy(struct wl_listener *listener, void *data);
 void wallpaper_apply(struct wm *wm, struct wallpaper *next);
 void add_output(struct wm *wm, struct wlr_output *wlr_output);
 void handle_new_output(struct wl_listener *listener, void *data);
+// `monitor <name> off`: out of the layout and out of the scene, still here
+bool output_set_off(struct wm *wm, struct output *output, bool off);
+// Whether that name is one the session keeps switched off, on this run or in
+// the config file. An output that comes back on a cable starts from here
+bool monitor_off_named(struct wm *wm, const char *name);
+void monitor_off_name_set(struct wm *wm, const char *name, bool off);
+// Switches off the outputs the names above ask for, as far as another screen is
+// left to draw: what a config line does at startup and on a reload, and what a
+// `monitor on` does not undo
+void monitors_off_apply(struct wm *wm);
+// The first output that draws: what a command reaches for when nothing names
+// one, because an output that is off commits no frames
+struct output *first_output(struct wm *wm);
 
 /* effects.c */
 void set_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
@@ -973,6 +1008,7 @@ void cmd_remove_output(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_output_mode(struct control *control, int argc, char **argv,
 		void *data);
+void cmd_monitor(struct control *control, int argc, char **argv, void *data);
 
 /* effects.c */
 void mark_blur_caches_dirty(struct wm *wm);

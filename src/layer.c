@@ -154,11 +154,13 @@ void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 	struct wlr_layer_surface_v1 *ls = data;
 
 	if (ls->output == NULL) {
-		if (wl_list_empty(&wm->outputs)) {
+		// A bar with nowhere to go goes on a screen that is drawing, not on one
+		// that is switched off
+		struct output *output = first_output(wm);
+		if (output == NULL) {
 			wlr_layer_surface_v1_destroy(ls);
 			return;
 		}
-		struct output *output = wl_container_of(wm->outputs.next, output, link);
 		ls->output = output->wlr_output;
 	}
 
