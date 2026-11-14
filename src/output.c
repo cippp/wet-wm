@@ -477,6 +477,20 @@ static void output_enable(struct wm *wm, struct output *output) {
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	wlr_output_state_set_enabled(&state, true);
+	// A panel that came back on a cable is a new output with no mode at all, and
+	// wlroots will not enable one: it answers "Tried to enable an output with a
+	// zero mode" and the commit fails, which on a hotplug is a screen that stays
+	// black while the compositor believes it did what it was asked. A hotplug
+	// asks for a modeset and nothing else, so the mode is chosen here — the
+	// preferred one, which is the answer dwl gives a monitor nobody configured.
+	// An output that already has a mode (a panel coming back from `monitor off`,
+	// which keeps its current mode through the DPMS commit) keeps it.
+	if (wlr_output->current_mode == NULL && wlr_output->width == 0) {
+		struct wlr_output_mode *mode = wlr_output_preferred_mode(wlr_output);
+		if (mode != NULL) {
+			wlr_output_state_set_mode(&state, mode);
+		}
+	}
 	// A mode with no refresh rate is a mode a client cannot turn into a frame
 	// interval: GTK4 computes a second in picoseconds over the refresh rate in
 	// mHz and, handed a zero, dies on the division (SIGFPE, which is how ghostty
