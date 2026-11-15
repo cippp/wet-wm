@@ -236,6 +236,14 @@ def main():
         if "disabled" not in output_line(compositor, second):
             raise fx.ScenarioError("the config says %s stays off, and it is %r"
                                    % (second, output_line(compositor, second)))
+        # ...and dark on the connector itself, not only out of the layout: a
+        # screen that is "not drawn" is still scanning out whatever the console
+        # left there, which on a laptop panel is the tty it booted on
+        dpms = compositor.ok("output_dpms %s" % second)
+        if dpms != ["output %s off" % second]:
+            raise fx.ScenarioError("the config says %s stays off, and its "
+                                   "connector is %r: the panel would still show "
+                                   "the console" % (second, dpms))
         # Nothing of it is drawn, so there is nothing to capture
         refused(compositor, "dump %s %s"
                 % (second, os.path.join(directory, "off.ppm")),

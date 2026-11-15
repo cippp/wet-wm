@@ -18,9 +18,10 @@ The assertions are each one property of the match:
 * `key ctrl+t` is refused, the same binding without the Alt it asked for;
 * `key ctrl+shift+e` runs the file's `bind ctrl+shift+e`, and the window is on
   screen — a binding that needs no WM modifier is still a binding;
-* and the file's `bind XF86AudioMute` — a key with no modifier at all — is
-  accepted, which the other assertions prove: the file is applied as a whole, so
-  a parser that refused a bare key would take every key in it with it.
+* and the file's `bind alt+Return` is the key on Alt+Return, not the default
+  `Return = zoom` the `mod` line moved onto it — the file is read before `mod`
+  moves the defaults, so the two are the same key only afterwards, and a default
+  that kept the key would be the binding a person thinks is broken.
 
 A second compositor is started from a file that names a modifier no keyboard
 has: the whole file is refused with a line naming the word, and the compositor
@@ -45,6 +46,7 @@ WIN_W, WIN_H = 120, 100
 
 BACKGROUND = (0, 255, 0)
 RED = (255, 0, 0)
+BLUE = (0, 0, 255)
 
 
 def write_config(directory, lines):
@@ -52,6 +54,16 @@ def write_config(directory, lines):
     with open(path, "w") as file:
         file.write("".join(line + "\n" for line in lines))
     return path
+
+
+def find(frame, colour):
+    """Whether the capture has this colour anywhere: a window the WM spawned is
+    somewhere in the layout, and where is the layout's business."""
+    for y in range(0, HEIGHT, 2):
+        for x in range(0, WIDTH, 2):
+            if pixel(frame, x, y) == colour:
+                return True
+    return False
 
 
 def refused(compositor, key, what):
@@ -80,6 +92,8 @@ def main():
         "smart_border = 0",
         "bind ctrl+shift+e = spawn %s --size %dx%d --color ff0000"
         % (CLIENT, WIN_W, WIN_H),
+        # The default `Return = zoom` is on this key once `mod` has moved it
+        "bind alt+Return = spawn %s --size 90x70 --color 0000ff" % CLIENT,
         "bind alt+ctrl+t = workspace 4",
         # A key with no modifier at all: the channel cannot press it (its `key`
         # always starts from the WM's modifier unless it names the modifiers),
@@ -121,6 +135,20 @@ def main():
         # corner, so the focused colour is on its right edge
         check_pixel(frame, WIN_W + 1, 50, "the spawned window's border",
                     want=(0, 84, 120))
+
+        # A file line on a key the defaults have too: `mod = alt` moves the default
+        # `Return = zoom` onto Alt+Return, and the file binds that key itself. The
+        # file wins, so what comes up is its spawn and not a zoom
+        compositor.ok("key return")
+        for _ in range(100):
+            compositor.ok("settle")
+            frame = compositor.dump("-")
+            if find(frame, BLUE):
+                break
+        else:
+            raise fx.ScenarioError("key return: the file's binding did not run, "
+                                   "so the default `Return = zoom` still has the "
+                                   "key `mod` moved it to")
 
     # A file that names a modifier no keyboard has: refused, and the compositor
     # keeps its defaults (Super+Escape is still a key, Alt+Escape is not)

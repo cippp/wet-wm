@@ -1346,6 +1346,33 @@ void cmd_outputs(struct control *control, int argc, char **argv, void *data) {
 	control_reply_ok(control, argv[0]);
 }
 
+/*
+ * output_dpms <name>
+ *
+ * Whether the connector itself is on, which `outputs` cannot say: its line is
+ * about what the WM draws there, and an output that is "not drawn" can still be
+ * scanning out the console. This reads what the output was last committed with;
+ * on DRM it is the DPMS state of the panel.
+ */
+void cmd_output_dpms(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: %s <output>", argv[0]);
+		return;
+	}
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (strcmp(output->wlr_output->name, argv[1]) != 0) {
+			continue;
+		}
+		control_reply(control, "output %s %s\n", argv[1],
+			output->wlr_output->enabled ? "on" : "off");
+		control_reply_ok(control, argv[0]);
+		return;
+	}
+	control_reply_err(control, argv[0], "no output named %s", argv[1]);
+}
+
 static struct output *output_by_name(struct wm *wm, const char *name) {
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {

@@ -663,6 +663,20 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 		output->off = true;
 		wlr_log(WLR_INFO, "new-wm: %s starts off: the config or `monitor off` "
 			"said so", wlr_output->name);
+		// The panel has to go dark here too, and not only leave the layout: an
+		// output that was never enabled by this session is still scanning out
+		// whatever the console left on the connector, so a screen that is
+		// merely "not drawn" shows the tty it booted on. On DRM this is the
+		// same DPMS commit `monitor off` makes; on the fixture it is a commit
+		// nobody draws after
+		struct wlr_output_state state;
+		wlr_output_state_init(&state);
+		wlr_output_state_set_enabled(&state, false);
+		if (!wlr_output_commit_state(wlr_output, &state)) {
+			wlr_log(WLR_ERROR, "new-wm: cannot switch off the output %s",
+				wlr_output->name);
+		}
+		wlr_output_state_finish(&state);
 		return;
 	}
 

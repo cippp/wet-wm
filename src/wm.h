@@ -1091,6 +1091,7 @@ void cmd_animate(struct control *control, int argc, char **argv, void *data);
 void cmd_animation_clock(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_outputs(struct control *control, int argc, char **argv, void *data);
+void cmd_output_dpms(struct control *control, int argc, char **argv, void *data);
 void cmd_quit(struct control *control, int argc, char **argv, void *data);
 
 /* wm.c */

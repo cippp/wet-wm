@@ -410,6 +410,7 @@ int main(int argc, char **argv) {
 		goto error_allocator;
 	}
 	control_add_command(wm.control, "outputs", cmd_outputs, &wm);
+	control_add_command(wm.control, "output_dpms", cmd_output_dpms, &wm);
 	control_add_command(wm.control, "spawn_client", cmd_spawn_client, &wm);
 	control_add_command(wm.control, "settle", cmd_settle, &wm);
 	control_add_command(wm.control, "move", cmd_move, &wm);

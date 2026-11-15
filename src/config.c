@@ -181,6 +181,20 @@ static bool binding_put(struct config *config, const struct keybinding *binding,
 	return true;
 }
 
+/* True when a binding the file wrote names the same modifiers and key. The
+ * defaults are written with Super and only moved to `mod` later, so this is
+ * what says a default and a file line are one key after that move. */
+static bool binding_shadowed(const struct keybinding *bindings, int count,
+		const struct keybinding *binding) {
+	for (int i = 0; i < count; i++) {
+		if (bindings[i].from_file && bindings[i].sym == binding->sym
+				&& bindings[i].mods == binding->mods) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /* One row per action: the word the file writes, the action, and what follows it.
  * One table for both directions — parsing, and describing a binding back to the
  * person in a warning — so the two cannot drift. */
@@ -934,6 +948,21 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 			wm->bindings[i].mods = (wm->bindings[i].mods
 				& ~WLR_MODIFIER_LOGO) | wm->mod_key;
 		}
+	}
+	// ...and a default the file now names has to go with its key. The file is
+	// read before `mod` moves the defaults, so `mod = alt` and
+	// `bind alt+Return = spawn foot` are two keys at parse time and one key
+	// afterwards; the file's line is the one that means it, and without this
+	// pass the default `Return = zoom` is earlier in the table and wins.
+	for (int i = 0; i < wm->binding_count; ) {
+		if (!wm->bindings[i].from_file && binding_shadowed(wm->bindings,
+				wm->binding_count, &wm->bindings[i])) {
+			memmove(&wm->bindings[i], &wm->bindings[i + 1],
+				(size_t)(wm->binding_count - i - 1) * sizeof(*wm->bindings));
+			wm->binding_count--;
+			continue;
+		}
+		i++;
 	}
 	memcpy(wm->autostart, config->autostart, sizeof(wm->autostart));
 	wm->autostart_count = config->autostart_count;
