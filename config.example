@@ -43,14 +43,19 @@ layout = tile
 # `checker <cell> <a> <b>`, the pattern the scenarios measure;
 # `gradient <angle> <a> <b>`, the angle CSS's (clockwise, 0 pointing up); or a
 # path to a picture, `.png`, `.jpg` or `.jpeg` (which need the decoders:
-# -Dwallpaper). The picture is drawn cover-style: scaled to the output and
-# cropped from its middle, so it keeps its aspect and leaves no band empty. `~`
-# is the home directory, and a path that cannot be read is reported while the
-# colour under it stays.
+# -Dwallpaper). A picture says how it meets the screen: `cover` (the default,
+# also for a bare path) scales it to fill and crops the middle; `contain` fits it
+# whole and centred, the colour under it showing in the bands; `stretch` fills the
+# screen and does not keep the aspect; `tile` repeats it at its native size from
+# the top left. `~` is the home directory, and a path that cannot be read is
+# reported while the colour under it stays.
 background = #fe1e2e
 # background = gradient 135 #1e1e2e #45475a
 # background = ~/Pictures/wallhaven-ml136k.png
 # background = ~/Pictures/wallhaven-ml136k.jpg
+# background = contain ~/Pictures/portrait.jpg
+# background = stretch ~/Pictures/wallhaven-ml136k.png
+# background = tile ~/Pictures/pattern.png
 
 # A window's border, drawn outside it: the ring that says who has the focus.
 # 0 means no border. Default 4.

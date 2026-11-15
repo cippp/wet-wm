@@ -28,6 +28,7 @@
 #include <stdint.h>
 
 struct wlr_box;
+struct wlr_fbox;
 struct wlr_scene_node;
 struct wlr_scene_tree;
 
@@ -36,6 +37,20 @@ enum background_kind {
 	BACKGROUND_CHECKER,
 	BACKGROUND_GRADIENT,
 	BACKGROUND_IMAGE,
+};
+
+/* How a picture meets the output's box. `cover` is the default because it is what
+a wallpaper usually wants — no band of the screen empty — and the others are
+named the way a person names them rather than by their geometry. */
+enum background_fit {
+	// Scaled to cover the box and cropped from its middle: the aspect is kept
+	BACKGROUND_COVER,
+	// The whole picture, as large as fits, centred: the colour shows in the bands
+	BACKGROUND_CONTAIN,
+	// The box exactly, eked out in both directions: the aspect is not kept
+	BACKGROUND_STRETCH,
+	// Native size, repeated from the top left: what a pattern wallpaper wants
+	BACKGROUND_TILE,
 };
 
 /* What a config file or the channel asked for, before anything is drawn: the
@@ -54,6 +69,8 @@ struct background_setting {
 	float angle;
 	// image: the path, as the file wrote it (`~` is the home directory)
 	char path[PATH_MAX];
+	// image: how it meets the output
+	enum background_fit fit;
 };
 
 /* The backdrop itself, ready to draw: the setting plus the pixels of an image. */
@@ -66,6 +83,8 @@ struct background {
 	// other kinds. Owned here, freed by background_fini()
 	uint32_t *pixels;
 	int width, height;
+	// image: how it meets an output's box
+	enum background_fit fit;
 };
 
 void background_solid(struct background *background, uint32_t color);
@@ -99,5 +118,15 @@ void background_fini(struct background *background);
  * for a gradient, a scene buffer for anything with pixels. */
 struct wlr_scene_node *background_create(const struct background *background,
 		struct wlr_scene_tree *parent, const struct wlr_box *box);
+
+/* Where a picture goes for a fit mode, as the scene wants it: `dest` is the
+ * rectangle on the screen (relative to the box) and `source` the part of the
+ * picture in it, both in the box's own coordinates. `BACKGROUND_TILE` is not here
+ * — a tile is generated as a buffer the box's size, so it is the whole picture
+ * into the whole box. Exposed for the unit test: the arithmetic of `cover` and
+ * `contain` is where a stretched or a cropped-wrong picture comes from, and it
+ * needs no renderer to check. */
+void background_fit_rects(const struct background *background,
+		const struct wlr_box *box, struct wlr_box *dest, struct wlr_fbox *source);
 
 #endif

@@ -402,6 +402,28 @@ static bool parse_int(const char *text, int min, int max, int *out) {
 	return true;
 }
 
+/* The four ways a picture meets the output, as the key writes them. `cover` is
+ * also the default for a bare path, which is what a file written before this
+ * existed means. */
+static bool parse_fit(const char *word, enum background_fit *fit) {
+	static const struct {
+		const char *name;
+		enum background_fit fit;
+	} fits[] = {
+		{ "cover", BACKGROUND_COVER },
+		{ "contain", BACKGROUND_CONTAIN },
+		{ "stretch", BACKGROUND_STRETCH },
+		{ "tile", BACKGROUND_TILE },
+	};
+	for (size_t i = 0; i < sizeof(fits) / sizeof(fits[0]); i++) {
+		if (strcmp(word, fits[i].name) == 0) {
+			*fit = fits[i].fit;
+			return true;
+		}
+	}
+	return false;
+}
+
 /* A value that is a picture and not a typo: a path has a slash, or a picture's
  * extension (the ones the decoders take). Anything else that is not a colour is an
  * error — a mangled colour must not become a file name, and a file name that is
@@ -729,6 +751,7 @@ bool config_parse(const char *path, struct config *config, char *err,
 			// this parse, so a file naming a picture the build cannot read still
 			// applies
 			char word[32] = "";
+			enum background_fit fit = BACKGROUND_COVER;
 			int fields = sscanf(value, "%31s", word);
 			if (fields == 1 && strcmp(word, "checker") == 0) {
 				int cell = 0;
@@ -763,6 +786,24 @@ bool config_parse(const char *path, struct config *config, char *err,
 						"background = gradient <degrees 0..360> <#RRGGBB> "
 						"<#RRGGBB>");
 				}
+			} else if (fields == 1 && parse_fit(word, &fit)) {
+				// A picture and how it meets the screen: `background = contain
+				// ~/pictures/wall.png`. The whole value after the word is the path,
+				// so a picture with a space in its name is still a path
+				const char *rest = value + strlen(word);
+				while (*rest == ' ' || *rest == '\t') {
+					rest++;
+				}
+				if (looks_like_path(rest) && strlen(rest) < PATH_MAX) {
+					config->background.kind = BACKGROUND_IMAGE;
+					config->background.fit = fit;
+					snprintf(config->background.path,
+						sizeof(config->background.path), "%s", rest);
+					good = true;
+				} else {
+					snprintf(detail, sizeof(detail),
+						"background = <cover|contain|stretch|tile> <picture>");
+				}
 			} else {
 				uint32_t color = 0;
 				if (value[0] != '\0' && parse_color(value, &color)) {
@@ -771,13 +812,15 @@ bool config_parse(const char *path, struct config *config, char *err,
 					good = true;
 				} else if (looks_like_path(value) && strlen(value) < PATH_MAX) {
 					config->background.kind = BACKGROUND_IMAGE;
+					config->background.fit = BACKGROUND_COVER;
 					snprintf(config->background.path,
 						sizeof(config->background.path), "%s", value);
 					good = true;
 				} else {
 					snprintf(detail, sizeof(detail),
 						"background = <#RRGGBB> | checker <cell> <a> <b> | "
-						"gradient <angle> <a> <b> | <png file>");
+						"gradient <angle> <a> <b> | [cover|contain|stretch|tile] "
+						"<picture>");
 					good = false;
 				}
 			}

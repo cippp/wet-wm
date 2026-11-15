@@ -436,22 +436,61 @@ bool background_jpeg(const void *data, size_t len, struct background *background
 #endif
 }
 
-/* The image scaled to the output and cropped from the middle: the smaller of the
- * two scales covers the box, and the source box is what is left of the picture —
- * so the aspect is kept and no band of the screen is empty. */
-static struct wlr_fbox cover_box(const struct background *background,
-		const struct wlr_box *box) {
+void background_fit_rects(const struct background *background,
+		const struct wlr_box *box, struct wlr_box *dest,
+		struct wlr_fbox *source) {
+	*dest = (struct wlr_box){ .x = 0, .y = 0,
+		.width = box->width, .height = box->height };
+	*source = (struct wlr_fbox){ .x = 0, .y = 0,
+		.width = background->width, .height = background->height };
+	if (background->pixels == NULL || background->width <= 0
+			|| background->height <= 0) {
+		return;
+	}
+
 	double scale_x = (double)box->width / background->width;
 	double scale_y = (double)box->height / background->height;
-	double scale = scale_x > scale_y ? scale_x : scale_y;
-	double width = box->width / scale;
-	double height = box->height / scale;
-	return (struct wlr_fbox){
-		.x = (background->width - width) / 2.0,
-		.y = (background->height - height) / 2.0,
-		.width = width,
-		.height = height,
-	};
+	switch (background->fit) {
+	case BACKGROUND_STRETCH:
+	case BACKGROUND_TILE:
+		// A stretch is the box with the whole picture in it; a tile is drawn as
+		// a buffer already the box's size, so both are the plain rectangle
+		return;
+	case BACKGROUND_COVER: {
+		// The bigger of the two scales covers the box, and the source is what is
+		// left of the picture — the aspect is kept and no band is empty
+		double scale = scale_x > scale_y ? scale_x : scale_y;
+		double width = box->width / scale;
+		double height = box->height / scale;
+		*source = (struct wlr_fbox){
+			.x = (background->width - width) / 2.0,
+			.y = (background->height - height) / 2.0,
+			.width = width,
+			.height = height,
+		};
+		return;
+	}
+	case BACKGROUND_CONTAIN: {
+		// The smaller of the two scales fits it whole, centred: the bands are the
+		// colour under the picture, which is exactly what the fallback is
+		double scale = scale_x < scale_y ? scale_x : scale_y;
+		int width = (int)(background->width * scale + 0.5);
+		int height = (int)(background->height * scale + 0.5);
+		if (width > box->width) {
+			width = box->width;
+		}
+		if (height > box->height) {
+			height = box->height;
+		}
+		*dest = (struct wlr_box){
+			.x = (box->width - width) / 2,
+			.y = (box->height - height) / 2,
+			.width = width,
+			.height = height,
+		};
+		return;
+	}
+	}
 }
 
 /* A gradient is a scene rect, not a buffer: the GPU draws it, and the fork's
@@ -497,6 +536,29 @@ struct wlr_scene_node *background_create(const struct background *background,
 		return background_create_gradient(background, parent, box);
 	}
 
+	// A picture is one node, except when it is contained: the bands it leaves
+	// are the colour under it, so the two nodes go in a tree of their own —
+	// destroyed together by whoever destroys what this returns
+	struct wlr_scene_tree *tree = parent;
+	bool contained = background->pixels != NULL
+		&& background->fit == BACKGROUND_CONTAIN;
+	if (contained) {
+		tree = wlr_scene_tree_create(parent);
+		if (tree == NULL) {
+			return NULL;
+		}
+		wlr_scene_node_set_position(&tree->node, box->x, box->y);
+		const float color[4] = {
+			color_channel(background->a, 16), color_channel(background->a, 8),
+			color_channel(background->a, 0), 1.0f,
+		};
+		if (wlr_scene_rect_create(tree, box->width, box->height, color)
+				== NULL) {
+			wlr_scene_node_destroy(&tree->node);
+			return NULL;
+		}
+	}
+
 	struct background_buffer *buffer = calloc(1, sizeof(*buffer));
 	if (buffer == NULL) {
 		return NULL;
@@ -504,13 +566,40 @@ struct wlr_scene_node *background_create(const struct background *background,
 
 	int width = box->width;
 	int height = box->height;
-	if (background->pixels != NULL) {
+	bool tiled = background->pixels != NULL
+		&& background->fit == BACKGROUND_TILE;
+	if (background->pixels != NULL && !tiled) {
 		// Shared, not copied: one decoding, one buffer per output, and the
 		// scene scales it
 		buffer->pixels = background->pixels;
 		buffer->stride = (size_t)background->width * 4;
 		width = background->width;
 		height = background->height;
+	} else if (tiled) {
+		// A tile is the one fit the scene cannot draw by itself: it repeats, and
+		// a scene buffer is one draw. The repetition is written once per output,
+		// into a buffer the size of the box, which is what the checker does too
+		buffer->stride = (size_t)box->width * 4;
+		buffer->pixels = malloc(buffer->stride * (size_t)box->height);
+		if (buffer->pixels == NULL) {
+			free(buffer);
+			if (contained) {
+				wlr_scene_node_destroy(&tree->node);
+			}
+			return NULL;
+		}
+		buffer->owned = true;
+		int image_width = background->width;
+		int image_height = background->height;
+		for (int y = 0; y < box->height; y++) {
+			uint32_t *row = (uint32_t *)((char *)buffer->pixels
+				+ (size_t)y * buffer->stride);
+			const uint32_t *from = background->pixels
+				+ (size_t)(y % image_height) * image_width;
+			for (int x = 0; x < box->width; x++) {
+				row[x] = from[x % image_width];
+			}
+		}
 	} else {
 		buffer->stride = (size_t)box->width * 4;
 		buffer->pixels = malloc(buffer->stride * (size_t)box->height);
@@ -531,20 +620,36 @@ struct wlr_scene_node *background_create(const struct background *background,
 	}
 	wlr_buffer_init(&buffer->base, &background_buffer_impl, width, height);
 
-	struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_create(parent,
+	struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_create(tree,
 		&buffer->base);
 	// The scene holds its own reference from here on
 	wlr_buffer_drop(&buffer->base);
 	if (scene_buffer == NULL) {
+		if (contained) {
+			wlr_scene_node_destroy(&tree->node);
+		}
 		return NULL;
 	}
 
 	if (background->pixels != NULL) {
-		struct wlr_fbox source = cover_box(background, box);
+		struct wlr_box dest = {0};
+		struct wlr_fbox source = {0};
+		background_fit_rects(background, box, &dest, &source);
+		if (tiled) {
+			// The buffer is the tiled box, not the picture: sampling all of it is
+			// what draws the repetition, and 1:1 means no scaling at all
+			source = (struct wlr_fbox){ .x = 0, .y = 0,
+				.width = width, .height = height };
+		}
 		wlr_scene_buffer_set_source_box(scene_buffer, &source);
-		wlr_scene_buffer_set_dest_size(scene_buffer, box->width, box->height);
+		wlr_scene_buffer_set_dest_size(scene_buffer, dest.width, dest.height);
+		// The tree is already at the box, so the picture sits at its place in it
+		wlr_scene_node_set_position(&scene_buffer->node,
+			contained ? dest.x : box->x, contained ? dest.y : box->y);
+	} else {
+		wlr_scene_node_set_position(&scene_buffer->node, box->x, box->y);
 	}
-	wlr_scene_node_set_position(&scene_buffer->node, box->x, box->y);
-	wlr_scene_node_lower_to_bottom(&scene_buffer->node);
-	return &scene_buffer->node;
+	struct wlr_scene_node *node = contained ? &tree->node : &scene_buffer->node;
+	wlr_scene_node_lower_to_bottom(node);
+	return node;
 }

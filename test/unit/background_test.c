@@ -21,6 +21,8 @@
 
 #include "background.h"
 
+#include <wlr/util/box.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -240,6 +242,71 @@ static void test_decode_jpeg(void) {
 #endif
 }
 
+/* How a picture meets the box, with no renderer in the way. `cover` crops the
+ * source from the middle, `contain` shrinks the dest and centres it, `stretch`
+ * takes the box and the whole picture. */
+static bool near(double a, double b) {
+	double d = a - b;
+	return d < 0.001 && d > -0.001;
+}
+
+static void test_fit(void) {
+	/* 400x100 in 800x600: twice as wide and six times as tall as it needs */
+	struct background wide = {0};
+	wide.width = 400;
+	wide.height = 100;
+	wide.pixels = (uint32_t *)"pixels";
+	struct wlr_box box = { .x = 40, .y = 20, .width = 800, .height = 600 };
+	struct wlr_box dest = {0};
+	struct wlr_fbox source = {0};
+
+	wide.fit = BACKGROUND_COVER;
+	background_fit_rects(&wide, &box, &dest, &source);
+	CHECK("cover is the whole box",
+			dest.x == 0 && dest.y == 0 && dest.width == 800 && dest.height == 600);
+	CHECK("cover crops the sides to keep the aspect",
+			near(source.width, 800.0 / 6.0) && near(source.height, 100.0)
+			&& near(source.x, (400.0 - 800.0 / 6.0) / 2.0) && near(source.y, 0.0));
+
+	wide.fit = BACKGROUND_CONTAIN;
+	background_fit_rects(&wide, &box, &dest, &source);
+	CHECK("contain is the picture at its own aspect",
+			dest.width == 800 && dest.height == 200);
+	CHECK("contain is centred in the box",
+			dest.x == 0 && dest.y == 200);
+	CHECK("contain takes the whole picture",
+			near(source.width, 400.0) && near(source.height, 100.0)
+			&& near(source.x, 0.0) && near(source.y, 0.0));
+
+	wide.fit = BACKGROUND_STRETCH;
+	background_fit_rects(&wide, &box, &dest, &source);
+	CHECK("stretch is the whole box and the whole picture",
+			dest.width == 800 && dest.height == 600 && dest.x == 0 && dest.y == 0
+			&& near(source.width, 400.0) && near(source.height, 100.0));
+
+	/* ...and a picture taller than it is wide: contain leaves bands at the sides */
+	struct background tall = {0};
+	tall.width = 100;
+	tall.height = 400;
+	tall.pixels = (uint32_t *)"pixels";
+	tall.fit = BACKGROUND_CONTAIN;
+	background_fit_rects(&tall, &box, &dest, &source);
+	CHECK("a tall picture fits in the height",
+			dest.height == 600 && dest.width == 150);
+	CHECK("and is centred across",
+			dest.x == 325 && dest.y == 0);
+
+	/* No pixels is not a picture: the box and nothing else, so a failed decode
+	 * cannot divide by zero */
+	struct background empty = {0};
+	empty.fit = BACKGROUND_CONTAIN;
+	background_fit_rects(&empty, &box, &dest, &source);
+	CHECK("an empty background is the box",
+			dest.width == 800 && dest.height == 600);
+	CHECK("and has no source to sample", near(source.width, 0.0)
+			&& near(source.height, 0.0));
+}
+
 /* The path's extension picks the decoder, and a format this build cannot read is
  * refused before the file is opened. */
 static void test_format_dispatch(void) {
@@ -313,6 +380,7 @@ int main(void) {
 	test_garbage();
 	test_decode_jpeg();
 	test_format_dispatch();
+	test_fit();
 
 	if (failures != 0) {
 		fprintf(stderr, "background: %d check(s) failed\n", failures);

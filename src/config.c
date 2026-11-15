@@ -176,6 +176,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 		break;
 	case BACKGROUND_IMAGE: {
 		background_solid(&next, setting->a);
+		next.fit = setting->fit;
 		char detail[256];
 		// A failed decode leaves the colour it started from: the picture is
 		// reported, the screen is not left black

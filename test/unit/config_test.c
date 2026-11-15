@@ -186,6 +186,67 @@ static void test_every_key(void) {
 
 /* A file is applied whole or not at all: the error names the line, and the
  * struct is left as the caller passed it in. */
+/* The one backdrop key: four kinds, and the four ways a picture meets the screen.
+ * The fit is part of the setting, so it has to survive the parse and reach the
+ * struct the compositor applies. A picture keeps the default colour in `a`: that
+ * is what a `contain` band shows and what a path that cannot be read falls back
+ * to, so the parse must not zero it. */
+static void test_background_key(void) {
+	struct {
+		const char *text;
+		const char *what;
+		enum background_kind kind;
+		enum background_fit fit;
+		const char *path;
+		uint32_t a, b;
+		int cell;
+	} cases[] = {
+		{ "background = #123456\n", "a colour", BACKGROUND_SOLID,
+				BACKGROUND_COVER, "", 0x123456, 0, 0 },
+		{ "background = checker 8 112233 445566\n", "a checker",
+				BACKGROUND_CHECKER, BACKGROUND_COVER, "", 0x112233, 0x445566, 8 },
+		{ "background = gradient 90 000000 ffffff\n", "a gradient",
+				BACKGROUND_GRADIENT, BACKGROUND_COVER, "", 0, 0xffffff, 0 },
+		{ "background = /tmp/wall.png\n", "a bare path, which is cover",
+				BACKGROUND_IMAGE, BACKGROUND_COVER, "/tmp/wall.png", 0x00ff00,
+				0, 0 },
+		{ "background = cover /tmp/wall.png\n", "cover",
+				BACKGROUND_IMAGE, BACKGROUND_COVER, "/tmp/wall.png", 0x00ff00,
+				0, 0 },
+		{ "background = contain /tmp/wall.png\n", "contain",
+				BACKGROUND_IMAGE, BACKGROUND_CONTAIN, "/tmp/wall.png", 0x00ff00,
+				0, 0 },
+		{ "background = stretch /tmp/wall.jpg\n", "stretch",
+				BACKGROUND_IMAGE, BACKGROUND_STRETCH, "/tmp/wall.jpg", 0x00ff00,
+				0, 0 },
+		{ "background = tile ~/wall.jpeg\n", "tile, and `~` kept for the "
+				"decode to expand", BACKGROUND_IMAGE, BACKGROUND_TILE,
+				"~/wall.jpeg", 0x00ff00, 0, 0 },
+	};
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		char err[256] = "";
+		struct config config;
+		if (!parse(cases[i].text, &config, err, sizeof(err), NULL)) {
+			fprintf(stderr, "config: %s: %s\n", cases[i].what, err);
+			failures++;
+			continue;
+		}
+		const struct background_setting *background = &config.background;
+		if (background->kind != cases[i].kind || background->fit != cases[i].fit
+				|| background->a != cases[i].a
+				|| background->b != cases[i].b
+				|| background->cell != cases[i].cell
+				|| strcmp(background->path, cases[i].path) != 0) {
+			fprintf(stderr, "config: %s: kind %d fit %d a %06x b %06x cell %d "
+					"path \"%s\"\n", cases[i].what, background->kind,
+					background->fit, background->a, background->b,
+					background->cell, background->path);
+			failures++;
+		}
+	}
+}
+
 static void test_bad_lines(void) {
 	struct {
 		const char *text;
@@ -210,8 +271,11 @@ static void test_bad_lines(void) {
 				"line 1" },
 		{ "\n# a comment, then a line with no =\nno equals sign\n",
 				"a line with no =", "line 3" },
-		{ "wallpaper_color = notacolour\n", "a colour that is not one",
+		{ "background = notacolour\n", "a colour that is not one",
 				"line 1" },
+		{ "background = contain\n", "a fit with no picture", "line 1" },
+		{ "background = contain notacolour\n", "a fit with something that is "
+				"not a picture", "line 1" },
 	};
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -273,6 +337,7 @@ static void test_warnings(void) {
 int main(void) {
 	test_defaults();
 	test_every_key();
+	test_background_key();
 	test_bad_lines();
 	test_warnings();
 
