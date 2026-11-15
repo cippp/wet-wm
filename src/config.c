@@ -797,20 +797,21 @@ static bool config_parse(const char *path, struct config *config, char *err,
 			// the words are the ones the channel's `monitor` takes. `on` is what
 			// a config file means when it says nothing, so writing it is an error
 			// that says what the line should look like
-			char name[MONITOR_NAME] = {0};
+			char name[MONITOR_NAME_MAX] = {0};
 			char state[16] = {0};
 			int fields = sscanf(value, "%63s %15s", name, state);
-			good = fields == 2 && strcmp(state, "off") == 0
-				&& config->monitors_off_count < MAX_MONITORS;
-			if (good) {
-				snprintf(config->monitors_off[config->monitors_off_count++],
-					MONITOR_NAME, "%s", name);
-			} else if (config->monitors_off_count == MAX_MONITORS) {
-				snprintf(detail, sizeof(detail),
-					"more than %d monitor lines", MAX_MONITORS);
-			} else {
+			// The set says no when it is full, or when the name would not fit —
+			// a truncated name matches nothing, or the wrong output
+			if (fields != 2 || strcmp(state, "off") != 0) {
 				snprintf(detail, sizeof(detail),
 					"monitor = <output name> off");
+				good = false;
+			} else if (!monitor_names_set(&config->monitors_off, name, true)) {
+				snprintf(detail, sizeof(detail),
+					"more than %d monitor lines", MONITOR_NAMES_MAX);
+				good = false;
+			} else {
+				good = true;
 			}
 		} else if (strcmp(key, "rule") == 0) {
 			// `<app_id|*> "<title|*>" [float|tile] [workspace <n>]`: the app_id
@@ -975,8 +976,8 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// replug, and `monitor on` is what takes its name out. A name the file no
 	// longer has is left as it is — the file says what to switch off, and coming
 	// back on is a command
-	for (int i = 0; i < config->monitors_off_count; i++) {
-		monitor_off_name_set(wm, config->monitors_off[i], true);
+	for (int i = 0; i < config->monitors_off.count; i++) {
+		monitor_off_name_set(wm, config->monitors_off.names[i], true);
 	}
 	monitors_off_apply(wm);
 	// The cache is a node per output, not a value the renderer reads, so turning

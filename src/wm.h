@@ -32,6 +32,7 @@
 #include <wlr/backend.h>
 #include <wlr/backend/session.h>
 
+#include "monitor.h"
 #include "wallpaper.h"
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
@@ -368,11 +369,6 @@ struct keybinding {
  * long one of their command lines may be */
 #define MAX_AUTOSTART 16
 
-/* How many outputs may be switched off by name — the config's `monitor` lines
- * and the channel's commands together — and how long a name may be */
-#define MAX_MONITORS 8
-#define MONITOR_NAME 64
-
 // The rules a config file may carry, and the room a match has to share with the
 // longest app_id and title worth matching on (a browser's title is a page title,
 // and a page title is a sentence)
@@ -465,9 +461,9 @@ struct config {
 	// file gives them
 	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
 	int autostart_count;
-	// `monitor = <name> off`: the outputs that are to stay dark, one line each
-	char monitors_off[MAX_MONITORS][MONITOR_NAME];
-	int monitors_off_count;
+	// `monitor = <name> off`: the outputs that are to stay dark, one line each.
+	// The set, not a copy of the WM's: `lib/monitor` owns the names and the rules
+	struct monitor_names monitors_off;
 	// `rule = ...` lines, in the order the file gives them
 	struct rule rules[MAX_RULES];
 	int rules_count;
@@ -588,8 +584,7 @@ struct wm {
 	// channel's `monitor off`. A name stays here while the output does not draw,
 	// so one that comes back on a cable starts switched off, and `monitor on` is
 	// what takes it out
-	char monitors_off[MAX_MONITORS][MONITOR_NAME];
-	int monitors_off_count;
+	struct monitor_names monitors_off;
 	// The rules in force: read from the file and copied here by config_apply(),
 	// because a client that maps asks what to do with it and a reload is not a
 	// reason to walk the file again

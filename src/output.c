@@ -362,36 +362,11 @@ struct output *first_output(struct wm *wm) {
 }
 
 bool monitor_off_named(struct wm *wm, const char *name) {
-	for (int i = 0; i < wm->monitors_off_count; i++) {
-		if (strcmp(wm->monitors_off[i], name) == 0) {
-			return true;
-		}
-	}
-	return false;
+	return monitor_names_has(&wm->monitors_off, name);
 }
 
 void monitor_off_name_set(struct wm *wm, const char *name, bool off) {
-	int index = -1;
-	for (int i = 0; i < wm->monitors_off_count; i++) {
-		if (strcmp(wm->monitors_off[i], name) == 0) {
-			index = i;
-			break;
-		}
-	}
-	if (off) {
-		if (index >= 0 || wm->monitors_off_count >= MAX_MONITORS) {
-			return;
-		}
-		snprintf(wm->monitors_off[wm->monitors_off_count++], MONITOR_NAME,
-			"%s", name);
-	} else if (index >= 0) {
-		// The order is not a promise: the last name takes the hole (through a
-		// copy, because both strings are in the same array)
-		char last[MONITOR_NAME];
-		snprintf(last, sizeof(last), "%s",
-			wm->monitors_off[--wm->monitors_off_count]);
-		snprintf(wm->monitors_off[index], MONITOR_NAME, "%s", last);
-	}
+	monitor_names_set(&wm->monitors_off, name, off);
 }
 
 /* Where the outputs are, in the order they appeared: the oldest at 0,0 and each
@@ -498,11 +473,21 @@ static void output_enable(struct wm *wm, struct output *output) {
 	// preferred one, which is the answer dwl gives a monitor nobody configured.
 	// An output that already has a mode (a panel coming back from `monitor off`,
 	// which keeps its current mode through the DPMS commit) keeps it.
-	if (wlr_output->current_mode == NULL && wlr_output->width == 0) {
+	switch (monitor_mode_for(wlr_output->current_mode != NULL,
+			wlr_output->width, wlr_output->height, wlr_output->refresh)) {
+	case MONITOR_MODE_PREFERRED: {
 		struct wlr_output_mode *mode = wlr_output_preferred_mode(wlr_output);
 		if (mode != NULL) {
 			wlr_output_state_set_mode(&state, mode);
 		}
+		break;
+	}
+	case MONITOR_MODE_CUSTOM:
+		wlr_output_state_set_custom_mode(&state, wlr_output->width,
+			wlr_output->height, MONITOR_CUSTOM_REFRESH);
+		break;
+	case MONITOR_MODE_KEEP:
+		break;
 	}
 	// A mode with no refresh rate is a mode a client cannot turn into a frame
 	// interval: GTK4 computes a second in picoseconds over the refresh rate in
@@ -511,11 +496,6 @@ static void output_enable(struct wm *wm, struct output *output) {
 	// compositor above and that one may well report no refresh at all, so the
 	// rate is set here rather than trusted from it — 60 Hz is wlroots' own
 	// fallback, and clients see a mode they can use.
-	if (wlr_output->refresh == 0 && wlr_output->width > 0 &&
-			wlr_output->height > 0) {
-		wlr_output_state_set_custom_mode(&state, wlr_output->width,
-			wlr_output->height, 60000);
-	}
 	if (!wlr_output_commit_state(wlr_output, &state)) {
 		wlr_log(WLR_ERROR, "fx-test: cannot enable the output %s",
 			wlr_output->name);
@@ -539,7 +519,7 @@ bool output_set_off(struct wm *wm, struct output *output, bool off) {
 		return true;
 	}
 	if (off) {
-		if (outputs_active(wm) <= 1) {
+		if (monitor_off_refused(outputs_active(wm))) {
 			wlr_log(WLR_INFO, "new-wm: %s stays on: it is the only screen",
 				output->wlr_output->name);
 			return false;
@@ -581,11 +561,11 @@ bool output_set_off(struct wm *wm, struct output *output, bool off) {
 }
 
 void monitors_off_apply(struct wm *wm) {
-	for (int i = 0; i < wm->monitors_off_count; i++) {
+	for (int i = 0; i < wm->monitors_off.count; i++) {
 		struct output *output;
 		wl_list_for_each(output, &wm->outputs, link) {
-			if (strcmp(output->wlr_output->name, wm->monitors_off[i]) != 0
-					|| output->off) {
+			if (strcmp(output->wlr_output->name,
+					wm->monitors_off.names[i]) != 0 || output->off) {
 				continue;
 			}
 			// Refused for the screen that would leave the session blind
@@ -602,6 +582,10 @@ void monitors_off_apply(struct wm *wm) {
  * and the panel goes dark again as soon as another screen is there. */
 static void outputs_revive(struct wm *wm) {
 	struct output *output;
+	if (!monitor_should_revive(outputs_active(wm),
+			wm->monitors_off.count > 0)) {
+		return;
+	}
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (!output->off) {
 			continue;

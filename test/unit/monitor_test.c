@@ -1,0 +1,138 @@
+/*
+ * The rules of `monitor <name> off`, without a compositor.
+ *
+ * This is the test the split in `lib/monitor` exists for: the last-screen guard,
+ * the set of names and the mode a screen comes back with are decisions, so they
+ * are checked here in milliseconds instead of through a headless output that has
+ * to draw a frame first. `test/monitor_off.py` still covers the side effects —
+ * the DPMS commit, the layout, the panel coming back — and this one covers the
+ * cases that scenario cannot reach: a set that is full, a name that is not in it,
+ * a screen with no mode at all.
+ */
+
+#include "monitor.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int failures;
+
+#define CHECK(what, condition) do { \
+	if (!(condition)) { \
+		fprintf(stderr, "monitor: %s\n", what); \
+		failures++; \
+	} \
+} while (0)
+
+static void test_names(void) {
+	struct monitor_names set = {0};
+
+	CHECK("an empty set has nothing", !monitor_names_has(&set, "eDP-1"));
+
+	CHECK("a name goes in", monitor_names_set(&set, "eDP-1", true));
+	CHECK("the name is in the set", monitor_names_has(&set, "eDP-1"));
+	CHECK("one name, one entry", set.count == 1);
+
+	// The same request twice is not two entries: the config has a line and the
+	// channel a command, and both can name the same screen
+	CHECK("a name already in the set is accepted", monitor_names_set(&set,
+			"eDP-1", true));
+	CHECK("the second request does not duplicate", set.count == 1);
+
+	CHECK("a second name goes in", monitor_names_set(&set, "HDMI-A-1", true));
+	CHECK("two names", set.count == 2);
+
+	// Removing takes the last one into the hole, so the order is not a promise —
+	// what is promised is that the *other* name is still there
+	CHECK("one name comes out", monitor_names_set(&set, "eDP-1", false));
+	CHECK("the name is gone", !monitor_names_has(&set, "eDP-1"));
+	CHECK("the other one stays", monitor_names_has(&set, "HDMI-A-1"));
+	CHECK("one name left", set.count == 1);
+
+	// Forgetting a name that is not there is the state the caller asked for
+	CHECK("forgetting an absent name is accepted", monitor_names_set(&set,
+			"DP-9", false));
+	CHECK("nothing was added", set.count == 1);
+
+	struct monitor_names full = {0};
+	char name[MONITOR_NAME_MAX];
+	for (int i = 0; i < MONITOR_NAMES_MAX; i++) {
+		snprintf(name, sizeof(name), "OUT-%d", i);
+		CHECK("filling the set", monitor_names_set(&full, name, true));
+	}
+	CHECK("the set is full", full.count == MONITOR_NAMES_MAX);
+	CHECK("one more is refused", !monitor_names_set(&full, "OUT-extra", true));
+	CHECK("the refused name is not in it", !monitor_names_has(&full,
+			"OUT-extra"));
+	CHECK("the set did not grow", full.count == MONITOR_NAMES_MAX);
+	// ...and a name that is already in a full set is still accepted, because
+	// nothing has to be added
+	snprintf(name, sizeof(name), "OUT-0");
+	CHECK("a name in a full set is accepted", monitor_names_set(&full, name,
+			true));
+
+	// A name that would not fit is refused rather than cut: a truncated name
+	// would match nothing, or the wrong output
+	char too_long[MONITOR_NAME_MAX + 8];
+	memset(too_long, 'x', sizeof(too_long) - 1);
+	too_long[sizeof(too_long) - 1] = '\0';
+	struct monitor_names room = {0};
+	CHECK("an overlong name is refused", !monitor_names_set(&room, too_long,
+			true));
+	CHECK("nothing was recorded", room.count == 0);
+}
+
+static void test_guard(void) {
+	CHECK("the only screen stays on", monitor_off_refused(1));
+	CHECK("no screen at all is not a reason to switch one off",
+			monitor_off_refused(0));
+	CHECK("two screens: one may go", !monitor_off_refused(2));
+	CHECK("three screens: one may go", !monitor_off_refused(3));
+}
+
+static void test_revive(void) {
+	CHECK("nothing drawing, one off: it comes back",
+			monitor_should_revive(0, true));
+	CHECK("nothing drawing, none off: nothing to bring back",
+			!monitor_should_revive(0, false));
+	CHECK("something drawing: the off panel stays off",
+			!monitor_should_revive(1, true));
+}
+
+static void test_mode(void) {
+	// A panel coming back from `monitor off` keeps the mode it had
+	CHECK("a mode and a rate: keep it",
+			monitor_mode_for(true, 1920, 1080, 60000) == MONITOR_MODE_KEEP);
+	// A panel that came back on a cable: wlroots refuses to enable a zero mode
+	CHECK("no mode: ask for the preferred one",
+			monitor_mode_for(false, 0, 0, 0) == MONITOR_MODE_PREFERRED);
+	// ...but a size with no current mode is a headless output, not a panel that
+	// came back on a cable: headless has no modes at all, so a preferred one
+	// would be a no-op, and what it needs is the custom rate below
+	CHECK("no mode but a size: the custom rate, not a preferred mode",
+			monitor_mode_for(false, 1920, 1080, 0) == MONITOR_MODE_CUSTOM);
+	// A nested output takes its mode from the compositor above, which may report
+	// no refresh at all: GTK4 dies on the division, so the rate is set here
+	CHECK("a mode with no rate: a custom 60 Hz",
+			monitor_mode_for(true, 1920, 1080, 0) == MONITOR_MODE_CUSTOM);
+	// A current mode is what "keep" means, whatever the width says: there is a
+	// mode to commit, so nothing is asked for
+	CHECK("a current mode with no size: keep it",
+			monitor_mode_for(true, 0, 0, 0) == MONITOR_MODE_KEEP);
+	CHECK("the custom rate is 60 Hz", MONITOR_CUSTOM_REFRESH == 60000);
+}
+
+int main(void) {
+	test_names();
+	test_guard();
+	test_revive();
+	test_mode();
+
+	if (failures != 0) {
+		fprintf(stderr, "monitor: %d check(s) failed\n", failures);
+		return 1;
+	}
+	printf("monitor: the names, the last-screen guard, the revive and the mode "
+			"are the rules the WM applies\n");
+	return 0;
+}

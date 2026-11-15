@@ -88,15 +88,29 @@ sources = files(
 
 python3 = find_program('python3')
 
+subdir('lib')
+
 new_wm_exe = executable(
 	'new-wm',
 	sources,
 	layer_shell_server_header,
 	control_sources,
-	include_directories: include_directories('src', 'lib', control_dir),
+	include_directories: include_directories('src', 'lib', 'lib/monitor',
+		control_dir),
+	link_with: lib_monitor,
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
 		png_dep],
 )
+
+# The unit tests: no output, no client, no renderer — a compositor build without
+# `-Dtest_client` still runs these, which is the point of the split
+monitor_unit = executable(
+	'monitor_unit',
+	'test/unit/monitor_test.c',
+	include_directories: include_directories('lib/monitor'),
+	link_with: lib_monitor,
+)
+test('monitor_unit', monitor_unit, suite: 'unit')
 
 # The scenarios that need this compositor and not the fixture: the fixture has no
 # config file, so none of these can run there. The test client is fx-test's,
