@@ -5,7 +5,7 @@ The file is what a person copies to `~/.config/new-wm/config`, so a key that was
 renamed, a duplicate binding, or a value the parser refuses would be the first
 thing every new session reports. This scenario reads the shipped file, takes out
 the two kinds of line that would act on the machine it runs on (`exec`, which
-starts programs, and `wallpaper_path`, which reads a picture nobody has), and
+starts programs, and the picture in `background`, which nobody has), and
 starts the compositor with it: the log has to say the config was taken, and it
 has to say nothing about a line being refused or a key bound twice.
 
@@ -41,7 +41,7 @@ def example_lines(path):
         stripped = line.lstrip()
         if stripped.startswith("exec ") or stripped.startswith("exec="):
             continue
-        if stripped.startswith("wallpaper_path"):
+        if stripped.startswith("background = ") and "Pictures" in stripped:
             continue
         keep.append(line)
     return "".join(keep)

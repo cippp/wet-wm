@@ -34,7 +34,7 @@
 
 #include "config.h"
 #include "monitor.h"
-#include "wallpaper.h"
+#include "background.h"
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_data_device.h>
@@ -97,13 +97,13 @@ struct output {
 	struct wm *wm;
 	struct wlr_output *wlr_output;
 	struct wlr_scene_output *scene_output;
-	// The wallpaper's node, replaced when a scenario changes the pattern. It
+	// The backdrop's node, replaced when the config or a scenario names another. It
 	// lives in a tree of its own, so that replacing it cannot change the order
 	// of the scene nodes — the cached blur below sits directly above this tree
 	struct wlr_scene_tree *background_tree;
-	struct wlr_scene_buffer *background;
+	struct wlr_scene_node *background;
 	// The cached blurred backdrop, dwl's `blur_layer`: one node per output, above
-	// the wallpaper and below every window
+	// the backdrop and below every window
 	struct wlr_scene_optimized_blur *blur_cache;
 
 	// The part of the output the windows may use: the box minus what the layer
@@ -601,8 +601,8 @@ struct wm {
 	// false by `kill_wallpaper`: no backdrop at all, which is the state a blur
 	// cache has to notice — the screen is black, and a cache that kept the old
 	// wallpaper shows it as if nothing had happened
-	struct wallpaper wallpaper;
-	bool wallpaper_set;
+	struct background background;
+	bool background_set;
 	// Whether a window's blur samples the cached backdrop instead of re-blurring
 	// every frame (`blur_cache <0|1>`), which is dwl's default for a tiled window
 	bool blur_cache;
@@ -726,7 +726,7 @@ bool write_ppm(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
 void handle_output_commit(struct wl_listener *listener, void *data);
 void handle_output_destroy(struct wl_listener *listener, void *data);
 // Replaces the backdrop of every output, and takes what `next` owns
-void wallpaper_apply(struct wm *wm, struct wallpaper *next);
+void background_apply(struct wm *wm, struct background *next);
 void add_output(struct wm *wm, struct wlr_output *wlr_output);
 void handle_new_output(struct wl_listener *listener, void *data);
 // `monitor <name> off`: out of the layout and out of the scene, still here

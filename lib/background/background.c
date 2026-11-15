@@ -1,4 +1,4 @@
-#include "wallpaper.h"
+#include "background.h"
 
 #include <drm_fourcc.h>
 #include <errno.h>
@@ -15,62 +15,76 @@
 #include <png.h>
 #endif
 
+/* One channel of a 0xRRGGBB colour as a gradient wants it, in [0, 1]. */
+static float color_channel(uint32_t color, int shift) {
+	return (float)((color >> shift) & 0xff) / 255.0f;
+}
+
 /* The scene's buffers are the renderer's; a picture written by the CPU needs one
  * of its own. `owned` says whether the pixels go away with the buffer: a
  * generated pattern belongs to the one output it was drawn for, an image belongs
- * to the wallpaper and is shared by every output. */
-struct wallpaper_buffer {
+ * to the background and is shared by every output. */
+struct background_buffer {
 	struct wlr_buffer base;
 	uint32_t *pixels;
 	size_t stride;
 	bool owned;
 };
 
-static void wallpaper_buffer_destroy(struct wlr_buffer *wlr_buffer) {
-	struct wallpaper_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
+static void background_buffer_destroy(struct wlr_buffer *wlr_buffer) {
+	struct background_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
 	if (buffer->owned) {
 		free(buffer->pixels);
 	}
 	free(buffer);
 }
 
-static bool wallpaper_buffer_begin_data_ptr_access(
+static bool background_buffer_begin_data_ptr_access(
 		struct wlr_buffer *wlr_buffer, uint32_t flags, void **data,
 		uint32_t *format, size_t *stride) {
-	struct wallpaper_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
+	struct background_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
 	*data = buffer->pixels;
 	*format = DRM_FORMAT_XRGB8888;
 	*stride = buffer->stride;
 	return true;
 }
 
-static void wallpaper_buffer_end_data_ptr_access(struct wlr_buffer *wlr_buffer) {
+static void background_buffer_end_data_ptr_access(struct wlr_buffer *wlr_buffer) {
 }
 
-static const struct wlr_buffer_impl wallpaper_buffer_impl = {
-	.destroy = wallpaper_buffer_destroy,
-	.begin_data_ptr_access = wallpaper_buffer_begin_data_ptr_access,
-	.end_data_ptr_access = wallpaper_buffer_end_data_ptr_access,
+static const struct wlr_buffer_impl background_buffer_impl = {
+	.destroy = background_buffer_destroy,
+	.begin_data_ptr_access = background_buffer_begin_data_ptr_access,
+	.end_data_ptr_access = background_buffer_end_data_ptr_access,
 };
 
-void wallpaper_solid(struct wallpaper *wallpaper, uint32_t color) {
-	wallpaper_fini(wallpaper);
-	*wallpaper = (struct wallpaper){ .cell = 0, .a = color, .b = color };
+void background_solid(struct background *background, uint32_t color) {
+	background_fini(background);
+	*background = (struct background){
+		.kind = BACKGROUND_SOLID, .a = color, .b = color };
 }
 
-void wallpaper_checker(struct wallpaper *wallpaper, int cell, uint32_t a,
+void background_checker(struct background *background, int cell, uint32_t a,
 		uint32_t b) {
-	wallpaper_fini(wallpaper);
-	*wallpaper = (struct wallpaper){ .cell = cell, .a = a, .b = b };
+	background_fini(background);
+	*background = (struct background){
+		.kind = BACKGROUND_CHECKER, .cell = cell, .a = a, .b = b };
 }
 
-void wallpaper_fini(struct wallpaper *wallpaper) {
-	if (wallpaper->pixels != NULL) {
-		free(wallpaper->pixels);
-		wallpaper->pixels = NULL;
+void background_gradient(struct background *background, float angle,
+		uint32_t from, uint32_t to) {
+	background_fini(background);
+	*background = (struct background){
+		.kind = BACKGROUND_GRADIENT, .angle = angle, .a = from, .b = to };
+}
+
+void background_fini(struct background *background) {
+	if (background->pixels != NULL) {
+		free(background->pixels);
+		background->pixels = NULL;
 	}
-	wallpaper->width = 0;
-	wallpaper->height = 0;
+	background->width = 0;
+	background->height = 0;
 }
 
 #ifdef HAVE_LIBPNG
@@ -91,11 +105,11 @@ static bool expand_path(const char *path, char *out, size_t outlen) {
 }
 
 /* RGBA in, XRGB8888 out, the image's alpha composited over `backdrop`: a
- * wallpaper is opaque, and a translucent picture over nothing would be a hole in
+ * background is opaque, and a translucent picture over nothing would be a hole in
  * the screen. From memory, so the decoder is a pure function of bytes: the unit
  * test hands it a picture and looks at the pixels, with no file and no output. */
 static bool decode_png(const void *data, size_t len, const char *what,
-		struct wallpaper *wallpaper, char *err, size_t errlen) {
+		struct background *background, char *err, size_t errlen) {
 	const char *path = what;
 	png_image image = {0};
 	image.version = PNG_IMAGE_VERSION;
@@ -128,8 +142,8 @@ static bool decode_png(const void *data, size_t len, const char *what,
 	}
 
 	uint8_t back[3] = {
-		(uint8_t)(wallpaper->a >> 16), (uint8_t)(wallpaper->a >> 8),
-		(uint8_t)wallpaper->a,
+		(uint8_t)(background->a >> 16), (uint8_t)(background->a >> 8),
+		(uint8_t)background->a,
 	};
 	for (size_t i = 0; i < (size_t)image.width * image.height; i++) {
 		const uint8_t *in = rgba + i * 4;
@@ -144,15 +158,16 @@ static bool decode_png(const void *data, size_t len, const char *what,
 	}
 
 	free(rgba);
-	wallpaper->pixels = pixels;
-	wallpaper->width = (int)image.width;
-	wallpaper->height = (int)image.height;
+	background->kind = BACKGROUND_IMAGE;
+	background->pixels = pixels;
+	background->width = (int)image.width;
+	background->height = (int)image.height;
 	png_image_free(&image);
 	return true;
 }
 #endif
 
-bool wallpaper_image(struct wallpaper *wallpaper, const char *path, char *err,
+bool background_image(struct background *background, const char *path, char *err,
 		size_t errlen) {
 #ifdef HAVE_LIBPNG
 	char resolved[4096];
@@ -160,7 +175,7 @@ bool wallpaper_image(struct wallpaper *wallpaper, const char *path, char *err,
 		snprintf(err, errlen, "%s: not a path", path);
 		return false;
 	}
-	// The whole file in memory: a wallpaper is one picture, read once, and the
+	// The whole file in memory: a background is one picture, read once, and the
 	// decoder below takes bytes
 	FILE *file = fopen(resolved, "rb");
 	if (file == NULL) {
@@ -194,7 +209,7 @@ bool wallpaper_image(struct wallpaper *wallpaper, const char *path, char *err,
 	}
 	bool failed = ferror(file) != 0;
 	fclose(file);
-	bool ok = !failed && wallpaper_png(bytes.data, bytes.len, wallpaper, err,
+	bool ok = !failed && background_png(bytes.data, bytes.len, background, err,
 			errlen);
 	free(bytes.data);
 	if (failed) {
@@ -209,14 +224,14 @@ bool wallpaper_image(struct wallpaper *wallpaper, const char *path, char *err,
 #endif
 }
 
-bool wallpaper_png(const void *data, size_t len, struct wallpaper *wallpaper,
+bool background_png(const void *data, size_t len, struct background *background,
 		char *err, size_t errlen) {
 #ifdef HAVE_LIBPNG
 	if (data == NULL || len == 0) {
 		snprintf(err, errlen, "no bytes: there is nothing to decode");
 		return false;
 	}
-	return decode_png(data, len, "the picture", wallpaper, err, errlen);
+	return decode_png(data, len, "the picture", background, err, errlen);
 #else
 	snprintf(err, errlen, "this build has no PNG support (libpng was not found "
 		"at build time)");
@@ -227,37 +242,78 @@ bool wallpaper_png(const void *data, size_t len, struct wallpaper *wallpaper,
 /* The image scaled to the output and cropped from the middle: the smaller of the
  * two scales covers the box, and the source box is what is left of the picture —
  * so the aspect is kept and no band of the screen is empty. */
-static struct wlr_fbox cover_box(const struct wallpaper *wallpaper,
+static struct wlr_fbox cover_box(const struct background *background,
 		const struct wlr_box *box) {
-	double scale_x = (double)box->width / wallpaper->width;
-	double scale_y = (double)box->height / wallpaper->height;
+	double scale_x = (double)box->width / background->width;
+	double scale_y = (double)box->height / background->height;
 	double scale = scale_x > scale_y ? scale_x : scale_y;
 	double width = box->width / scale;
 	double height = box->height / scale;
 	return (struct wlr_fbox){
-		.x = (wallpaper->width - width) / 2.0,
-		.y = (wallpaper->height - height) / 2.0,
+		.x = (background->width - width) / 2.0,
+		.y = (background->height - height) / 2.0,
 		.width = width,
 		.height = height,
 	};
 }
 
-struct wlr_scene_buffer *wallpaper_create(const struct wallpaper *wallpaper,
+/* A gradient is a scene rect, not a buffer: the GPU draws it, and the fork's
+ * gradient fill (the one the focused window's border uses) does the rest. */
+static struct wlr_scene_node *background_create_gradient(
+		const struct background *background, struct wlr_scene_tree *parent,
+		const struct wlr_box *box) {
+	float start[4] = {
+		color_channel(background->a, 16), color_channel(background->a, 8),
+		color_channel(background->a, 0), 1.0f,
+	};
+	const float colors[8] = {
+		color_channel(background->a, 16), color_channel(background->a, 8),
+		color_channel(background->a, 0), 1.0f,
+		color_channel(background->b, 16), color_channel(background->b, 8),
+		color_channel(background->b, 0), 1.0f,
+	};
+	struct wlr_scene_rect *rect = wlr_scene_rect_create(parent, box->width,
+		box->height, start);
+	if (rect == NULL) {
+		return NULL;
+	}
+	struct fx_gradient gradient = {
+		.kind = FX_GRADIENT_LINEAR,
+		.angle = background->angle,
+		// The rect's own box: the gradient runs from one end of the output to
+		// the other, which is what a backdrop means
+		.range = { .x = 0, .y = 0, .width = box->width, .height = box->height },
+		.origin = { 0.5f, 0.5f },
+		.blend = true,
+		.colors_size = 2,
+		.colors = colors,
+	};
+	wlr_scene_rect_set_gradient(rect, &gradient);
+	wlr_scene_node_set_position(&rect->node, box->x, box->y);
+	wlr_scene_node_lower_to_bottom(&rect->node);
+	return &rect->node;
+}
+
+struct wlr_scene_node *background_create(const struct background *background,
 		struct wlr_scene_tree *parent, const struct wlr_box *box) {
-	struct wallpaper_buffer *buffer = calloc(1, sizeof(*buffer));
+	if (background->kind == BACKGROUND_GRADIENT) {
+		return background_create_gradient(background, parent, box);
+	}
+
+	struct background_buffer *buffer = calloc(1, sizeof(*buffer));
 	if (buffer == NULL) {
 		return NULL;
 	}
 
 	int width = box->width;
 	int height = box->height;
-	if (wallpaper->pixels != NULL) {
+	if (background->pixels != NULL) {
 		// Shared, not copied: one decoding, one buffer per output, and the
 		// scene scales it
-		buffer->pixels = wallpaper->pixels;
-		buffer->stride = (size_t)wallpaper->width * 4;
-		width = wallpaper->width;
-		height = wallpaper->height;
+		buffer->pixels = background->pixels;
+		buffer->stride = (size_t)background->width * 4;
+		width = background->width;
+		height = background->height;
 	} else {
 		buffer->stride = (size_t)box->width * 4;
 		buffer->pixels = malloc(buffer->stride * (size_t)box->height);
@@ -266,17 +322,17 @@ struct wlr_scene_buffer *wallpaper_create(const struct wallpaper *wallpaper,
 			return NULL;
 		}
 		buffer->owned = true;
-		int cell = wallpaper->cell;
+		int cell = background->cell;
 		for (int y = 0; y < box->height; y++) {
 			uint32_t *row = (uint32_t *)((char *)buffer->pixels
 				+ (size_t)y * buffer->stride);
 			for (int x = 0; x < box->width; x++) {
 				bool other = cell > 0 && (((x / cell) + (y / cell)) % 2 == 1);
-				row[x] = other ? wallpaper->b : wallpaper->a;
+				row[x] = other ? background->b : background->a;
 			}
 		}
 	}
-	wlr_buffer_init(&buffer->base, &wallpaper_buffer_impl, width, height);
+	wlr_buffer_init(&buffer->base, &background_buffer_impl, width, height);
 
 	struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_create(parent,
 		&buffer->base);
@@ -286,12 +342,12 @@ struct wlr_scene_buffer *wallpaper_create(const struct wallpaper *wallpaper,
 		return NULL;
 	}
 
-	if (wallpaper->pixels != NULL) {
-		struct wlr_fbox source = cover_box(wallpaper, box);
+	if (background->pixels != NULL) {
+		struct wlr_fbox source = cover_box(background, box);
 		wlr_scene_buffer_set_source_box(scene_buffer, &source);
 		wlr_scene_buffer_set_dest_size(scene_buffer, box->width, box->height);
 	}
 	wlr_scene_node_set_position(&scene_buffer->node, box->x, box->y);
 	wlr_scene_node_lower_to_bottom(&scene_buffer->node);
-	return scene_buffer;
+	return &scene_buffer->node;
 }

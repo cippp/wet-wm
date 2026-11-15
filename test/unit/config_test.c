@@ -94,8 +94,7 @@ static void test_every_key(void) {
 		"gradient = 45\n"
 		"gradient_from = #112233\n"
 		"gradient_to = 445566\n"
-		"wallpaper_color = #1e1e2e\n"
-		"wallpaper_path = /tmp/wallpaper.png\n"
+		"background = #1e1e2e\n"
 		"animations = 120\n"
 		"mod = alt\n"
 		"exec = foot\n"
@@ -135,9 +134,8 @@ static void test_every_key(void) {
 			&& config.gradient_angle > 44.9f && config.gradient_angle < 45.1f);
 	CHECK("gradient_from", config.gradient_from == 0x112233);
 	CHECK("gradient_to", config.gradient_to == 0x445566);
-	CHECK("wallpaper_color", config.wallpaper_color == 0x1e1e2e);
-	CHECK("wallpaper_path",
-			strcmp(config.wallpaper_path, "/tmp/wallpaper.png") == 0);
+	CHECK("background, a colour", config.background.kind == BACKGROUND_SOLID
+			&& config.background.a == 0x1e1e2e);
 	CHECK("animations", config.animations_ms == 120);
 	CHECK("mod", config.mod_key == WLR_MODIFIER_ALT);
 	CHECK("exec", config.autostart_count == 1

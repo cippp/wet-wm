@@ -11,7 +11,7 @@ static const float BORDER_FOCUSED[4] = {0.0f, 0.33f, 0.47f, 1.0f};
 static const float BORDER_UNFOCUSED[4] = {0.27f, 0.27f, 0.27f, 1.0f};
 
  // #444444
-// The backdrop defaults to #00ff00 (see struct wallpaper for the pattern a
+// The backdrop defaults to #00ff00 (see struct background for the pattern a
 // scenario can ask for instead)
 // Blue, like dwl's test configuration, for the same reason it is blue there: a
 // black shadow on a green background cannot be told from the green channel, and
@@ -467,8 +467,8 @@ static struct fx_corner_radii layer_corner_radii(struct wm *wm,
  * radius a window does, applied to its own buffer — and to its blur, which sits
  * under the surface, so a square one would show in the rounded corner — and a
  * blur only while the blur is on and only in the layers dwl gives one to (the top
- * and the overlay: a background layer surface sits behind the wallpaper, so there
- * is nothing under it to sample). */
+ * and the overlay: the backdrop is the bottom of the scene, so a background layer
+ * surface has the compositor behind it and there is nothing to sample). */
 void layer_surface_apply_effects(struct layer_surface *layer_surface) {
 	struct wm *wm = layer_surface->wm;
 	struct fx_corner_radii corners = layer_corner_radii(wm, layer_surface);
@@ -651,11 +651,11 @@ void output_effects_resized(struct wm *wm, struct output *output) {
 	struct wlr_box box = output->box;
 
 	if (output->background != NULL) {
-		wlr_scene_node_destroy(&output->background->node);
+		wlr_scene_node_destroy(output->background);
 		output->background = NULL;
 	}
-	if (wm->wallpaper_set && output->background_tree != NULL) {
-		output->background = wallpaper_create(&wm->wallpaper,
+	if (wm->background_set && output->background_tree != NULL) {
+		output->background = background_create(&wm->background,
 			output->background_tree, &box);
 	}
 

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""The backdrop from the config: `wallpaper_color`, `wallpaper_path`, and the
-`reload` that changes both.
+"""The backdrop from the config: one `background` key, and the `reload` that
+changes it.
 
 The wallpaper is the one thing in the config that is a picture, so it is asserted
 where a picture is: in the pixels of the whole output.
 
-* `wallpaper_color = ff0000` is the whole screen red — the default green would
+* `background = ff0000` is the whole screen red — the default green would
   fail it, so the line is what is being read.
-* `wallpaper_path` adds a PNG of four bands, and the colour stops showing: an
+* a path adds a PNG of four bands, and the default colour stops showing: an
   opaque image covers it. The image is 4:1 in a 4:3 output, so it is drawn
   cover-style — scaled by 6 and cropped from the middle — and the white and blue
   bands are what the screen shows, not the outer green and red ones; that is what
   a stretched or a misplaced picture would fail.
-* a path that cannot be read is reported and the colour is what stays: the
-  screen is the file's `wallpaper_color`, not black and not the old picture.
+* a path that cannot be read is reported and the colour under the picture is
+  what stays: the default green, not black and not the old picture.
 * `#RRGGBB` is accepted with the hash, which is how a person writes a colour.
 
 The PNG is written here rather than kept as an asset: it is 200x100 of two
@@ -93,7 +93,7 @@ def main():
     image = os.path.join(directory, "wall.png")
     bands(image)
 
-    write(path, "wallpaper_color = ff0000\n")
+    write(path, "background = ff0000\n")
     os.environ["NEW_WM_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
@@ -101,8 +101,10 @@ def main():
                      "the colour from the config")
         check_pixel(frame, 20, 20, "the colour at the screen's corner", want=RED)
 
-        # The image, over the same colour: opaque, so the colour is gone
-        write(path, "wallpaper_color = ff0000\nwallpaper_path = %s\n" % image)
+        # The image: opaque, so the colour under it is gone. One key names one
+        # backdrop, so the colour under a picture is the default one, and it is
+        # what a path that cannot be read leaves behind
+        write(path, "background = %s\n" % image)
         compositor.ok("reload")
         frame = pump(compositor, 100, HEIGHT // 2, WHITE,
                      "the image's white band")
@@ -116,13 +118,13 @@ def main():
                     want=BLUE)
 
         # A path that is not there: the colour stays, and the compositor stays up
-        write(path, "wallpaper_color = #0000ff\nwallpaper_path = %s\n"
-              % os.path.join(directory, "missing.png"))
+        write(path, "background = %s\n" % os.path.join(directory,
+                                                       "missing.png"))
         compositor.ok("reload")
-        frame = pump(compositor, WIDTH // 2, HEIGHT // 2, BLUE,
+        frame = pump(compositor, WIDTH // 2, HEIGHT // 2, BACKGROUND,
                      "the colour under a missing image")
         check_pixel(frame, 200, HEIGHT // 2, "the missing image's half",
-                    want=BLUE)
+                    want=BACKGROUND)
 
     print("config wallpaper: colour, a PNG drawn cover-style, and the fallback")
     return 0

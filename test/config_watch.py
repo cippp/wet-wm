@@ -6,7 +6,7 @@ compositor in another; asking them to remember a key as well is the kind of thin
 a config file exists to avoid. Nothing here sends `reload`: every change below is
 a write to the file, and the screen has to follow.
 
-* `wallpaper_color` goes red to green, then to a colour of its own (`#123456`,
+* `background` goes red to green, then to a colour of its own (`#123456`,
   which no default produces). The wallpaper is the cheapest thing to assert in
   pixels and needs no client, so an edit that is noticed is visible.
 * A file that does not parse keeps what is on screen: the compositor does not
@@ -71,7 +71,7 @@ def main():
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
 
-    write(path, "wallpaper_color = ff0000\n")
+    write(path, "background = ff0000\n")
     os.environ["NEW_WM_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
@@ -79,18 +79,18 @@ def main():
         check_pixel(frame, 20, 20, "the screen's corner", want=RED)
 
         # An edit, and no `reload`
-        write(path, "wallpaper_color = 00ff00\n")
+        write(path, "background = 00ff00\n")
         frame = pump(compositor, "the colour after an edit", GREEN)
         check_pixel(frame, 20, 20, "the corner after an edit", want=GREEN)
 
         # A colour the defaults do not have, so that a config that failed and
         # fell back to them cannot pass for a config that was kept
-        write(path, "wallpaper_color = #123456\n")
+        write(path, "background = #123456\n")
         frame = pump(compositor, "the colour of a second edit", ODD)
 
         # A file that does not parse: the screen keeps what it had, and the
         # compositor keeps running
-        write(path, "wallpaper_color = not-a-colour\n")
+        write(path, "background = not-a-colour\n")
         hold(compositor, 2.5)
         frame = compositor.dump("-")
         check_pixel(frame, WIDTH // 2, HEIGHT // 2,
@@ -98,7 +98,7 @@ def main():
         check_pixel(frame, 20, 20, "the corner after a broken edit", want=ODD)
 
         # And a good edit after a bad one is still read
-        write(path, "wallpaper_color = 0000ff\n")
+        write(path, "background = 0000ff\n")
         frame = pump(compositor, "the colour after a fixed edit", BLUE)
         check_pixel(frame, 20, 20, "the corner after a fixed edit", want=BLUE)
 

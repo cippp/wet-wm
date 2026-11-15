@@ -5,7 +5,7 @@
 lib_config = static_library(
 	'config',
 	'config.c',
-	include_directories: include_directories('.', '../monitor'),
+	include_directories: include_directories('.', '../monitor', '../background'),
 	dependencies: [wlroots_dep, xkbcommon_dep],
 	link_with: lib_monitor,
 )

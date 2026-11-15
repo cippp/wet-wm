@@ -157,22 +157,35 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 		blur_cache_set(wm, config->blur_cache);
 	}
 
-	// The backdrop. The colour comes first and stays underneath: an image's alpha
-	// is composited over it, and a path that cannot be read is reported and
-	// leaves the colour — a reload is not refused because of a picture, but it
-	// does not leave the previous one up as if nothing had happened either
-	struct wallpaper next = {0};
-	wallpaper_solid(&next, config->wallpaper_color);
-	if (config->wallpaper_path[0] != '\0') {
+	// The backdrop, as the file wrote it. The colour comes first and stays
+	// underneath an image: its alpha is composited over that colour, and a path
+	// that cannot be read is reported and leaves the colour — a reload is not
+	// refused because of a picture, but it does not leave the previous one up as
+	// if nothing had happened either
+	const struct background_setting *setting = &config->background;
+	struct background next = {0};
+	switch (setting->kind) {
+	case BACKGROUND_SOLID:
+		background_solid(&next, setting->a);
+		break;
+	case BACKGROUND_CHECKER:
+		background_checker(&next, setting->cell, setting->a, setting->b);
+		break;
+	case BACKGROUND_GRADIENT:
+		background_gradient(&next, setting->angle, setting->a, setting->b);
+		break;
+	case BACKGROUND_IMAGE: {
+		background_solid(&next, setting->a);
 		char detail[256];
 		// A failed decode leaves the colour it started from: the picture is
 		// reported, the screen is not left black
-		if (!wallpaper_image(&next, config->wallpaper_path, detail,
-				sizeof(detail))) {
-			wlr_log(WLR_ERROR, "new-wm: wallpaper_path: %s", detail);
+		if (!background_image(&next, setting->path, detail, sizeof(detail))) {
+			wlr_log(WLR_ERROR, "new-wm: background: %s", detail);
 		}
+		break;
 	}
-	wallpaper_apply(wm, &next);
+	}
+	background_apply(wm, &next);
 	effects_refresh(wm);
 	if (relayout) {
 		arrange(wm);

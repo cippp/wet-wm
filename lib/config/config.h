@@ -27,6 +27,7 @@
 #include <wlr/types/fx/clipped_region.h>
 #include <wlr/types/wlr_keyboard.h>
 
+#include "background.h"
 #include "monitor.h"
 
 // The border is a ring of opaque rects around a window, and a scenario can
@@ -167,9 +168,11 @@ struct config {
 	struct fx_corner_radii corner_radii;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
-	// The backdrop: a colour, and a PNG that wins over it when it is set
-	uint32_t wallpaper_color;
-	char wallpaper_path[PATH_MAX];
+	// The backdrop, as the file writes it: one key, and the kind it names —
+	// `#RRGGBB`, `checker <cell> <a> <b>`, `gradient <angle> <a> <b>`, or a path
+	// to a picture. One key, so there is no precedence between two settings that
+	// both want to be the backdrop
+	struct background_setting background;
 
 	// `exec` lines: programs that start with the compositor, in the order the
 	// file gives them

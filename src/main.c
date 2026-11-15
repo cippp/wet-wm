@@ -151,8 +151,8 @@ int main(int argc, char **argv) {
 	wm.popup_wait = -1;
 	// Solid green, as the rect this replaced was: a scenario that wants a
 	// backdrop with something to blur asks for the checker
-	wm.wallpaper = (struct wallpaper){ .cell = 0, .a = 0x00ff00, .b = 0xffffff };
-	wm.wallpaper_set = true;
+	wm.background = (struct background){ .cell = 0, .a = 0x00ff00, .b = 0xffffff };
+	wm.background_set = true;
 	wm.border_width = BORDER_WIDTH;
 	// dwl's numbers: the master column is 55% of the width and holds one window,
 	// which is also what the layout had before the two were adjustable. Each

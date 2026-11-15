@@ -680,7 +680,7 @@ bool parse_rgb(const char *text, uint32_t *out) {
 void cmd_set_wallpaper(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
-	struct wallpaper wallpaper = {0};
+	struct background next = {0};
 
 	if (argc == 3 && strcmp(argv[1], "solid") == 0) {
 		uint32_t color;
@@ -688,7 +688,7 @@ void cmd_set_wallpaper(struct control *control, int argc, char **argv,
 			control_reply_err(control, argv[0], "%s is not #RRGGBB", argv[2]);
 			return;
 		}
-		wallpaper_solid(&wallpaper, color);
+		background_solid(&next, color);
 	} else if (argc == 5 && strcmp(argv[1], "checker") == 0) {
 		int cell = atoi(argv[2]);
 		uint32_t a, b;
@@ -700,7 +700,7 @@ void cmd_set_wallpaper(struct control *control, int argc, char **argv,
 			control_reply_err(control, argv[0], "the colours must be #RRGGBB");
 			return;
 		}
-		wallpaper_checker(&wallpaper, cell, a, b);
+		background_checker(&next, cell, a, b);
 	} else {
 		control_reply_err(control, argv[0],
 			"usage: %s solid <RRGGBB> | %s checker <cell> <RRGGBB> <RRGGBB>",
@@ -708,7 +708,7 @@ void cmd_set_wallpaper(struct control *control, int argc, char **argv,
 		return;
 	}
 
-	wallpaper_apply(wm, &wallpaper);
+	background_apply(wm, &next);
 
 	control_reply_ok(control, argv[0]);
 }
@@ -731,16 +731,16 @@ void cmd_kill_wallpaper(struct control *control, int argc, char **argv,
 		return;
 	}
 
-	wm->wallpaper_set = false;
+	wm->background_set = false;
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (output->background != NULL) {
-			wlr_scene_node_destroy(&output->background->node);
+			wlr_scene_node_destroy(output->background);
 			output->background = NULL;
 		}
 	}
 	// No nodes reference the pixels any more, so the image goes with them
-	wallpaper_fini(&wm->wallpaper);
+	background_fini(&wm->background);
 	mark_blur_caches_dirty(wm);
 
 	control_reply_ok(control, argv[0]);

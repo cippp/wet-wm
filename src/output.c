@@ -250,7 +250,7 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	}
 	if (output->background != NULL) {
 		// A backdrop is sized for one output's box; it goes with it
-		wlr_scene_node_destroy(&output->background->node);
+		wlr_scene_node_destroy(output->background);
 		output->background = NULL;
 	}
 	// The scene output is what told the windows' surfaces that they are on this
@@ -295,18 +295,18 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
  * something to paper over by invalidating the cache from here. The pixels are
  * freed once, after the nodes that sampled them are gone: an image is shared by
  * every output, the nodes are what reference it. */
-void wallpaper_apply(struct wm *wm, struct wallpaper *next) {
+void background_apply(struct wm *wm, struct background *next) {
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (output->background != NULL) {
-			wlr_scene_node_destroy(&output->background->node);
+			wlr_scene_node_destroy(output->background);
 			output->background = NULL;
 		}
 	}
-	wallpaper_fini(&wm->wallpaper);
-	wm->wallpaper = *next;
-	*next = (struct wallpaper){0};
-	wm->wallpaper_set = true;
+	background_fini(&wm->background);
+	wm->background = *next;
+	*next = (struct background){0};
+	wm->background_set = true;
 
 	wl_list_for_each(output, &wm->outputs, link) {
 		// A switched-off output has no place in the layout and nothing drawn on
@@ -318,7 +318,7 @@ void wallpaper_apply(struct wm *wm, struct wallpaper *next) {
 			struct wlr_box box;
 			wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
 				&box);
-			output->background = wallpaper_create(&wm->wallpaper,
+			output->background = background_create(&wm->background,
 				output->background_tree, &box);
 		}
 	}
@@ -420,8 +420,8 @@ static bool output_attach(struct wm *wm, struct output *output) {
 		output->scene_output);
 
 	wlr_output_layout_get_box(wm->output_layout, wlr_output, &output->box);
-	if (wm->wallpaper_set && output->background_tree != NULL) {
-		output->background = wallpaper_create(&wm->wallpaper,
+	if (wm->background_set && output->background_tree != NULL) {
+		output->background = background_create(&wm->background,
 			output->background_tree, &output->box);
 	}
 	if (wm->blur_cache) {
@@ -442,7 +442,7 @@ static bool output_attach(struct wm *wm, struct output *output) {
 static void output_detach(struct wm *wm, struct output *output) {
 	wlr_output_layout_remove(wm->output_layout, output->wlr_output);
 	if (output->background != NULL) {
-		wlr_scene_node_destroy(&output->background->node);
+		wlr_scene_node_destroy(output->background);
 		output->background = NULL;
 	}
 	if (output->blur_cache != NULL) {

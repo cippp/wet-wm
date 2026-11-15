@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 void config_defaults(struct config *config) {
 	// No `monitor` lines unless the file has them: every output draws
@@ -48,9 +49,10 @@ void config_defaults(struct config *config) {
 	config->blur_cache = false;
 	// The backdrop the compositor has always had before anyone said otherwise:
 	// a scene with nothing under the windows would be black, and a shadow
-	// cannot be measured on black. A file that names a colour or an image is
-	// what a person wants instead
-	config->wallpaper_color = 0x00ff00;
+	// cannot be measured on black. A file that names another colour, a checker,
+	// a gradient or a picture is what a person wants instead
+	config->background.kind = BACKGROUND_SOLID;
+	config->background.a = 0x00ff00;
 	// No workspace has a layout of its own until a line says so
 	for (int i = 0; i < WORKSPACES; i++) {
 		config->workspace_layout[i] = -1;
@@ -400,9 +402,21 @@ static bool parse_int(const char *text, int min, int max, int *out) {
 	return true;
 }
 
+/* A value that is a picture and not a typo: a path has a slash, or a picture's
+ * extension. Anything else that is not a colour is an error — a mangled colour
+ * must not become a file name, and a file name that is neither would be a
+ * background nobody can see either way. */
+static bool looks_like_path(const char *value) {
+	size_t len = strlen(value);
+	if (strchr(value, '/') != NULL) {
+		return true;
+	}
+	return len > 4 && strcasecmp(value + len - 4, ".png") == 0;
+}
+
 /* A colour as a person writes it, `#RRGGBB`, or `RRGGBB` like the control
- * channel's commands: the one number the backdrop, the gradient's stops and the
- * wallpaper's colour are written in. */
+ * channel's commands: the one number a backdrop, a gradient's stops and a
+ * border's colour are written in. */
 static bool parse_color(const char *text, uint32_t *out) {
 	const char *digits = *text == '#' ? text + 1 : text;
 	char *end = NULL;
@@ -706,20 +720,64 @@ bool config_parse(const char *path, struct config *config, char *err,
 				snprintf(detail, sizeof(detail),
 					"%s = <#RRGGBB>", key);
 			}
-		} else if (strcmp(key, "wallpaper_color") == 0) {
-			good = parse_color(value, &config->wallpaper_color);
-			if (!good) {
-				snprintf(detail, sizeof(detail),
-					"wallpaper_color = <#RRGGBB>");
-			}
-		} else if (strcmp(key, "wallpaper_path") == 0) {
-			good = *value != '\0' && strlen(value) < PATH_MAX;
-			if (good) {
-				snprintf(config->wallpaper_path,
-					sizeof(config->wallpaper_path), "%s", value);
+		} else if (strcmp(key, "background") == 0) {
+			// One key for the four kinds, the kind written first. A bare colour is
+			// the short form, and anything else is a picture: a path is not a
+			// colour, and the decode is what says whether it can be read — not
+			// this parse, so a file naming a picture the build cannot read still
+			// applies
+			char word[32] = "";
+			int fields = sscanf(value, "%31s", word);
+			if (fields == 1 && strcmp(word, "checker") == 0) {
+				int cell = 0;
+				unsigned int a = 0, b = 0;
+				char extra[8] = "";
+				good = sscanf(value, "checker %d %x %x %7s", &cell, &a, &b,
+					extra) == 3 && cell >= 1 && cell <= 512 && a <= 0xffffff
+					&& b <= 0xffffff;
+				if (good) {
+					config->background.kind = BACKGROUND_CHECKER;
+					config->background.cell = cell;
+					config->background.a = a;
+					config->background.b = b;
+				} else {
+					snprintf(detail, sizeof(detail),
+						"background = checker <cell 1..512> <#RRGGBB> <#RRGGBB>");
+				}
+			} else if (fields == 1 && strcmp(word, "gradient") == 0) {
+				float angle = 0.0f;
+				char from[16] = "", to[16] = "", extra[8] = "";
+				uint32_t a = 0, b = 0;
+				good = sscanf(value, "gradient %f %15s %15s %7s", &angle, from,
+					to, extra) == 3 && angle >= 0.0f && angle <= 360.0f
+					&& parse_color(from, &a) && parse_color(to, &b);
+				if (good) {
+					config->background.kind = BACKGROUND_GRADIENT;
+					config->background.angle = angle;
+					config->background.a = a;
+					config->background.b = b;
+				} else {
+					snprintf(detail, sizeof(detail),
+						"background = gradient <degrees 0..360> <#RRGGBB> "
+						"<#RRGGBB>");
+				}
 			} else {
-				snprintf(detail, sizeof(detail),
-					"wallpaper_path = <png file, or nothing>");
+				uint32_t color = 0;
+				if (value[0] != '\0' && parse_color(value, &color)) {
+					config->background.kind = BACKGROUND_SOLID;
+					config->background.a = color;
+					good = true;
+				} else if (looks_like_path(value) && strlen(value) < PATH_MAX) {
+					config->background.kind = BACKGROUND_IMAGE;
+					snprintf(config->background.path,
+						sizeof(config->background.path), "%s", value);
+					good = true;
+				} else {
+					snprintf(detail, sizeof(detail),
+						"background = <#RRGGBB> | checker <cell> <a> <b> | "
+						"gradient <angle> <a> <b> | <png file>");
+					good = false;
+				}
 			}
 		} else if (strcmp(key, "blur_cache") == 0) {
 			int enabled = 0;

@@ -8,5 +8,5 @@
 # work without the rules of `monitor` or the parse of `config`.
 
 subdir('monitor')
+subdir('background')
 subdir('config')
-subdir('wallpaper')

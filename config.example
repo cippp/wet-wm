@@ -42,8 +42,12 @@ layout = tile
 # cover-style: scaled to the output and cropped from its middle, so it keeps its
 # aspect and leaves no band empty. `~` is the home directory, and a path that
 # cannot be read is reported while the colour stays.
-wallpaper_color = #fe1e2e
-wallpaper_path = ~/Pictures/wallhaven-ml136k.png
+# The backdrop: a colour, `checker <cell> <a> <b>`, `gradient <angle> <a> <b>`,
+# or a path to a PNG (which needs the decoder: -Dwallpaper). One key, so there is
+# no question of which of two settings wins.
+background = #fe1e2e
+# background = gradient 135 #1e1e2e #45475a
+# background = ~/Pictures/wallhaven-ml136k.png
 
 # A window's border, drawn outside it: the ring that says who has the focus.
 # 0 means no border. Default 4.

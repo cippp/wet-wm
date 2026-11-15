@@ -104,10 +104,10 @@ new_wm_exe = executable(
 	layer_shell_server_header,
 	control_sources,
 	include_directories: include_directories('src', 'lib', 'lib/monitor',
-		'lib/config', 'lib/wallpaper', control_dir),
+		'lib/config', 'lib/background', control_dir),
 	link_with: [lib_monitor, lib_config],
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
-		wallpaper_dep],
+		background_dep],
 )
 
 # The unit tests: no output, no client, no renderer — a compositor build without
@@ -123,7 +123,8 @@ test('monitor_unit', monitor_unit, suite: 'unit')
 config_unit = executable(
 	'config_unit',
 	'test/unit/config_test.c',
-	include_directories: include_directories('lib/monitor', 'lib/config'),
+	include_directories: include_directories('lib/monitor', 'lib/config',
+		'lib/background'),
 	link_with: [lib_monitor, lib_config],
 	dependencies: [wlroots_dep, xkbcommon_dep],
 )
@@ -132,12 +133,12 @@ test('config_unit', config_unit, suite: 'unit')
 # The decoder, from bytes: no file, no output, no renderer. With
 # `-Dwallpaper=disabled` the same test runs and asserts the other half — that the
 # build says it cannot read a picture instead of drawing nothing.
-wallpaper_unit = executable(
-	'wallpaper_unit',
-	'test/unit/wallpaper_test.c',
-	dependencies: [wallpaper_dep, png_dep],
+background_unit = executable(
+	'background_unit',
+	'test/unit/background_test.c',
+	dependencies: [background_dep, png_dep],
 )
-test('wallpaper_unit', wallpaper_unit, suite: 'unit')
+test('background_unit', background_unit, suite: 'unit')
 
 # The scenarios that need this compositor and not the fixture: the fixture has no
 # config file, so none of these can run there. The test client is fx-test's,

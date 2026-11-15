@@ -9,5 +9,5 @@ option(
 	'wallpaper',
 	type: 'feature',
 	value: 'auto',
-	description: 'PNG decoder for `wallpaper_path` (auto: use libpng when it is found; disabled: a colour or a checker only, and no libpng in the build)',
+	description: 'PNG decoder for a background picture (auto: use libpng when it is found; disabled: a colour, a checker or a gradient only, and no libpng in the build)',
 )

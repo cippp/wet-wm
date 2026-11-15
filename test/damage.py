@@ -77,7 +77,7 @@ def main():
     checker(image)
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
-        file.write("wallpaper_path = %s\n" % image)
+        file.write("background = %s\n" % image)
     os.environ["NEW_WM_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
