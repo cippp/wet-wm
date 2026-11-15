@@ -642,6 +642,9 @@ struct fading_window {
  * instead of sleeping. */
 struct popup_watch {
 	struct wm *wm;
+	// The window the menu belongs to, which is what says where the screen is
+	// in the popup's coordinates; a submenu inherits it from its parent popup
+	struct client *client;
 	struct wlr_xdg_popup *popup;
 	// The popup is a scene node of its own, above its parent's: the scene does
 	// not build it from the protocol, the compositor is the one that does
@@ -803,8 +806,12 @@ void popup_apply_effects(struct popup_watch *watch);
 /* popup.c */
 void handle_popup_initial_commit(struct wl_listener *listener,
 		void *data);
-struct popup_watch *watch_popup(struct wm *wm,
+struct popup_watch *watch_popup(struct wm *wm, struct client *client,
 		struct wlr_scene_tree *parent, struct wlr_xdg_popup *popup);
+/* Places every popup of a window again, with the output's box moved into the
+ * window's coordinates: a popup's place is computed once, from where the window
+ * was, and a window that moves afterwards leaves the menu behind. */
+void popups_unconstrain(struct client *client);
 void handle_new_popup(struct wl_listener *listener, void *data);
 void handle_popup_new_child(struct wl_listener *listener, void *data);
 
@@ -1005,6 +1012,9 @@ void keyboard_create(struct wm *wm, struct wlr_input_device *device);
 void handle_new_input(struct wl_listener *listener, void *data);
 bool wm_input_init(struct wm *wm);
 void place_client(struct wm *wm, struct client *client);
+/* Where a window's box starts, and its popups with it: the one place the group
+ * is moved, so that a menu is never left where the window used to be */
+void client_set_position(struct client *client, int x, int y);
 struct output *output_of_client(struct wm *wm, struct client *client);
 void arrange_output(struct wm *wm, struct output *output);
 

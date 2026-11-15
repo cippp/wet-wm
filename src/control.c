@@ -180,8 +180,8 @@ void cmd_move(struct control *control, int argc, char **argv, void *data) {
 		return;
 	}
 
-	wlr_scene_node_set_position(&client->group->node, atoi(argv[2]),
-		atoi(argv[3]));
+	// The same call a drag makes: the window's box, and the menus with it
+	client_set_position(client, atoi(argv[2]), atoi(argv[3]));
 	control_reply_ok(control, argv[0]);
 }
 

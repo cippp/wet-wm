@@ -4,6 +4,31 @@
  */
 #include "wm.h"
 
+/* One popup, placed inside `toplevel_box` (the screen, in the root surface's
+ * coordinates). The box the positioner asks for is computed first and then
+ * constrained, every time: wlroots' `wlr_xdg_popup_unconstrain_from_box()`
+ * constrains the box the popup already has, so a menu flipped up at one window
+ * position stays up when the window moves somewhere the menu would fit below it.
+ * Recomputing from the positioner's rules is what makes the answer a function of
+ * where the window is now, which is what moving a window with a menu open needs. */
+static void popup_constrain(struct wlr_xdg_popup *popup,
+		struct wlr_box toplevel_box) {
+	int x = 0, y = 0;
+	wlr_xdg_popup_get_toplevel_coords(popup, 0, 0, &x, &y);
+	struct wlr_box constraint = {
+		.x = toplevel_box.x - x,
+		.y = toplevel_box.y - y,
+		.width = toplevel_box.width,
+		.height = toplevel_box.height,
+	};
+	struct wlr_box geometry;
+	wlr_xdg_positioner_rules_get_geometry(&popup->scheduled.rules, &geometry);
+	wlr_xdg_positioner_rules_unconstrain_box(&popup->scheduled.rules,
+		&constraint, &geometry);
+	popup->scheduled.geometry = geometry;
+	wlr_xdg_surface_schedule_configure(popup->base);
+}
+
 void check_popup_wait(struct wm *wm) {
 	if (wm->popup_wait < 0 || wm->popup_count != wm->popup_wait) {
 		return;
@@ -39,25 +64,53 @@ void handle_popup_initial_commit(struct wl_listener *listener,
 	}
 	watch->configured = true;
 
-	// Constrained to the first output: a popup asked for off-screen would stay
-	// there otherwise, and a scenario compares pixels inside the frame
-	struct output *output = first_output(wm);
-	if (output != NULL) {
+	// Constrained to the output the window is on, in the window's coordinates:
+	// a popup asked for off-screen would stay there otherwise, and a scenario
+	// compares pixels inside the frame
+	if (watch->client != NULL && output_of_client(wm, watch->client) != NULL) {
+		popups_unconstrain(watch->client);
+	} else if (first_output(wm) != NULL) {
+		// Not a window (a submenu whose parent is gone, say): the whole first
+		// output is the best box there is
+		struct output *output = first_output(wm);
 		struct wlr_box box = { 0, 0, output->wlr_output->width,
 			output->wlr_output->height };
-		wlr_xdg_popup_unconstrain_from_box(watch->popup, &box);
+		popup_constrain(watch->popup, box);
 	} else {
 		wlr_xdg_surface_schedule_configure(watch->popup->base);
 	}
 }
 
-struct popup_watch *watch_popup(struct wm *wm,
+/* The output's box, in the window's own coordinates: where the window's top-left
+ * corner is decides which part of the screen a menu has to stay inside, and a
+ * popup whose window sits near the bottom has to be flipped up. wlroots wants the
+ * box in the root surface's space, which starts where the window's box starts. */
+void popups_unconstrain(struct client *client) {
+	struct wm *wm = client->wm;
+	struct output *output = output_of_client(wm, client);
+	if (output == NULL || client->toplevel == NULL) {
+		return;
+	}
+	struct wlr_box box;
+	wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+	int x = 0, y = 0;
+	wlr_scene_node_coords(&client->group->node, &x, &y);
+	box.x -= x;
+	box.y -= y;
+	struct wlr_xdg_popup *popup;
+	wl_list_for_each(popup, &client->toplevel->base->popups, link) {
+		popup_constrain(popup, box);
+	}
+}
+
+struct popup_watch *watch_popup(struct wm *wm, struct client *client,
 		struct wlr_scene_tree *parent, struct wlr_xdg_popup *popup) {
 	struct popup_watch *watch = calloc(1, sizeof(*watch));
 	if (watch == NULL) {
 		return NULL;
 	}
 	watch->wm = wm;
+	watch->client = client;
 	watch->popup = popup;
 	// Under the parent's tree, so moving a window moves its menus with it; the
 	// node destroys itself with the surface
@@ -84,11 +137,11 @@ struct popup_watch *watch_popup(struct wm *wm,
 void handle_new_popup(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, new_popup);
 
-	watch_popup(client->wm, client->scene_tree, data);
+	watch_popup(client->wm, client, client->scene_tree, data);
 }
 
 void handle_popup_new_child(struct wl_listener *listener, void *data) {
 	struct popup_watch *watch = wl_container_of(listener, watch, new_popup);
 
-	watch_popup(watch->wm, watch->tree, data);
+	watch_popup(watch->wm, watch->client, watch->tree, data);
 }

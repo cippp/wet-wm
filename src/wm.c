@@ -173,8 +173,7 @@ static void snap_finish(struct wm *wm, struct client *client) {
 		.y = client->group->node.y, .width = surface->current.width,
 		.height = surface->current.height };
 	client->snapped = true;
-	wlr_scene_node_set_position(&client->group->node, box.x + border,
-		box.y + border);
+	client_set_position(client, box.x + border, box.y + border);
 	wlr_xdg_toplevel_set_size(client->toplevel, width, height);
 	if (wm->wm_mode) {
 		wlr_log(WLR_DEBUG, "fx-test: client %d snapped to %d,%d %dx%d",
@@ -189,8 +188,7 @@ static void snap_release(struct client *client) {
 		return;
 	}
 	client->snapped = false;
-	wlr_scene_node_set_position(&client->group->node, client->snap_box.x,
-		client->snap_box.y);
+	client_set_position(client, client->snap_box.x, client->snap_box.y);
 	wlr_xdg_toplevel_set_size(client->toplevel, client->snap_box.width,
 		client->snap_box.height);
 }
@@ -280,8 +278,7 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 	int dy = (int)ly - wm->grab_y;
 
 	if (wm->cursor_mode == CURSOR_MOVE) {
-		wlr_scene_node_set_position(&client->group->node,
-			wm->grab_geo.x + dx, wm->grab_geo.y + dy);
+		client_set_position(client, wm->grab_geo.x + dx, wm->grab_geo.y + dy);
 		return;
 	}
 
@@ -294,8 +291,7 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 		height = 1;
 	}
 	wlr_xdg_toplevel_set_size(client->toplevel, width, height);
-	wlr_scene_node_set_position(&client->group->node,
-		wm->grab_geo.x + (wm->grab_left ? dx : 0),
+	client_set_position(client, wm->grab_geo.x + (wm->grab_left ? dx : 0),
 		wm->grab_geo.y + (wm->grab_top ? dy : 0));
 }
 
@@ -820,8 +816,18 @@ void place_client(struct wm *wm, struct client *client) {
 	}
 	int step = 40;
 	int offset = ((client->id - 1) % 8) * step;
-	wlr_scene_node_set_position(&client->group->node, box.x + offset,
-		box.y + offset);
+	client_set_position(client, box.x + offset, box.y + offset);
+}
+
+/* Where a window's box starts — and the one place the group is moved, so that the
+ * menus hanging off it are placed again. A popup's place is computed once, from
+ * where the window was at its first commit, and wlroots keeps it relative to the
+ * window after that: without this, a window that moves leaves its menu behind,
+ * half under the screen edge. dwl does the same recomputation on every geometry it
+ * applies (its output_configure_scene loop over the popups). */
+void client_set_position(struct client *client, int x, int y) {
+	wlr_scene_node_set_position(&client->group->node, x, y);
+	popups_unconstrain(client);
 }
 
 /* The output a window belongs to: the one its top-left corner is on, which is
@@ -962,7 +968,7 @@ static int tile_share(int height, int gap, int count, int index) {
  * frame where the layout put it when the client answers with something smaller
  * (see client_frame_box()). */
 static void client_ask_box(struct client *client, struct wlr_box box) {
-	wlr_scene_node_set_position(&client->group->node, box.x, box.y);
+	client_set_position(client, box.x, box.y);
 	wlr_xdg_toplevel_set_size(client->toplevel, box.width, box.height);
 	client->asked = box;
 }

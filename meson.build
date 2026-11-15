@@ -168,7 +168,7 @@ if test_client != ''
 		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
 		'wallpaper_cache', 'blur_resample',
 		'background_gradient', 'background_fit', 'config_dump',
-		'runtime_files']
+		'runtime_files', 'popup_unconstrain']
 		test(
 			scenario,
 			python3,
