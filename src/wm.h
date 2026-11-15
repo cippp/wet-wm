@@ -421,6 +421,15 @@ struct wm {
 	// it changes (see config_watch_start())
 	struct config_stamp config_stamp;
 	struct wl_event_source *config_watch;
+	// The settings themselves, as the file and the defaults left them: the
+	// `settings` file writes this with the numbers a channel command has moved
+	// since, which is why a knob set at runtime is one field, not two
+	struct config config;
+	// $XDG_RUNTIME_DIR/new-wm/state (what is happening now) and .../settings
+	// (the config in effect), empty when there is no runtime directory to write
+	// in. Both are output only — nothing reads them back
+	char state_path[PATH_MAX];
+	char settings_path[PATH_MAX];
 	// The `exec` lines, run once when the socket exists; a reload replaces the
 	// list but does not run it again
 	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
@@ -1023,6 +1032,15 @@ bool blur_cache_set(struct wm *wm, bool enable);
 // The backdrop and the cached blur were cut for the box the output had; an
 // output that changed size asks for them again
 void output_effects_resized(struct wm *wm, struct output *output);
+
+/* runtime.c */
+/* The directory and the first write: after the config is applied and the outputs
+ * are there, so the files describe a session and not a half-built one */
+void runtime_start(struct wm *wm);
+/* A change one of the two files describes: a window, the focus, a workspace, a
+ * setting. Writing is cheap and idempotent, so the calls are wherever the change
+ * happens rather than in a frame */
+void runtime_changed(struct wm *wm);
 
 /* config.c */
 void config_start(struct wm *wm);

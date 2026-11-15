@@ -1,0 +1,313 @@
+/*
+ * The two files the compositor leaves in $XDG_RUNTIME_DIR/new-wm.
+ *
+ * `state` says what is happening now — the outputs, the workspaces and the
+ * windows — one record per line, with the first word saying what the line is and
+ * the free text (a title) last, so `grep` and `awk '{print $1}'` can read it
+ * without a parser. `settings` is the config in effect, written in the config
+ * file's own syntax: the channel can move a number or switch an effect, and the
+ * file that describes the session has to say so. It parses back into the same
+ * struct, so it is a config and not a log.
+ *
+ * Both are output only. Nothing here is read by the compositor: there is no
+ * "which one wins", and a damaged file is thrown away and written again at the
+ * next change. That is also why they are in /run and not in ~/.config — a
+ * session's state is not a setting, and bringing it back after a restart is a
+ * different feature (session restore) with a switch of its own.
+ *
+ * Written atomically — a `.new` file and a `rename` — because a reader that
+ * opens one while it is being written (a bar, a script, `watch cat`) must not see
+ * half of it. A change is written when it happens and not once per frame: the
+ * calls are in the few places something changes (a window maps, the focus moves,
+ * a workspace is switched, a setting is applied), so a frame that draws the same
+ * state writes nothing.
+ */
+
+#include "wm.h"
+
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+/* A string built a piece at a time: the state of a session with a few dozen
+ * windows is a few kilobytes, and a growable buffer is less code than counting
+ * the lines before writing them */
+struct text {
+	char *data;
+	size_t length;
+	size_t capacity;
+	bool failed;
+};
+
+static void text_add(struct text *text, const char *format, ...) {
+	va_list args;
+
+	if (text->failed) {
+		return;
+	}
+	va_start(args, format);
+	int needed = vsnprintf(NULL, 0, format, args);
+	va_end(args);
+	if (needed < 0) {
+		text->failed = true;
+		return;
+	}
+	size_t want = text->length + (size_t)needed + 1;
+	if (want > text->capacity) {
+		size_t capacity = text->capacity > 0 ? text->capacity : 1024;
+		while (capacity < want) {
+			capacity *= 2;
+		}
+		char *data = realloc(text->data, capacity);
+		if (data == NULL) {
+			text->failed = true;
+			return;
+		}
+		text->data = data;
+		text->capacity = capacity;
+	}
+	va_start(args, format);
+	vsnprintf(text->data + text->length, (size_t)needed + 1, format, args);
+	va_end(args);
+	text->length += (size_t)needed;
+}
+
+/* The whole file or nothing: the new text goes next to the old one and is
+ * renamed over it, which is one `rename` for a reader and never a half-written
+ * line. A failure is logged once and not retried here — the next change writes
+ * the whole thing again. */
+static void file_write(const char *path, const struct text *text) {
+	// Sized to the path, so the `.new` name cannot be cut and the compiler has
+	// nothing to warn about
+	size_t size = strlen(path) + sizeof(".new");
+	char *temporary = malloc(size);
+	if (temporary == NULL) {
+		wlr_log(WLR_ERROR, "new-wm: %s: out of memory", path);
+		return;
+	}
+	snprintf(temporary, size, "%s.new", path);
+	if (text->failed) {
+		wlr_log(WLR_ERROR, "new-wm: %s: out of memory, not written", path);
+		return;
+	}
+	FILE *file = fopen(temporary, "w");
+	if (file == NULL) {
+		wlr_log(WLR_ERROR, "new-wm: %s: %s", temporary, strerror(errno));
+		free(temporary);
+		return;
+	}
+	bool ok = text->data == NULL
+		|| fputs(text->data, file) >= 0;
+	if (fclose(file) != 0) {
+		ok = false;
+	}
+	if (!ok) {
+		wlr_log(WLR_ERROR, "new-wm: %s: not written", temporary);
+		remove(temporary);
+		free(temporary);
+		return;
+	}
+	if (rename(temporary, path) != 0) {
+		wlr_log(WLR_ERROR, "new-wm: %s: %s", path, strerror(errno));
+		remove(temporary);
+	}
+	free(temporary);
+}
+
+static int workspace_windows(struct wm *wm, int workspace) {
+	struct client *client;
+	int count = 0;
+
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->mapped && client->workspace == workspace) {
+			count++;
+		}
+	}
+	return count;
+}
+
+static const char *window_state_name(enum window_state state) {
+	switch (state) {
+	case WINDOW_MAXIMIZED:
+		return "maximized";
+	case WINDOW_FULLSCREEN:
+		return "fullscreen";
+	case WINDOW_NORMAL:
+		break;
+	}
+	return "normal";
+}
+
+/* What is happening now. The order is fixed so a scenario can read the lines
+ * instead of searching them: the outputs in layout order, the nine workspaces by
+ * number, then the windows in the order the layout walks them — the master
+ * column first, because that is the head of the client list. A field that has
+ * nothing to say is `-`, so a line never loses its shape. */
+static void state_write(struct wm *wm) {
+	struct text text = {0};
+
+	text_add(&text, "new-wm state 1\n");
+	text_add(&text, "current workspace %d\n", wm->workspace);
+
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		struct wlr_box box;
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
+			&box);
+		text_add(&text, "output %s %dx%d at %d,%d %s\n",
+			output->wlr_output->name, output->wlr_output->width,
+			output->wlr_output->height, box.x, box.y,
+			output->off || !output->wlr_output->enabled
+				? "disabled" : "enabled");
+	}
+
+	for (int i = 0; i < WORKSPACES; i++) {
+		struct workspace *workspace = &wm->workspaces[i];
+		const char *name = wm->workspace_name[i][0] != '\0'
+			? wm->workspace_name[i] : "-";
+		// mfact is a fraction of the width; a percent is what `setmfact`
+		// speaks and what a person reads
+		int mfact = (int)(workspace->mfact * 100.0f + 0.5f);
+		text_add(&text, "workspace %d %s %s mfact %d nmaster %d windows %d\n",
+			i + 1, name, layout_to_name(workspace->layout), mfact,
+			workspace->nmaster, workspace_windows(wm, i + 1));
+	}
+
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		const char *app_id = client->toplevel->app_id != NULL
+			? client->toplevel->app_id : "";
+		const char *title = client->toplevel->title != NULL
+			? client->toplevel->title : "";
+		text_add(&text, "client %d workspace %d %s %s %s app_id %s title %s\n",
+			client->id, client->workspace,
+			client->floating ? "float" : "tile",
+			wm->focused == client->id ? "focused" : "unfocused",
+			window_state_name(client->state),
+			app_id[0] != '\0' ? app_id : "-",
+			title[0] != '\0' ? title : "-");
+	}
+
+	file_write(wm->state_path, &text);
+	free(text.data);
+}
+
+/* The config in effect: the values the file and the defaults left in `wm->config`,
+ * with the numbers a channel command has moved since. Every one of them is
+ * already a field of the compositor, so what is written here is what the
+ * compositor is using, not what it used to read. */
+static void settings_effective(struct wm *wm, struct config *effective) {
+	*effective = wm->config;
+	effective->gaps = wm->gaps;
+	effective->out_gaps = wm->out_gaps;
+	effective->border_width = wm->border_width;
+	effective->smart_border = wm->smart_border;
+	effective->gradient = wm->gradient;
+	effective->gradient_angle = wm->gradient_angle;
+	effective->gradient_from = wm->gradient_from;
+	effective->gradient_to = wm->gradient_to;
+	effective->blur_passes = wm->blur_passes;
+	effective->blur_radius = wm->blur_radius;
+	effective->shadow_sigma = wm->shadow_sigma;
+	effective->corner_radii = wm->corner_radii;
+	effective->animations_ms = wm->animations_ms;
+	effective->blur_cache = wm->blur_cache;
+	if (wm->background_set) {
+		// The backdrop as it is drawn: a channel command can change its kind
+		// and its colours, but only a config line names a picture, so the path
+		// stays what the file said
+		effective->background.kind = wm->background.kind;
+		effective->background.a = wm->background.a;
+		effective->background.b = wm->background.b;
+		effective->background.cell = wm->background.cell;
+		effective->background.angle = wm->background.angle;
+		effective->background.fit = wm->background.fit;
+	} else {
+		// `kill_wallpaper`: no backdrop at all, which is the black the output
+		// clears to. The file has no word for "none", and black is what is on
+		// screen, so that is what it says
+		memset(&effective->background, 0, sizeof(effective->background));
+		effective->background.kind = BACKGROUND_SOLID;
+		effective->background.a = 0x000000;
+	}
+}
+
+static void settings_write(struct wm *wm) {
+	struct config_location location = {0};
+	struct config effective;
+	char *dump = NULL;
+	size_t dump_length = 0;
+
+	settings_effective(wm, &effective);
+	// The dump says where it came from, so it is given the source the compositor
+	// read; the inline form has no path and is named by the variable
+	location.inline_text = wm->config_inline;
+	snprintf(location.text, sizeof(location.text), "%s", wm->config_path);
+
+	FILE *stream = open_memstream(&dump, &dump_length);
+	if (stream == NULL) {
+		wlr_log(WLR_ERROR, "new-wm: settings: %s", strerror(errno));
+		return;
+	}
+	config_dump(&effective, &location, stream);
+	if (fclose(stream) != 0) {
+		wlr_log(WLR_ERROR, "new-wm: settings: %s", strerror(errno));
+		free(dump);
+		return;
+	}
+
+	struct text text = {0};
+	// The dump's own first line says it is the config in effect, which is the
+	// file's title; what it cannot say is that nothing reads it back
+	text_add(&text, "# written by the compositor, not read back: a session's\n"
+		"# settings, in the config file's syntax\n");
+	text_add(&text, "%s", dump);
+	free(dump);
+
+	file_write(wm->settings_path, &text);
+	free(text.data);
+}
+
+void runtime_start(struct wm *wm) {
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	char directory[PATH_MAX];
+
+	// Without a runtime directory there is nowhere of this session's own to
+	// write: /tmp is shared, and a file another session could write into is not
+	// a state file. A compositor that got this far has one — the socket is in it
+	// — so this is the odd case, said once and not retried
+	if (runtime == NULL || runtime[0] != '/') {
+		wlr_log(WLR_INFO, "new-wm: no $XDG_RUNTIME_DIR, no state or settings "
+			"file");
+		return;
+	}
+	snprintf(directory, sizeof(directory), "%s/new-wm", runtime);
+	if (mkdir(directory, 0700) != 0 && errno != EEXIST) {
+		wlr_log(WLR_ERROR, "new-wm: %s: %s", directory, strerror(errno));
+		return;
+	}
+	// Only now: an empty path is what says there is no file to write, so a
+	// directory that could not be made does not leave a path that half works
+	snprintf(wm->state_path, sizeof(wm->state_path), "%s/new-wm/state",
+		runtime);
+	snprintf(wm->settings_path, sizeof(wm->settings_path), "%s/new-wm/settings",
+		runtime);
+	runtime_changed(wm);
+}
+
+/* Something the files describe has changed. Both are written, because the two
+ * share every reason to change (a window that maps changes the state and a
+ * session that started with it) and a mark that writes a file whose contents did
+ * not change is a rename of the same bytes. */
+void runtime_changed(struct wm *wm) {
+	// A compositor on its way out is not worth describing: the windows are being
+	// destroyed, and the last write would report a session nobody has
+	if (wm->state_path[0] == '\0' || wm->shutting_down) {
+		return;
+	}
+	state_write(wm);
+	settings_write(wm);
+}

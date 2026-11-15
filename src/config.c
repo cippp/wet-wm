@@ -58,6 +58,11 @@ static void warnings_log(const struct warnings *warnings) {
 }
 
 void config_apply(struct wm *wm, const struct config *config, bool startup) {
+	// Kept whole, because it is the file's half of the settings the runtime
+	// directory describes: the numbers a channel command moves are read from the
+	// fields below when that file is written, so nothing here is a second copy
+	// of them
+	wm->config = *config;
 	// The gap and the border are part of the box a window is given, so a change
 	// in either is a change of the layout; the rest is a change of what is drawn
 	// on that box
@@ -191,6 +196,9 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	if (relayout) {
 		arrange(wm);
 	}
+	// The names, the bindings, the rules and the effects: `settings` says all of
+	// it, and a reload is exactly when a person looks
+	runtime_changed(wm);
 }
 
 /* Startup: the source from the environment or the XDG directories, the

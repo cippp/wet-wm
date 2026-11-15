@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""The two files in the runtime directory: `state` and `settings`.
+
+A session has a state and a set of settings, and both were only visible through
+the control channel — one command at a time, and only while the session is
+running. `$XDG_RUNTIME_DIR/new-wm/state` says what is happening now and
+`.../settings` says what the compositor is configured with, so a bar, a script
+or `cat` sees the whole of it. The properties this checks are the ones that make
+the files worth having:
+
+* the state has a fixed shape: a record per line, the first word naming what the
+  line is, the free text (a title) last, and the order fixed — so a scenario
+  reads the lines instead of searching them;
+* a window on another workspace is still a window of that workspace: switching
+  changes the workspace on screen and not the one each window is on;
+* the settings follow the channel: `gaps 20` and `set_effects blur 3 8` are what
+  the file says afterwards, because it describes the compositor and not the file
+  it read at startup;
+* the settings file is a config: feeding it back to `--dump-config` gives the
+  same lines, so a key the dump forgets (a background, say) is caught here too;
+* and neither file is input. Writing a valid config into `settings` changes
+  nothing — the next change writes the real one back over it — because a file
+  that is both the state and a place to write settings is a file two writers
+  disagree about.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "..", "fx-test", "test"))
+import fxscenario as fx
+
+EXE = os.path.abspath(sys.argv[1])
+CLIENT = os.path.abspath(sys.argv[2])
+
+WIDTH, HEIGHT = 800, 600
+WIN_W, WIN_H = 300, 200
+
+
+def write_config(directory, lines):
+    path = os.path.join(directory, "config")
+    with open(path, "w") as file:
+        file.write("".join(line + "\n" for line in lines))
+    return path
+
+
+def read(compositor, name):
+    path = os.path.join(compositor.runtime, "new-wm", name)
+    with open(path) as file:
+        return file.read()
+
+
+def settings_lines(text):
+    return [line for line in text.splitlines() if not line.startswith("#")]
+
+
+def expect(condition, message):
+    if not condition:
+        raise SystemExit("runtime_files: " + message)
+
+
+def main():
+    directory = tempfile.mkdtemp()
+    config = write_config(directory, [
+        "layout = tile",
+        "gaps = 8",
+        "workspace 2 = code",
+        "blur = 2 4",
+    ])
+    os.environ["NEW_WM_CONFIG"] = config
+
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        for colour in ("ff0000", "0000ff"):
+            compositor.spawn_client("%s --size %dx%d --color %s"
+                                    % (CLIENT, WIN_W, WIN_H, colour))
+        compositor.ok("settle")
+
+        # The whole file: the shape, the order and the fields, in one assertion.
+        # The newest window is first because that is the order the layout walks
+        # them — the master column is the head of this list
+        want = [
+            "new-wm state 1",
+            "current workspace 1",
+            "output HEADLESS-1 %dx%d at 0,0 enabled" % (WIDTH, HEIGHT),
+        ]
+        for workspace in range(1, 10):
+            name = "code" if workspace == 2 else "-"
+            windows = 2 if workspace == 1 else 0
+            want.append("workspace %d %s tile mfact 55 nmaster 1 windows %d"
+                        % (workspace, name, windows))
+        for client, focus in ((2, "focused"), (1, "unfocused")):
+            want.append("client %d workspace 1 tile %s normal "
+                        "app_id fx-test-toplevel title test window"
+                        % (client, focus))
+
+        state = read(compositor, "state").splitlines()
+        expect(state == want, "the state after two windows: %s"
+               % "\n".join(state))
+
+        # Another workspace: what is on screen changes, where the windows are
+        # does not — a state that reported the current workspace for every
+        # window would say both moved, and a bar would redraw two windows that
+        # did not go anywhere
+        compositor.ok("key 2")
+        compositor.ok("settle")
+        state = read(compositor, "state").splitlines()
+        expect(state[1] == "current workspace 2",
+               "the workspace on screen: %r" % state[1])
+        windows = [line for line in state if line.startswith("client ")]
+        expect(len(windows) == 2, "the windows in the state: %d"
+               % len(windows))
+        expect(all("workspace 1" in line for line in windows),
+               "the windows stayed on the first workspace: %s"
+               % "; ".join(windows))
+        expect("workspace 1 - tile mfact 55 nmaster 1 windows 2" in state,
+               "the first workspace still has both windows")
+        expect("workspace 2 code tile mfact 55 nmaster 1 windows 0" in state,
+               "the second one has none")
+
+        # Float and the focus are words on the client's line
+        compositor.ok("key 1")
+        compositor.ok("key f")
+        compositor.ok("settle")
+        state = read(compositor, "state").splitlines()
+        expect("client 2 workspace 1 float focused normal "
+               "app_id fx-test-toplevel title test window" in state,
+               "the window that was floated: %s"
+               % "; ".join(line for line in state if line.startswith("client ")))
+
+        # The settings: the file that was read, and where it came from
+        text = read(compositor, "settings")
+        expect("# source: %s" % config in text,
+               "the settings name the source: %s" % text.splitlines()[:3])
+        for line in ("layout = tile", "gaps = 8", "workspace 2 = code",
+                     "blur = 2 4"):
+            expect(line in settings_lines(text),
+                   "the settings have %r: %s" % (line, settings_lines(text)))
+
+        # ...and the channel's changes, which are what "in effect" means
+        compositor.ok("gaps 20")
+        compositor.ok("set_effects blur 3 8")
+        compositor.ok("set_wallpaper checker 16 #ff0000 #0000ff")
+        compositor.ok("settle")
+        text = read(compositor, "settings")
+        lines = settings_lines(text)
+        for line in ("gaps = 20", "blur = 3 8",
+                     "background = checker 16 #ff0000 #0000ff"):
+            expect(line in lines, "the settings after the channels: %r missing "
+                   "from %s" % (line, lines))
+        expect("gaps = 8" not in lines, "the file's gap is not the one in "
+               "effect: %s" % lines)
+
+        # A config, not a log: the dump of the dump is the same file
+        environment = dict(os.environ)
+        environment["NEW_WM_CONFIG"] = os.path.join(compositor.runtime,
+                                                    "new-wm", "settings")
+        result = subprocess.run([EXE, "--dump-config"], capture_output=True,
+                                text=True, env=environment, timeout=30)
+        expect(result.returncode == 0, "the settings do not parse: %s"
+               % result.stderr)
+        expect(settings_lines(result.stdout) == lines,
+               "the settings do not read back: %s" % result.stdout)
+
+        # Not input: a valid config written into `settings` is ignored, and the
+        # next change puts the real one back. The watcher ticks once a second, so
+        # waiting longer than that is what would let a read-back happen
+        path = os.path.join(compositor.runtime, "new-wm", "settings")
+        with open(path, "w") as file:
+            file.write("gaps = 99\n")
+        time.sleep(1.5)
+        compositor.ok("key 2")
+        compositor.ok("settle")
+        lines = settings_lines(read(compositor, "settings"))
+        expect("gaps = 20" in lines, "the settings file is read back: %s"
+               % lines)
+        expect("gaps = 99" not in lines, "a hand-written setting stayed: %s"
+               % lines)
+
+
+main()

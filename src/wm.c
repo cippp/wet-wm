@@ -47,6 +47,8 @@ void wm_set_focus(struct wm *wm, int id) {
 	// what says the keyboard really went somewhere — in the fixture, and in a
 	// session with no keyboard, it did not, and there is no field either
 	text_input_set_focus(wm, wm->seat->keyboard_state.focused_surface);
+	// Which window has the focus is one of the things `state` says
+	runtime_changed(wm);
 }
 
 /* The keys are delivered by the seat to the surface that has the focus, so the
@@ -1302,6 +1304,10 @@ void arrange(struct wm *wm) {
 	if (wm->shutting_down) {
 		return;
 	}
+	// The boxes are about to change, and with them what the layout did to every
+	// window: `state` is written here because this is where a layout change, a
+	// new window and a workspace switch all arrive
+	runtime_changed(wm);
 	if (workspace->layout == LAYOUT_FLOAT) {
 		// Float keeps the boxes the windows have, so there is nothing to place —
 		// but they are all floating now, and a window told it is tiled would go

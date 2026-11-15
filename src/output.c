@@ -287,6 +287,9 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	if (!wl_list_empty(&wm->outputs)) {
 		arrange(wm);
 	}
+	// A screen that is gone is a line that goes too, and a session with no
+	// output has no arrange to write it
+	runtime_changed(wm);
 }
 
 /* A new backdrop for every output. The old nodes go first, so the scene damages
@@ -323,6 +326,8 @@ void background_apply(struct wm *wm, struct background *next) {
 		}
 	}
 	mark_blur_caches_dirty(wm);
+	// The backdrop is one `background =` line, and the channel can change it
+	runtime_changed(wm);
 }
 
 /* How many outputs are drawing: a switched-off one is not one of them, and that
@@ -677,6 +682,9 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 				wlr_output->name);
 		}
 		wlr_output_state_finish(&state);
+		// It is off and drawing nothing: `state` gets the line here, because
+		// nothing is arranged for an output that never joined the layout
+		runtime_changed(wm);
 		return;
 	}
 

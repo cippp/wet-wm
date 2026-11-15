@@ -243,6 +243,11 @@ static void test_background_key(void) {
 				BACKGROUND_COVER, "", 0x123456, 0, 0 },
 		{ "background = checker 8 112233 445566\n", "a checker",
 				BACKGROUND_CHECKER, BACKGROUND_COVER, "", 0x112233, 0x445566, 8 },
+		// The form the dump writes, which is the one a person writes too: the
+		// `#` of a colour is not part of a number, so `%x` never read it
+		{ "background = checker 8 #112233 #445566\n", "a checker with its "
+				"colours as #RRGGBB", BACKGROUND_CHECKER, BACKGROUND_COVER, "",
+				0x112233, 0x445566, 8 },
 		{ "background = gradient 90 000000 ffffff\n", "a gradient",
 				BACKGROUND_GRADIENT, BACKGROUND_COVER, "", 0, 0xffffff, 0 },
 		{ "background = /tmp/wall.png\n", "a bare path, which is cover",

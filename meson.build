@@ -81,8 +81,8 @@ layer_shell_server_header = custom_target(
 
 # One file per thing the compositor does, and one header for what they share:
 # the WM, a client's life, popups, layer surfaces, outputs, the effects, the
-# card, the animation, the control channel's commands, the config file, the
-# protocols it answers by itself (src/protocols/), and main.
+# card, the animation, the control channel's commands, the config file, the two
+# runtime files (state and settings), the protocols it answers by itself (src/protocols/), and main.
 sources = files(
 	'src/main.c',
 	'src/wm.c',
@@ -95,6 +95,7 @@ sources = files(
 	'src/animation.c',
 	'src/control.c',
 	'src/config.c',
+	'src/runtime.c',
 	'src/protocols/clipboard.c',
 	'src/protocols/activation.c',
 	'src/protocols/cursor_shape.c',
@@ -166,7 +167,8 @@ if test_client != ''
 		'smart_border', 'close_animation', 'config_example',
 		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
 		'wallpaper_cache', 'blur_resample',
-		'background_gradient', 'background_fit', 'config_dump']
+		'background_gradient', 'background_fit', 'config_dump',
+		'runtime_files']
 		test(
 			scenario,
 			python3,

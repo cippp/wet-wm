@@ -717,11 +717,15 @@ static bool background_setting_parse(const char *value,
 	int fields = sscanf(value, "%31s", word);
 	if (fields == 1 && strcmp(word, "checker") == 0) {
 		int cell = 0;
-		unsigned int a = 0, b = 0;
-		char extra[8] = "";
-		if (sscanf(value, "checker %d %x %x %7s", &cell, &a, &b, extra) == 3
-				&& cell >= 1 && cell <= 512 && a <= 0xffffff
-				&& b <= 0xffffff) {
+		uint32_t a = 0, b = 0;
+		// The colours come in as words and go through parse_color(), not `%x`:
+		// a colour is written `#RRGGBB` in the file and in the dump, and `%x`
+		// stops at the `#` — the short form the channel takes was the only one
+		// this line ever read
+		char from[16] = "", to[16] = "", extra[8] = "";
+		if (sscanf(value, "checker %d %15s %15s %7s", &cell, from, to,
+				extra) == 3 && cell >= 1 && cell <= 512
+				&& parse_color(from, &a) && parse_color(to, &b)) {
 			setting->kind = BACKGROUND_CHECKER;
 			setting->cell = cell;
 			setting->a = a;

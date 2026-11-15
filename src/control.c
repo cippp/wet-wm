@@ -1795,6 +1795,9 @@ void cmd_animations(struct control *control, int argc, char **argv,
 		return;
 	}
 	wm->animations_ms = ms;
+	// A setting the `settings` file has a line for; every other command that
+	// moves one goes through arrange() or effects_refresh()
+	runtime_changed(wm);
 	control_reply_ok(control, argv[0]);
 }
 

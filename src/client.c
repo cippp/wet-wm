@@ -409,6 +409,9 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 		wlr_scene_node_destroy(&client->group->node);
 		client->group = NULL;
 	}
+	// Out of the list, so out of `state` — including in the float layout, where
+	// nothing above arranges and the line would stay for a window that is gone
+	runtime_changed(wm);
 	free(client);
 }
 

@@ -525,6 +525,11 @@ int main(int argc, char **argv) {
 		control_get_socket_path(wm.control));
 	fflush(stdout);
 
+	// `state` and `settings` in the runtime directory: the config is applied and
+	// the outputs are there, so the first write describes a session rather than a
+	// compositor still being built
+	runtime_start(&wm);
+
 	// The config's `exec` lines: after the socket, because a program that starts
 	// with the compositor has to be able to connect to it
 	config_autostart(&wm);

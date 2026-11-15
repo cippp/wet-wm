@@ -570,6 +570,9 @@ void effects_refresh(struct wm *wm) {
 		layer_surface_apply_effects(layer_surface);
 		layer_surface_update_blur(layer_surface);
 	}
+	// This is where every effects command and every reload of them arrives, and
+	// the blur, the shadow, the radius and the gradient are lines in `settings`
+	runtime_changed(wm);
 }
 
 /* The blur cache: one node per output, a copy of the backdrop that every window's
