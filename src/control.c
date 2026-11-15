@@ -667,6 +667,7 @@ bool parse_rgb(const char *text, uint32_t *out) {
 /*
  * set_wallpaper solid <RRGGBB>
  * set_wallpaper checker <cell> <RRGGBB> <RRGGBB>
+ * set_wallpaper gradient <degrees> <RRGGBB> <RRGGBB>
  *
  * Replaces the backdrop of every output. A blur of a uniform colour is a uniform
  * colour: a scenario that wants to see whether the blur sampled what is behind a
@@ -701,10 +702,26 @@ void cmd_set_wallpaper(struct control *control, int argc, char **argv,
 			return;
 		}
 		background_checker(&next, cell, a, b);
+	} else if (argc == 5 && strcmp(argv[1], "gradient") == 0) {
+		// The angle is CSS's: clockwise, 0 pointing up, so 90 runs left to right
+		char *end = NULL;
+		double angle = strtod(argv[2], &end);
+		uint32_t from, to;
+		if (end == argv[2] || *end != '\0' || angle < 0.0 || angle > 360.0) {
+			control_reply_err(control, argv[0],
+				"the angle is 0..360 degrees");
+			return;
+		}
+		if (!parse_rgb(argv[3], &from) || !parse_rgb(argv[4], &to)) {
+			control_reply_err(control, argv[0], "the colours must be #RRGGBB");
+			return;
+		}
+		background_gradient(&next, (float)angle, from, to);
 	} else {
 		control_reply_err(control, argv[0],
-			"usage: %s solid <RRGGBB> | %s checker <cell> <RRGGBB> <RRGGBB>",
-			argv[0], argv[0]);
+			"usage: %s solid <RRGGBB> | %s checker <cell> <RRGGBB> <RRGGBB> "
+			"| %s gradient <degrees> <RRGGBB> <RRGGBB>",
+			argv[0], argv[0], argv[0]);
 		return;
 	}
 
