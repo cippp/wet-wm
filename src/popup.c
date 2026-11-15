@@ -81,6 +81,19 @@ void handle_popup_initial_commit(struct wl_listener *listener,
 	}
 }
 
+/* Every popup below a surface: the window's own menus, and a submenu below its
+ * menu, which is a list of its own — a submenu is a popup of a popup, so walking
+ * the toplevel's list alone would leave it out of both the placement and the
+ * configure that makes it draw. */
+static void popups_constrain(struct wlr_xdg_surface *surface,
+		struct wlr_box toplevel_box) {
+	struct wlr_xdg_popup *popup;
+	wl_list_for_each(popup, &surface->popups, link) {
+		popup_constrain(popup, toplevel_box);
+		popups_constrain(popup->base, toplevel_box);
+	}
+}
+
 /* The output's box, in the window's own coordinates: where the window's top-left
  * corner is decides which part of the screen a menu has to stay inside, and a
  * popup whose window sits near the bottom has to be flipped up. wlroots wants the
@@ -97,10 +110,7 @@ void popups_unconstrain(struct client *client) {
 	wlr_scene_node_coords(&client->group->node, &x, &y);
 	box.x -= x;
 	box.y -= y;
-	struct wlr_xdg_popup *popup;
-	wl_list_for_each(popup, &client->toplevel->base->popups, link) {
-		popup_constrain(popup, box);
-	}
+	popups_constrain(client->toplevel->base, box);
 }
 
 struct popup_watch *watch_popup(struct wm *wm, struct client *client,
