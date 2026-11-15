@@ -74,18 +74,21 @@ void background_checker(struct background *background, int cell, uint32_t a,
 void background_gradient(struct background *background, float angle,
 		uint32_t from, uint32_t to);
 
-/* Decodes a PNG into `background`, and composites its alpha over the colour the
- * struct already holds. `~` and `~/...` name the user's home. A failure leaves
- * the struct as it was, with the reason in `err` — including a build without the
- * decoder (`-Dwallpaper=disabled`, or no libpng found), which says so instead of
- * drawing nothing. */
+/* Decodes a picture into `background`: a PNG (its alpha composited over the colour
+ * the struct already holds) or a JPEG (opaque, since the format has no alpha). The
+ * format is the file's extension: `.png`, `.jpg` or `.jpeg`, in any case. `~` and
+ * `~/...` name the user's home. A failure leaves the struct as it was, with the
+ * reason in `err` — including a build without that decoder (`-Dwallpaper=disabled`,
+ * or the library not found), which says so instead of drawing nothing. */
 bool background_image(struct background *background, const char *path,
 		char *err, size_t errlen);
 
-/* The same decode from bytes: what `background_image()` hands it once it has read
- * the file, and what a test can call with a picture it built itself. No file, no
- * output, no renderer. */
+/* The same decodes from bytes: what `background_image()` hands them once it has
+ * read the file, and what a test can call with a picture it built itself. No file,
+ * no output, no renderer. */
 bool background_png(const void *data, size_t len, struct background *background,
+		char *err, size_t errlen);
+bool background_jpeg(const void *data, size_t len, struct background *background,
 		char *err, size_t errlen);
 
 /* Frees what the background owns. The scene nodes that referenced the pixels have

@@ -403,15 +403,17 @@ static bool parse_int(const char *text, int min, int max, int *out) {
 }
 
 /* A value that is a picture and not a typo: a path has a slash, or a picture's
- * extension. Anything else that is not a colour is an error — a mangled colour
- * must not become a file name, and a file name that is neither would be a
- * background nobody can see either way. */
+ * extension (the ones the decoders take). Anything else that is not a colour is an
+ * error — a mangled colour must not become a file name, and a file name that is
+ * neither would be a background nobody can see either way. */
 static bool looks_like_path(const char *value) {
 	size_t len = strlen(value);
 	if (strchr(value, '/') != NULL) {
 		return true;
 	}
-	return len > 4 && strcasecmp(value + len - 4, ".png") == 0;
+	return (len > 4 && strcasecmp(value + len - 4, ".png") == 0)
+		|| (len > 4 && strcasecmp(value + len - 4, ".jpg") == 0)
+		|| (len > 5 && strcasecmp(value + len - 5, ".jpeg") == 0);
 }
 
 /* A colour as a person writes it, `#RRGGBB`, or `RRGGBB` like the control

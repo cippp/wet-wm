@@ -19,15 +19,21 @@ wlroots_dep = dependency('wlroots-0.21')
 wayland_server_dep = dependency('wayland-server')
 pixman_dep = dependency('pixman-1')
 xkbcommon_dep = dependency('xkbcommon')
-# Only for a wallpaper from a file. `-Dwallpaper=enabled` makes it required,
-# `disabled` never looks for it (so the dependency leaves the build), and `auto`
-# takes it when it is there — the compositor builds either way, and
-# `wallpaper_path` says the build has no PNG support instead of drawing nothing
+# Only for a backdrop from a file. `-Dwallpaper=enabled` makes the decoders
+# required, `disabled` never looks for them (so the dependencies leave the build),
+# and `auto` takes the ones that are there — the compositor builds either way, and
+# `background_image()` says the build cannot read the picture instead of drawing
+# nothing. The option keeps its name: it is about the picture, and nobody has to
+# relearn it
 wallpaper_opt = get_option('wallpaper')
 if wallpaper_opt.disabled()
 	png_dep = declare_dependency()
+	jpeg_dep = declare_dependency()
 else
 	png_dep = dependency('libpng', required: wallpaper_opt.enabled())
+	# JPEG is decoded by libjpeg (libjpeg-turbo everywhere), but a build that
+	# only has libpng still reads the pictures it was configured with
+	jpeg_dep = dependency('libjpeg', required: wallpaper_opt.enabled())
 endif
 
 add_project_arguments(
@@ -40,6 +46,9 @@ add_project_arguments(
 # again here: disabled means the decoder is not compiled at all
 if png_dep.found() and not wallpaper_opt.disabled()
 	add_project_arguments('-DHAVE_LIBPNG', language: 'c')
+endif
+if jpeg_dep.found() and not wallpaper_opt.disabled()
+	add_project_arguments('-DHAVE_LIBJPEG', language: 'c')
 endif
 
 # The control channel, shared with fx-test: one library, two compositors. It
@@ -136,7 +145,7 @@ test('config_unit', config_unit, suite: 'unit')
 background_unit = executable(
 	'background_unit',
 	'test/unit/background_test.c',
-	dependencies: [background_dep, png_dep],
+	dependencies: [background_dep, png_dep, jpeg_dep],
 )
 test('background_unit', background_unit, suite: 'unit')
 

@@ -12,6 +12,7 @@ where a picture is: in the pixels of the whole output.
   cover-style — scaled by 6 and cropped from the middle — and the white and blue
   bands are what the screen shows, not the outer green and red ones; that is what
   a stretched or a misplaced picture would fail.
+* a `.jpeg` is the other decoder through the same key, drawn the same way.
 * a path that cannot be read is reported and the colour under the picture is
   what stays: the default green, not black and not the old picture.
 * `#RRGGBB` is accepted with the hash, which is how a person writes a colour.
@@ -20,6 +21,7 @@ The PNG is written here rather than kept as an asset: it is 200x100 of two
 colours, and a test that needs no decoder of its own can write it with zlib.
 """
 
+import base64
 import os
 import struct
 import sys
@@ -36,6 +38,24 @@ EXE = os.path.abspath(sys.argv[1])
 
 WIDTH, HEIGHT = 800, 600
 IMAGE_W, IMAGE_H = 400, 100
+
+# The same 64x16 red/blue JPEG the unit test decodes, as base64: the scenario has
+# no JPEG encoder, and a decoder is not checked against a picture it wrote itself
+JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUG"
+    "BgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYH"
+    "CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgr/wAAR"
+    "CAAQAEADAREAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAA"
+    "AgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkK"
+    "FhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWG"
+    "h4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl"
+    "5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREA"
+    "AgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYk"
+    "NOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOE"
+    "hYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk"
+    "5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD4vr+Uz/fwKACgAoA+Q6/6qD/mvCgAoAKA"
+    "Pryv+Vc/6UAoAKACgD5Dr/qoP+a8KACgAoA//9k=",
+)
 
 BACKGROUND = (0, 255, 0)
 RED = (255, 0, 0)
@@ -117,6 +137,23 @@ def main():
         check_pixel(frame, 450, 300, "the image right of the band boundary",
                     want=BLUE)
 
+        # A JPEG through the same key: the other decoder, and the extension is
+        # what picks it. Cover-scaled by 50 in a 64x16 picture, the middle 16
+        # columns are what the screen shows, so the seam at column 32 is at the
+        # screen's middle: red on the left, blue on the right. JPEG is lossy, so
+        # the halves are asserted as ranges and not as exact colours
+        jpeg = os.path.join(directory, "wall.jpeg")
+        with open(jpeg, "wb") as file:
+            file.write(JPEG)
+        write(path, "background = %s\n" % jpeg)
+        compositor.ok("reload")
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        check_pixel(frame, 100, HEIGHT // 2, "the JPEG's red half",
+                    low=(200, 0, 0), high=(255, 40, 40))
+        check_pixel(frame, 700, HEIGHT // 2, "the JPEG's blue half",
+                    low=(0, 0, 200), high=(40, 40, 255))
+
         # A path that is not there: the colour stays, and the compositor stays up
         write(path, "background = %s\n" % os.path.join(directory,
                                                        "missing.png"))
@@ -126,7 +163,8 @@ def main():
         check_pixel(frame, 200, HEIGHT // 2, "the missing image's half",
                     want=BACKGROUND)
 
-    print("config wallpaper: colour, a PNG drawn cover-style, and the fallback")
+    print("config wallpaper: colour, a PNG and a JPEG drawn cover-style, and the "
+          "fallback")
     return 0
 
 

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_scene.h>
@@ -13,6 +14,10 @@
 
 #ifdef HAVE_LIBPNG
 #include <png.h>
+#endif
+#ifdef HAVE_LIBJPEG
+#include <jpeglib.h>
+#include <setjmp.h>
 #endif
 
 /* One channel of a 0xRRGGBB colour as a gradient wants it, in [0, 1]. */
@@ -87,7 +92,7 @@ void background_fini(struct background *background) {
 	background->height = 0;
 }
 
-#ifdef HAVE_LIBPNG
+#if defined(HAVE_LIBPNG) || defined(HAVE_LIBJPEG)
 /* A path a person writes: `~/pictures/wall.png` is the home directory, and
  * everything else is taken as it is, relative to wherever the compositor was
  * started from. */
@@ -104,6 +109,9 @@ static bool expand_path(const char *path, char *out, size_t outlen) {
 	return written > 0 && (size_t)written < outlen;
 }
 
+#endif
+
+#ifdef HAVE_LIBPNG
 /* RGBA in, XRGB8888 out, the image's alpha composited over `backdrop`: a
  * background is opaque, and a translucent picture over nothing would be a hole in
  * the screen. From memory, so the decoder is a pure function of bytes: the unit
@@ -167,16 +175,187 @@ static bool decode_png(const void *data, size_t len, const char *what,
 }
 #endif
 
+/* JPEG in, XRGB8888 out. A JPEG has no alpha, so there is nothing to composite
+ * over the backdrop: every pixel is opaque. The decoder reports a broken file
+ * through a longjmp instead of an error code, which is libjpeg's shape; the state
+ * it wants freed lives in a struct on the stack, so it is still reachable after
+ * the jump. */
+#ifdef HAVE_LIBJPEG
+struct jpeg_reader {
+	struct jpeg_decompress_struct cinfo;
+	struct jpeg_error_mgr base_error;
+	char message[JMSG_LENGTH_MAX];
+	jmp_buf jump;
+	uint32_t *pixels;
+	unsigned char *row;
+	unsigned width, height;
+};
+
+static void jpeg_read_error(j_common_ptr cinfo) {
+	struct jpeg_reader *reader = cinfo->client_data;
+	(*cinfo->err->format_message)(cinfo, reader->message);
+	longjmp(reader->jump, 1);
+}
+
+/* libjpeg writes warnings to stderr unless a compositor says otherwise, and a
+ * picture with a harmless quirk in it is not the compositor's news to report */
+static void jpeg_read_silence(j_common_ptr cinfo) {
+}
+
+static bool decode_jpeg(const void *data, size_t len, const char *what,
+		struct background *background, char *err, size_t errlen) {
+	const char *path = what;
+	struct jpeg_reader *reader = calloc(1, sizeof(*reader));
+	if (reader == NULL) {
+		snprintf(err, errlen, "%s: out of memory", path);
+		return false;
+	}
+
+	reader->cinfo.err = jpeg_std_error(&reader->base_error);
+	reader->base_error.error_exit = jpeg_read_error;
+	reader->base_error.output_message = jpeg_read_silence;
+	reader->cinfo.client_data = reader;
+
+	if (setjmp(reader->jump) != 0) {
+		snprintf(err, errlen, "%s: %s", path, reader->message);
+		jpeg_destroy_decompress(&reader->cinfo);
+		free(reader->pixels);
+		free(reader->row);
+		free(reader);
+		return false;
+	}
+
+	jpeg_create_decompress(&reader->cinfo);
+	jpeg_mem_src(&reader->cinfo, data, len);
+	jpeg_read_header(&reader->cinfo, TRUE);
+	// Not the file's own colour space: a CMYK JPEG converted to RGB here is what
+	// the screen wants, and libjpeg does that conversion while decoding
+	reader->cinfo.out_color_space = JCS_RGB;
+	reader->width = reader->cinfo.image_width;
+	reader->height = reader->cinfo.image_height;
+	if (reader->width == 0 || reader->height == 0 || reader->width > 16384
+			|| reader->height > 16384) {
+		snprintf(err, errlen, "%s: %ux%u is not a size", path,
+			reader->width, reader->height);
+		jpeg_destroy_decompress(&reader->cinfo);
+		free(reader);
+		return false;
+	}
+
+	jpeg_start_decompress(&reader->cinfo);
+	if (reader->cinfo.output_components != 3) {
+		snprintf(err, errlen, "%s: %d components, not three", path,
+			reader->cinfo.output_components);
+		jpeg_destroy_decompress(&reader->cinfo);
+		free(reader);
+		return false;
+	}
+
+	unsigned width = reader->cinfo.output_width;
+	unsigned height = reader->cinfo.output_height;
+	reader->pixels = malloc((size_t)width * height * 4);
+	reader->row = malloc((size_t)width * 3);
+	if (reader->pixels == NULL || reader->row == NULL) {
+		snprintf(err, errlen, "%s: out of memory", path);
+		jpeg_destroy_decompress(&reader->cinfo);
+		free(reader->pixels);
+		free(reader->row);
+		free(reader);
+		return false;
+	}
+
+	while (reader->cinfo.output_scanline < height) {
+		unsigned char *row = reader->row;
+		if (jpeg_read_scanlines(&reader->cinfo, &row, 1) != 1) {
+			snprintf(err, errlen, "%s: the picture ends early", path);
+			jpeg_destroy_decompress(&reader->cinfo);
+			free(reader->pixels);
+			free(reader->row);
+			free(reader);
+			return false;
+		}
+		uint32_t *out = reader->pixels
+			+ (size_t)(reader->cinfo.output_scanline - 1) * width;
+		for (unsigned x = 0; x < width; x++) {
+			out[x] = ((uint32_t)row[x * 3] << 16)
+				| ((uint32_t)row[x * 3 + 1] << 8) | row[x * 3 + 2];
+		}
+	}
+	jpeg_finish_decompress(&reader->cinfo);
+	jpeg_destroy_decompress(&reader->cinfo);
+
+	background->kind = BACKGROUND_IMAGE;
+	background->pixels = reader->pixels;
+	background->width = (int)width;
+	background->height = (int)height;
+	free(reader->row);
+	free(reader);
+	return true;
+}
+#endif
+
+/* What a path says the picture is. The extension decides, and not the bytes: a
+ * compositor cannot sniff a format it cannot decode, and a `.png` that is really a
+ * JPEG is a file named wrong. */
+#if defined(HAVE_LIBPNG) || defined(HAVE_LIBJPEG)
+enum picture_format {
+	PICTURE_PNG,
+	PICTURE_JPEG,
+	PICTURE_UNKNOWN,
+};
+
+static enum picture_format picture_format_of(const char *path) {
+	size_t len = strlen(path);
+	const char *dot = len > 4 ? path + len - 4 : NULL;
+	if (dot != NULL && strcasecmp(dot, ".png") == 0) {
+		return PICTURE_PNG;
+	}
+	const char *jpeg = len > 4 ? path + len - 4 : NULL;
+	if (jpeg != NULL && strcasecmp(jpeg, ".jpg") == 0) {
+		return PICTURE_JPEG;
+	}
+	const char *jpeg_long = len > 5 ? path + len - 5 : NULL;
+	if (jpeg_long != NULL && strcasecmp(jpeg_long, ".jpeg") == 0) {
+		return PICTURE_JPEG;
+	}
+	return PICTURE_UNKNOWN;
+}
+#endif
+
 bool background_image(struct background *background, const char *path, char *err,
 		size_t errlen) {
-#ifdef HAVE_LIBPNG
+#if defined(HAVE_LIBPNG) || defined(HAVE_LIBJPEG)
 	char resolved[4096];
 	if (!expand_path(path, resolved, sizeof(resolved))) {
 		snprintf(err, errlen, "%s: not a path", path);
 		return false;
 	}
+
+	// The extension first: a format this build cannot read is refused without
+	// opening the file, and the message says which one
+	enum picture_format format = picture_format_of(resolved);
+	if (format == PICTURE_UNKNOWN) {
+		snprintf(err, errlen, "%s: not a .png, .jpg or .jpeg", resolved);
+		return false;
+	}
+#ifdef HAVE_LIBPNG
+	bool have_format = format == PICTURE_PNG;
+#else
+	bool have_format = false;
+#endif
+#ifdef HAVE_LIBJPEG
+	have_format = have_format || format == PICTURE_JPEG;
+#endif
+	if (!have_format) {
+		snprintf(err, errlen,
+			"%s: this build has no %s support (the decoder was not found at "
+			"build time)", resolved,
+			format == PICTURE_PNG ? "PNG" : "JPEG");
+		return false;
+	}
+
 	// The whole file in memory: a background is one picture, read once, and the
-	// decoder below takes bytes
+	// decoders take bytes
 	FILE *file = fopen(resolved, "rb");
 	if (file == NULL) {
 		snprintf(err, errlen, "%s: %s", resolved, strerror(errno));
@@ -209,17 +388,20 @@ bool background_image(struct background *background, const char *path, char *err
 	}
 	bool failed = ferror(file) != 0;
 	fclose(file);
-	bool ok = !failed && background_png(bytes.data, bytes.len, background, err,
-			errlen);
-	free(bytes.data);
 	if (failed) {
+		free(bytes.data);
 		snprintf(err, errlen, "%s: cannot be read", resolved);
 		return false;
 	}
+
+	bool ok = format == PICTURE_PNG
+		? background_png(bytes.data, bytes.len, background, err, errlen)
+		: background_jpeg(bytes.data, bytes.len, background, err, errlen);
+	free(bytes.data);
 	return ok;
 #else
-	snprintf(err, errlen, "%s: this build has no PNG support (libpng was not "
-		"found at build time)", path);
+	snprintf(err, errlen, "%s: this build has no picture support (libpng and "
+		"libjpeg were not found at build time)", path);
 	return false;
 #endif
 }
@@ -235,6 +417,21 @@ bool background_png(const void *data, size_t len, struct background *background,
 #else
 	snprintf(err, errlen, "this build has no PNG support (libpng was not found "
 		"at build time)");
+	return false;
+#endif
+}
+
+bool background_jpeg(const void *data, size_t len, struct background *background,
+		char *err, size_t errlen) {
+#ifdef HAVE_LIBJPEG
+	if (data == NULL || len == 0) {
+		snprintf(err, errlen, "no bytes: there is nothing to decode");
+		return false;
+	}
+	return decode_jpeg(data, len, "the picture", background, err, errlen);
+#else
+	snprintf(err, errlen, "this build has no JPEG support (libjpeg was not "
+		"found at build time)");
 	return false;
 #endif
 }
