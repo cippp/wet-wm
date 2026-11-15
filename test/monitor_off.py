@@ -219,6 +219,45 @@ def main():
                        MAGENTA, "the panel that came back, with the windows")
         check(revived, 100, HEIGHT // 2, BLUE, "its master column")
 
+    # A config line naming the only screen there is: it stays. A session with no
+    # screen has no windows either, and the line is about the panel that is in
+    # the dock, not about blinding the compositor — the panel goes dark the
+    # moment another one is added, which is what the line said all along
+    lonely = tempfile.mkdtemp()
+    os.environ["NEW_WM_CONFIG"] = write_config(lonely,
+                                               "monitor = HEADLESS-1 off\n")
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.spawn_client("%s --size 300x200 --color ff00ff" % CLIENT)
+        compositor.ok("wait_mapped 1")
+        pump(compositor, first, WIDTH // 2, HEIGHT // 2, MAGENTA,
+             "the window on the only screen, which the config names off")
+        if "enabled" not in output_line(compositor, first):
+            raise fx.ScenarioError("the config names the only screen off, and it "
+                                   "went dark: %r"
+                                   % output_line(compositor, first))
+        dpms = compositor.ok("output_dpms %s" % first)
+        if dpms != ["output %s on" % first]:
+            raise fx.ScenarioError("the only screen is still drawn on, and its "
+                                   "connector is %r: the panel would be dark "
+                                   "under a session that has no other screen"
+                                   % dpms)
+
+        # The screen the line is about arrives, and now it can go
+        reply = compositor.ok("add_output %d %d" % SECOND)
+        second = [line for line in reply if line.startswith("output ")][0].split()[1]
+        if "disabled" not in output_line(compositor, first):
+            raise fx.ScenarioError("the config names %s off and it stayed on "
+                                   "beside %s: %r"
+                                   % (first, second,
+                                      output_line(compositor, first)))
+        dpms = compositor.ok("output_dpms %s" % first)
+        if dpms != ["output %s off" % first]:
+            raise fx.ScenarioError("the panel the config names is out of the "
+                                   "layout and its connector is %r: it would "
+                                   "still show what was on it" % dpms)
+        pump(compositor, second, SECOND[0] // 2, SECOND[1] // 2, MAGENTA,
+             "the window, on the screen that is left")
+
     # A config line read before the panel exists: the second screen is added
     # while the first one is the only one drawing, and it stays dark until it is
     # asked for — the same path a panel that comes back on a cable takes

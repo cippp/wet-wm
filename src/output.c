@@ -338,6 +338,19 @@ static int outputs_active(struct wm *wm) {
 	return count;
 }
 
+/* How many outputs are drawing, not counting this one: what a screen that is
+ * about to be switched off would leave behind. */
+static int outputs_active_other(struct wm *wm, const struct output *self) {
+	struct output *output;
+	int count = 0;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output != self && !output->off) {
+			count++;
+		}
+	}
+	return count;
+}
+
 struct output *first_output(struct wm *wm) {
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
@@ -658,8 +671,11 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	// outlived the cable — is not drawn and is not part of the layout, so the
 	// pointer and the windows leave it alone. The exception is the only screen
 	// there is: darkening it would be a session with no windows, and a config
-	// that names a panel which has not come back yet would do exactly that
-	if (monitor_off_named(wm, wlr_output->name) && outputs_active(wm) > 0) {
+	// that names a panel which has not come back yet would do exactly that.
+	// This one is already in the list, so it does not count as a screen that is
+	// drawing: a laptop with only its own panel connected keeps it, and the
+	// panel goes dark when another one is added (monitors_off_apply below)
+	if (monitor_off_named(wm, wlr_output->name) && outputs_active_other(wm, output) > 0) {
 		output->off = true;
 		wlr_log(WLR_INFO, "new-wm: %s starts off: the config or `monitor off` "
 			"said so", wlr_output->name);
