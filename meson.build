@@ -113,7 +113,8 @@ if test_client != ''
 		'workspace_layout', 'workspace_settings', 'layouts', 'focus_walk',
 		'effects_release', 'layer_corners', 'border_gradient',
 		'smart_border', 'close_animation', 'config_example',
-		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend']
+		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
+		'wallpaper_cache']
 		test(
 			scenario,
 			python3,
