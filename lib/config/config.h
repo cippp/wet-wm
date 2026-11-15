@@ -21,6 +21,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <xkbcommon/xkbcommon.h>
 
@@ -114,6 +115,18 @@ enum layout {
 	LAYOUT_TILE,
 	LAYOUT_MONOCLE,
 };
+/* How many settings the key table declares. Only the parallel `origin` array
+ * below is sized by it: the table is the count, and a row is one setting. */
+#define CONFIG_KEY_MAX 32
+
+/* Where each value came from: the line in the file or the entry in the env
+ * string, 0 when nothing named it and the compiled default stands. The dump
+ * prints it as a comment above the key, which is how a person finds the line
+ * that put a value there. */
+struct config_origin {
+	int line[CONFIG_KEY_MAX];
+};
+
 /* A config file, parsed: everything the file can set, and nothing else. It is
  * built from the defaults first, so a file only says what it changes. */
 /* A rule from the config file: what a window has to say about itself to match,
@@ -184,6 +197,9 @@ struct config {
 	// `rule = ...` lines, in the order the file gives them
 	struct rule rules[MAX_RULES];
 	int rules_count;
+
+	// Which line wrote each value, for the dump; not part of the settings
+	struct config_origin origin;
 };
 
 /* What the file says that does not stop it from being applied but is almost
@@ -211,6 +227,40 @@ void config_defaults(struct config *config);
  * NULL. */
 bool config_parse(const char *path, struct config *config, char *err,
 		size_t errlen, struct warnings *warnings);
+
+/* Where the runtime config comes from: `$NEW_WM_CONFIG` when it is set — the
+ * entries themselves, or the path they are in — else the XDG location. One
+ * source at a time, so a test cannot inherit the user's file. */
+#define CONFIG_TEXT 4096
+
+struct config_location {
+	bool inline_text;
+	// The entries, or the path; empty means there is no runtime config at all
+	char text[CONFIG_TEXT];
+};
+
+/* Fills `location` from the environment, and from the XDG directories when the
+ * environment says nothing. */
+void config_location_get(struct config_location *location);
+
+/* The entries in `text`, one `key = value` per line: the file's own format, for
+ * a caller that has the text and not a file. */
+bool config_parse_text(const char *text, struct config *config, char *err,
+		size_t errlen, struct warnings *warnings);
+
+/* Parses whatever `location` names: the inline entries (`;` or newlines between
+ * them), the file at that path, or nothing when it is empty — a compositor with
+ * no config is the defaults, not an error. */
+bool config_parse_location(const struct config_location *location,
+		struct config *config, char *err, size_t errlen,
+		struct warnings *warnings);
+
+/* The whole config in the file's own syntax, defaults included, with a comment
+ * above every key the source named and a `# source:` line at the top. It parses
+ * back into the same struct — that is what `test/unit/config_test.c` checks —
+ * so a script can read it, edit it and hand it back. */
+void config_dump(const struct config *config,
+		const struct config_location *location, FILE *out);
 
 /* A key's name to its keysym, the names `key` takes: a letter, a digit, `tab`,
  * `escape`, or whatever xkbcommon knows. */

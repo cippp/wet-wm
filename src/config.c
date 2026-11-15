@@ -193,38 +193,28 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	}
 }
 
-/* Startup: the path from the environment or the XDG directories, the defaults,
- * and the file if there is one. A file that does not parse is reported and
- * ignored — a compositor that will not start because of a typo in a config is
- * one you cannot fix from inside it. */
+/* Startup: the source from the environment or the XDG directories, the
+ * defaults, and the entries if there are any. A config that does not parse is
+ * reported and ignored — a compositor that will not start because of a typo in a
+ * config is one you cannot fix from inside it. */
 void config_start(struct wm *wm) {
-	const char *path = getenv("NEW_WM_CONFIG");
-	char default_path[PATH_MAX];
-	if (path == NULL) {
-		const char *xdg = getenv("XDG_CONFIG_HOME");
-		const char *home = getenv("HOME");
-		if (xdg != NULL && *xdg != '\0') {
-			snprintf(default_path, sizeof(default_path),
-				"%s/new-wm/config", xdg);
-		} else if (home != NULL && *home != '\0') {
-			snprintf(default_path, sizeof(default_path),
-				"%s/.config/new-wm/config", home);
-		} else {
-			default_path[0] = '\0';
-		}
-		path = default_path;
-	}
-	snprintf(wm->config_path, sizeof(wm->config_path), "%s", path);
+	struct config_location location;
+	config_location_get(&location);
+	wm->config_inline = location.inline_text;
+	// The env string has no path: the log says where the settings came from,
+	// and the watcher and the stamp stay out of it
+	snprintf(wm->config_path, sizeof(wm->config_path), "%s",
+			location.inline_text ? "$NEW_WM_CONFIG" : location.text);
 
 	struct config config;
 	config_defaults(&config);
 	struct warnings warnings = {0};
-	if (wm->config_path[0] != '\0') {
+	if (wm->config_inline || wm->config_path[0] != '\0') {
 		char err[256];
-		if (config_parse(wm->config_path, &config, err, sizeof(err),
+		if (config_parse_location(&location, &config, err, sizeof(err),
 				&warnings)) {
 			wlr_log(WLR_INFO, "new-wm: config from %s", wm->config_path);
-			// Only a file that is taken, so that a rejected one does not
+			// Only a source that is taken, so that a rejected one does not
 			// report warnings about a config nobody has
 			warnings_log(&warnings);
 		} else if (strstr(err, "cannot open") == NULL) {
@@ -275,21 +265,26 @@ static bool config_stamp_same(const struct config_stamp *a,
 		&& a->size == b->size;
 }
 
-/* `reload`: the same file, read again. Nothing is applied unless all of it
- * parses, and the error says which line is wrong. The stamp is taken either way:
- * a file caught half-written is reported once, not once per tick until the next
- * save. */
+/* `reload`: the same source, read again — the file, or the env string, which is
+ * why it is looked up again rather than remembered. Nothing is applied unless all
+ * of it parses, and the error says which line is wrong. The stamp is taken either
+ * way: a file caught half-written is reported once, not once per tick until the
+ * next save. */
 bool config_reload(struct wm *wm, char *err, size_t errlen) {
-	if (wm->config_path[0] == '\0') {
-		snprintf(err, errlen, "no config file: $NEW_WM_CONFIG and "
+	struct config_location location;
+	config_location_get(&location);
+	if (location.text[0] == '\0') {
+		snprintf(err, errlen, "no config: $NEW_WM_CONFIG and "
 			"$XDG_CONFIG_HOME are empty");
 		return false;
 	}
-	config_stamp_get(wm->config_path, &wm->config_stamp);
+	if (!location.inline_text) {
+		config_stamp_get(location.text, &wm->config_stamp);
+	}
 	struct config config;
 	config_defaults(&config);
 	struct warnings warnings = {0};
-	if (!config_parse(wm->config_path, &config, err, errlen, &warnings)) {
+	if (!config_parse_location(&location, &config, err, errlen, &warnings)) {
 		return false;
 	}
 	warnings_log(&warnings);
@@ -325,6 +320,11 @@ static int config_watch_tick(void *data) {
 }
 
 void config_watch_start(struct wm *wm) {
+	// The env string is not a file: there is no stamp to compare, and `reload`
+	// (or a restart) is how a new one is taken
+	if (wm->config_inline) {
+		return;
+	}
 	config_stamp_get(wm->config_path, &wm->config_stamp);
 	struct wl_event_loop *loop = wl_display_get_event_loop(wm->display);
 	wm->config_watch = wl_event_loop_add_timer(loop, config_watch_tick, wm);

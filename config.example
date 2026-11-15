@@ -167,6 +167,10 @@ bind super+space = layout float
 # a combination with no Super in it, and a key with no modifier at all
 bind ctrl+shift+e = spawn foot -e vim
 # bind XF86AudioRaiseVolume = spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+
+# The chord can go in brackets: `bind[ctrl+shift+e] = spawn foot -e vim` is the
+# same line, and it is the form `--dump-config` writes. A key can be prefixed
+# with a namespace (`WM[gaps]` is `gaps`); keys of another program's namespace,
+# `WALLPAPER[...]` and `BAR[...]`, are skipped here rather than judged.
 
 # Outputs to keep dark, one per line: `monitor = <output name> off`, the same
 # words the channel's `monitor` command takes, with the name `outputs` reports

@@ -106,24 +106,55 @@ int env_int(const char *name, int fallback) {
 	return (int)parsed;
 }
 
+/* `--dump-config`: the config that would be read, in the file's own syntax, on
+ * stdout, and nothing else. No display and no backend — it is the one thing
+ * about a session that can be asked for without starting one, and what the
+ * harness reads when it needs to know what the WM actually took. The warnings
+ * go to stderr, where a dump can be piped away from them. */
+static int config_dump_main(void) {
+	struct config_location location;
+	config_location_get(&location);
+	struct config config;
+	config_defaults(&config);
+	struct warnings warnings = {0};
+	char err[256] = "";
+	if (!config_parse_location(&location, &config, err, sizeof(err),
+			&warnings)) {
+		fprintf(stderr, "new-wm: %s\n", err);
+		return 1;
+	}
+	for (int i = 0; i < warnings.count; i++) {
+		fprintf(stderr, "new-wm: config: %s\n", warnings.text[i]);
+	}
+	config_dump(&config, &location, stdout);
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	bool debug = false;
 	bool test_mode = false;
+	bool dump_config = false;
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "-d") == 0) {
 			debug = true;
 		} else if (strcmp(argv[i], "--test") == 0) {
 			test_mode = true;
+		} else if (strcmp(argv[i], "--dump-config") == 0) {
+			dump_config = true;
 		} else {
-			fprintf(stderr, "usage: %s [-d] [--test]\n\n"
+			fprintf(stderr, "usage: %s [-d] [--test] [--dump-config]\n\n"
 				"No arguments is a session: the backend WLR_BACKENDS "
 				"names, the seat's input, a control channel at\n"
 				"$XDG_RUNTIME_DIR/fx-test-wm.sock. `--test` is the "
 				"headless fixture a scenario drives: an output of its own,\n"
 				"no input, nothing a person can see, and `$FX_TEST_CONTROL` "
-				"as the channel.\n", argv[0]);
+				"as the channel. `--dump-config` prints the config that "
+				"would be read, and exits.\n", argv[0]);
 			return 1;
 		}
+	}
+	if (dump_config) {
+		return config_dump_main();
 	}
 	// The argument decides, not the environment: a nested session a scenario
 	// starts (test/nested.py) has a control channel too, and it is not a fixture

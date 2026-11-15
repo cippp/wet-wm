@@ -22,40 +22,214 @@
 #include <string.h>
 #include <strings.h>
 
-void config_defaults(struct config *config) {
-	// No `monitor` lines unless the file has them: every output draws
-	memset(config, 0, sizeof(*config));
-	config->mod_key = WLR_MODIFIER_LOGO;
-	config->gaps = 0;
-	config->out_gaps = 0;
-	config->snap = 0;
-	// The effects are off unless the file turns them on; the border is the one
-	// that exists by default, because it is what says who has the focus
-	config->border_width = BORDER_WIDTH;
-	// dwl's default, and the reason the option exists: the only tiled window on
-	// an output is the desktop, and a frame around the desktop is a frame around
-	// the screen. `smart_border = 0` keeps the border there
-	config->smart_border = true;
+/* ------------------------------------------------------------------------ *
+ * The key table
+ *
+ * One row per setting: the name the file writes, the type its value has, where
+ * the value goes, its range, its default, and the words an error about it uses.
+ * `config_defaults()`, the parser's lookup and `config_dump()` all read this
+ * table, so a new setting is one row — and forgetting that row is what the
+ * every-key test catches.
+ *
+ * The map and indexed keys (`bind[chord]`, `layout 2`, `workspace 3`) are rows
+ * too: they take a subkey, which is the chord or the number, and the type says
+ * what the value is.
+ * ------------------------------------------------------------------------ */
+
+enum key_type {
+	KEY_INT,
+	KEY_FLOAT,
+	KEY_BOOL,
+	KEY_COLOR,
+	KEY_LAYOUT,
+	KEY_MODIFIERS,
+	// Two cells: the blur's passes and its radius
+	KEY_BLUR,
+	// `corner_radii`: four ints, in the struct at `offset`
+	KEY_RADII,
+	// `radius`: one int for all four corners. A shorthand for `corner_radii`,
+	// so the dump writes the general key and never this one
+	KEY_RADIUS,
+	// `off`, or an angle in degrees in the second cell
+	KEY_GRADIENT,
+	KEY_BACKGROUND,
+	KEY_BIND,
+	KEY_EXEC,
+	KEY_MONITOR,
+	KEY_RULE,
+	// `workspace <n> = <name>`
+	KEY_NAMES,
+};
+
+struct key {
+	const char *name;
+	enum key_type type;
+	size_t offset;
+	size_t offset2;
+	// The range of the numeric kinds, and the default written into the first
+	// cell and — where the type has two — the second
+	double min, max;
+	double def_a, def_b;
+	// What an error about this key says the line should look like
+	const char *usage;
+	// Takes a number after the name: `layout 2 = monocle`
+	bool indexed;
+	// Printed by the dump; the shorthands are not, so every value has one
+	// spelling in a dump
+	bool dumped;
+};
+
+static const struct key keys[] = {
+	{ "gaps", KEY_INT, offsetof(struct config, gaps), 0, 0, 1000, 0, 0,
+			"gaps = <px 0..1000>", false, true },
+	{ "out_gaps", KEY_INT, offsetof(struct config, out_gaps), 0, 0, 1000,
+			0, 0, "out_gaps = <px 0..1000>", false, true },
+	{ "snap", KEY_INT, offsetof(struct config, snap), 0, 0, 1000, 0, 0,
+			"snap = <px 0..1000>", false, true },
+	// The border is the one effect that exists by default: it is what says
+	// who has the focus
+	{ "border", KEY_INT, offsetof(struct config, border_width), 0, 0, 64,
+			BORDER_WIDTH, 0, "border = <px 0..64>", false, true },
+	// dwl's default, and the reason the option exists: the only tiled window
+	// on an output is the desktop, and a frame around the desktop is a frame
+	// around the screen. `smart_border = 0` keeps the border there
+	{ "smart_border", KEY_BOOL, offsetof(struct config, smart_border), 0, 0,
+			1, 1, 0, "smart_border = <0|1>", false, true },
+	// The layout the file starts in; a workspace without a line of its own
+	// follows it (see -1 in config_defaults), and `layout 2 = monocle` gives
+	// one workspace its own
+	{ "layout", KEY_LAYOUT, offsetof(struct config, layout), 0, 0, 0,
+			LAYOUT_FLOAT, 0, "layout = <tile|float|monocle>", true, true },
+	{ "workspace", KEY_NAMES, offsetof(struct config, names), 0, 0, 0, 0, 0,
+			"workspace <1..9> = <name>", true, true },
+	{ "mod", KEY_MODIFIERS, offsetof(struct config, mod_key), 0, 0, 0,
+			WLR_MODIFIER_LOGO, 0,
+			"mod = <super|alt|ctrl|shift>, one or more", false, true },
+	{ "bind", KEY_BIND, 0, 0, 0, 0, 0, 0, "bind[<chord>] = <action>", false,
+			true },
+	{ "blur", KEY_BLUR, offsetof(struct config, blur_passes),
+			offsetof(struct config, blur_radius), 0, 8, 0, 0,
+			"blur = <passes 0..8> <radius 0..64>", false, true },
+	{ "shadow", KEY_FLOAT, offsetof(struct config, shadow_sigma), 0, 0, 200,
+			0, 0, "shadow = <sigma 0..200>", false, true },
+	{ "radius", KEY_RADIUS, offsetof(struct config, corner_radii), 0, 0, 200,
+			0, 0, "radius = <px 0..200>", false, false },
+	{ "corner_radii", KEY_RADII, offsetof(struct config, corner_radii), 0, 0,
+			200, 0, 0,
+			"corner_radii = <tl> <tr> <br> <bl>, each 0..200", false, true },
 	// No gradient until the file asks for one; the stops under it are the two
 	// colours the border already has, so a file that only says `gradient = 45`
 	// gets the focus colour running into the resting one
-	config->gradient = false;
-	config->gradient_angle = 45.0f;
-	config->gradient_from = 0x005577;
-	config->gradient_to = 0x444444;
-	// The cache is dwl's default for a tiled window but off here: it changes
-	// what the renderer samples, not what is drawn, and an effect that is on
-	// has to be one the person asked for
-	config->blur_cache = false;
-	// The backdrop the compositor has always had before anyone said otherwise:
-	// a scene with nothing under the windows would be black, and a shadow
-	// cannot be measured on black. A file that names another colour, a checker,
-	// a gradient or a picture is what a person wants instead
-	config->background.kind = BACKGROUND_SOLID;
-	config->background.a = 0x00ff00;
-	// No workspace has a layout of its own until a line says so
-	for (int i = 0; i < WORKSPACES; i++) {
-		config->workspace_layout[i] = -1;
+	{ "gradient", KEY_GRADIENT, offsetof(struct config, gradient),
+			offsetof(struct config, gradient_angle), 0, 360, 0, 45,
+			"gradient = off|<degrees 0..360>", false, true },
+	{ "gradient_from", KEY_COLOR, offsetof(struct config, gradient_from), 0,
+			0, 0, 0x005577, 0, "gradient_from = <#RRGGBB>", false, true },
+	{ "gradient_to", KEY_COLOR, offsetof(struct config, gradient_to), 0, 0,
+			0, 0x444444, 0, "gradient_to = <#RRGGBB>", false, true },
+	// dwl's default for a tiled window but off here: it changes what the
+	// renderer samples, not what is drawn, and an effect that is on has to be
+	// one the person asked for
+	{ "blur_cache", KEY_BOOL, offsetof(struct config, blur_cache), 0, 0, 1,
+			0, 0, "blur_cache = <0|1>", false, true },
+	// A scene with nothing under the windows is black, and a shadow cannot be
+	// measured on black: the default is the colour this compositor has always
+	// had, and a file that names another colour, a checker, a gradient or a
+	// picture is what a person wants instead
+	{ "background", KEY_BACKGROUND, offsetof(struct config, background), 0, 0,
+			0, 0x00ff00, 0,
+			"background = <#RRGGBB> | checker <cell 1..512> <#RRGGBB> "
+			"<#RRGGBB> | gradient <degrees 0..360> <#RRGGBB> <#RRGGBB> | "
+			"<cover|contain|stretch|tile> <picture>", false, true },
+	{ "animations", KEY_INT, offsetof(struct config, animations_ms), 0, 0,
+			10000, 0, 0, "animations = <ms 0..10000>", false, true },
+	{ "exec", KEY_EXEC, 0, 0, 0, 0, 0, 0,
+			"exec = <command of at most 127 characters>", false, true },
+	{ "monitor", KEY_MONITOR, 0, 0, 0, 0, 0, 0,
+			"monitor = <output name> off", false, true },
+	{ "rule", KEY_RULE, 0, 0, 0, 0, 0, 0,
+			"rule = <app_id|*> \"<title|*>\" [float|tile] "
+			"[workspace <n>]", false, true },
+};
+
+_Static_assert(sizeof(keys) / sizeof(keys[0]) <= CONFIG_KEY_MAX,
+		"CONFIG_KEY_MAX is smaller than the key table: the dump's origin array "
+		"would lose the last keys");
+
+static int key_index(const struct key *key) {
+	return (int)(key - keys);
+}
+
+static const struct key *key_find(const char *name) {
+	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+		if (strcmp(keys[i].name, name) == 0) {
+			return &keys[i];
+		}
+	}
+	return NULL;
+}
+
+void config_defaults(struct config *config) {
+	// No `monitor` lines, no `exec`, no rules and no bindings of the file's:
+	// every output draws, nothing starts, and every key is the compiled one
+	memset(config, 0, sizeof(*config));
+
+	// The defaults are the table's: a value is declared once, next to the range
+	// that goes with it, and this loop is the only place they are written
+	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+		const struct key *key = &keys[i];
+		char *base = (char *)config;
+		switch (key->type) {
+		case KEY_INT:
+			*(int *)(base + key->offset) = (int)key->def_a;
+			break;
+		case KEY_FLOAT:
+			*(float *)(base + key->offset) = (float)key->def_a;
+			break;
+		case KEY_BOOL:
+			*(bool *)(base + key->offset) = key->def_a != 0;
+			break;
+		case KEY_COLOR:
+			*(uint32_t *)(base + key->offset) = (uint32_t)key->def_a;
+			break;
+		case KEY_MODIFIERS:
+			*(uint32_t *)(base + key->offset) = (uint32_t)key->def_a;
+			break;
+		case KEY_LAYOUT:
+			*(enum layout *)(base + key->offset) =
+				(enum layout)key->def_a;
+			// Every workspace starts where `layout` says: -1 is "this one has
+			// no line of its own"
+			for (int w = 0; w < WORKSPACES; w++) {
+				config->workspace_layout[w] = -1;
+			}
+			break;
+		case KEY_BLUR:
+			*(int *)(base + key->offset) = (int)key->def_a;
+			*(int *)(base + key->offset2) = (int)key->def_b;
+			break;
+		case KEY_RADII:
+			*(struct fx_corner_radii *)(base + key->offset) =
+				corner_radii_all((int)key->def_a);
+			break;
+		case KEY_GRADIENT:
+			*(bool *)(base + key->offset) = key->def_a != 0;
+			*(float *)(base + key->offset2) = (float)key->def_b;
+			break;
+		case KEY_BACKGROUND:
+			config->background.kind = BACKGROUND_SOLID;
+			config->background.a = (uint32_t)key->def_a;
+			break;
+		case KEY_RADIUS:
+		case KEY_BIND:
+		case KEY_EXEC:
+		case KEY_MONITOR:
+		case KEY_RULE:
+		case KEY_NAMES:
+			// Nothing to write: the array starts empty, or the row is a
+			// shorthand for a cell another row already set
+			break;
+		}
 	}
 
 	const uint32_t mod = WLR_MODIFIER_LOGO;
@@ -331,8 +505,9 @@ static void binding_describe(const struct keybinding *binding, char *out,
 }
 
 /* "super+shift" to the bits a binding stores: the four modifiers, in any order,
- * and nothing else. Named one by one rather than with a table because the names
- * are what a person types and the error has to repeat the one that was wrong. */
+ * any case — `Super+Return` is how a chord is written in a bracket — and
+ * nothing else. Named one by one rather than with a table because the names are
+ * what a person types and the error has to repeat the one that was wrong. */
 bool modifiers_parse(const char *text, uint32_t *mods, char *err,
 		size_t errlen) {
 	*mods = 0;
@@ -345,14 +520,15 @@ bool modifiers_parse(const char *text, uint32_t *mods, char *err,
 	for (char *token = strtok_r(copy, "+", &save); token != NULL;
 			token = strtok_r(NULL, "+", &save)) {
 		uint32_t bit;
-		if (strcmp(token, "super") == 0 || strcmp(token, "logo") == 0) {
+		if (strcasecmp(token, "super") == 0
+				|| strcasecmp(token, "logo") == 0) {
 			bit = WLR_MODIFIER_LOGO;
-		} else if (strcmp(token, "alt") == 0) {
+		} else if (strcasecmp(token, "alt") == 0) {
 			bit = WLR_MODIFIER_ALT;
-		} else if (strcmp(token, "ctrl") == 0
-				|| strcmp(token, "control") == 0) {
+		} else if (strcasecmp(token, "ctrl") == 0
+				|| strcasecmp(token, "control") == 0) {
 			bit = WLR_MODIFIER_CTRL;
-		} else if (strcmp(token, "shift") == 0) {
+		} else if (strcasecmp(token, "shift") == 0) {
 			bit = WLR_MODIFIER_SHIFT;
 		} else {
 			snprintf(err, errlen, "unknown modifier '%s'", token);
@@ -529,6 +705,476 @@ static void warn_add(struct warnings *warnings, const char *fmt, ...) {
 	warnings->count++;
 }
 
+/* A `background` value: a colour, a checker, a gradient, or a picture with how
+ * it meets the output. One key for the four kinds, the kind written first; a
+ * bare colour is the short form and anything else is a picture, because a path is
+ * not a colour and the decode — not this parse — is what says whether it can be
+ * read, so a file naming a picture the build cannot decode still applies. */
+static bool background_setting_parse(const char *value,
+		struct background_setting *setting, char *err, size_t errlen) {
+	char word[32] = "";
+	enum background_fit fit = BACKGROUND_COVER;
+	int fields = sscanf(value, "%31s", word);
+	if (fields == 1 && strcmp(word, "checker") == 0) {
+		int cell = 0;
+		unsigned int a = 0, b = 0;
+		char extra[8] = "";
+		if (sscanf(value, "checker %d %x %x %7s", &cell, &a, &b, extra) == 3
+				&& cell >= 1 && cell <= 512 && a <= 0xffffff
+				&& b <= 0xffffff) {
+			setting->kind = BACKGROUND_CHECKER;
+			setting->cell = cell;
+			setting->a = a;
+			setting->b = b;
+			return true;
+		}
+		snprintf(err, errlen,
+				"background = checker <cell 1..512> <#RRGGBB> <#RRGGBB>");
+		return false;
+	}
+	if (fields == 1 && strcmp(word, "gradient") == 0) {
+		float angle = 0.0f;
+		char from[16] = "", to[16] = "", extra[8] = "";
+		uint32_t a = 0, b = 0;
+		if (sscanf(value, "gradient %f %15s %15s %7s", &angle, from, to,
+				extra) == 3 && angle >= 0.0f && angle <= 360.0f
+				&& parse_color(from, &a) && parse_color(to, &b)) {
+			setting->kind = BACKGROUND_GRADIENT;
+			setting->angle = angle;
+			setting->a = a;
+			setting->b = b;
+			return true;
+		}
+		snprintf(err, errlen, "background = gradient <degrees 0..360> "
+				"<#RRGGBB> <#RRGGBB>");
+		return false;
+	}
+	if (fields == 1 && parse_fit(word, &fit)) {
+		// A picture and how it meets the screen. The whole value after the word
+		// is the path, so a picture with a space in its name is still a path
+		const char *rest = value + strlen(word);
+		while (*rest == ' ' || *rest == '\t') {
+			rest++;
+		}
+		if (looks_like_path(rest) && strlen(rest) < PATH_MAX) {
+			setting->kind = BACKGROUND_IMAGE;
+			setting->fit = fit;
+			snprintf(setting->path, sizeof(setting->path), "%s", rest);
+			return true;
+		}
+		snprintf(err, errlen,
+				"background = <cover|contain|stretch|tile> <picture>");
+		return false;
+	}
+	uint32_t color = 0;
+	if (*value != '\0' && parse_color(value, &color)) {
+		setting->kind = BACKGROUND_SOLID;
+		setting->a = color;
+		return true;
+	}
+	if (looks_like_path(value) && strlen(value) < PATH_MAX) {
+		setting->kind = BACKGROUND_IMAGE;
+		setting->fit = BACKGROUND_COVER;
+		snprintf(setting->path, sizeof(setting->path), "%s", value);
+		return true;
+	}
+	snprintf(err, errlen, "%s", "background = <#RRGGBB> | checker <cell> "
+			"<a> <b> | gradient <angle> <a> <b> | "
+			"[cover|contain|stretch|tile] <picture>");
+	return false;
+}
+
+/* One value into the cell its key names. The subkey is the chord or the number
+ * of a map key, NULL for a plain one. False with `err` naming what the line
+ * should look like: a map key's own parse (a binding's chord, an action) writes
+ * its own message, because those have more ways to be wrong than a range. */
+static bool key_set(const struct key *key, const char *subkey, const char *value,
+		int line, struct config *config, struct warnings *warnings,
+		char *err, size_t errlen) {
+	char *base = (char *)config;
+
+	switch (key->type) {
+	case KEY_INT:
+		if (parse_int(value, (int)key->min, (int)key->max,
+				(int *)(base + key->offset))) {
+			return true;
+		}
+		break;
+	case KEY_FLOAT:
+		if (parse_float(value, (float)key->min, (float)key->max,
+				(float *)(base + key->offset))) {
+			return true;
+		}
+		break;
+	case KEY_BOOL: {
+		int on = 0;
+		if (parse_int(value, 0, 1, &on)) {
+			*(bool *)(base + key->offset) = on != 0;
+			return true;
+		}
+		break;
+	}
+	case KEY_COLOR:
+		if (parse_color(value, (uint32_t *)(base + key->offset))) {
+			return true;
+		}
+		break;
+	case KEY_MODIFIERS: {
+		uint32_t mods = 0;
+		if (!modifiers_parse(value, &mods, err, errlen)) {
+			return false;
+		}
+		if (mods == 0) {
+			break;
+		}
+		*(uint32_t *)(base + key->offset) = mods;
+		return true;
+	}
+	case KEY_LAYOUT: {
+		enum layout layout;
+		if (!layout_from_name(value, &layout)) {
+			break;
+		}
+		if (subkey != NULL) {
+			int index = 0;
+			if (!parse_int(subkey, 1, WORKSPACES, &index)) {
+				snprintf(err, errlen, "a workspace is a number 1..%d",
+						WORKSPACES);
+				return false;
+			}
+			config->workspace_layout[index - 1] = (int)layout;
+			return true;
+		}
+		*(enum layout *)(base + key->offset) = layout;
+		return true;
+	}
+	case KEY_NAMES: {
+		int index = 0;
+		if (subkey == NULL
+				|| !parse_int(subkey, 1, WORKSPACES, &index)) {
+			break;
+		}
+		if (*value == '\0' || strlen(value) >= WORKSPACE_NAME) {
+			break;
+		}
+		snprintf(config->names[index - 1], WORKSPACE_NAME, "%s", value);
+		return true;
+	}
+	case KEY_BLUR: {
+		int passes = 0;
+		int radius = 0;
+		char extra[8] = "";
+		if (sscanf(value, "%d %d %7s", &passes, &radius, extra) == 2
+				&& passes >= (int)key->min && passes <= (int)key->max
+				&& radius >= 0 && radius <= 64) {
+			*(int *)(base + key->offset) = passes;
+			*(int *)(base + key->offset2) = radius;
+			return true;
+		}
+		break;
+	}
+	case KEY_RADII: {
+		int radii[4] = {0};
+		char extra[8] = "";
+		bool good = sscanf(value, "%d %d %d %d %7s", &radii[0], &radii[1],
+				&radii[2], &radii[3], extra) == 4;
+		for (int i = 0; good && i < 4; i++) {
+			good = radii[i] >= 0 && radii[i] <= (int)key->max;
+		}
+		if (!good) {
+			break;
+		}
+		*(struct fx_corner_radii *)(base + key->offset) =
+			corner_radii_new(radii[0], radii[1], radii[2], radii[3]);
+		return true;
+	}
+	case KEY_RADIUS: {
+		int radius = 0;
+		if (!parse_int(value, (int)key->min, (int)key->max, &radius)) {
+			break;
+		}
+		*(struct fx_corner_radii *)(base + key->offset) =
+			corner_radii_all(radius);
+		return true;
+	}
+	case KEY_GRADIENT: {
+		bool *on = (bool *)(base + key->offset);
+		float *angle = (float *)(base + key->offset2);
+		// `off` is what the default is; turning it off takes the angle back to
+		// its default, so that a dump of the result reads the same as the file
+		// that produced it
+		if (strcmp(value, "off") == 0) {
+			*on = false;
+			*angle = (float)key->def_b;
+			return true;
+		}
+		float degrees = 0.0f;
+		if (!parse_float(value, (float)key->min, (float)key->max,
+				&degrees)) {
+			break;
+		}
+		*on = true;
+		*angle = degrees;
+		return true;
+	}
+	case KEY_BACKGROUND:
+		return background_setting_parse(value, &config->background, err,
+				errlen);
+	case KEY_BIND: {
+		struct keybinding binding = {0};
+		if (!binding_parse(subkey, &binding, err, errlen)
+				|| !action_parse(value, &binding, err, errlen)) {
+			return false;
+		}
+		binding.line = line;
+		const struct keybinding *replaced = binding_lookup(config, &binding);
+		// Only a line replacing another line: a file that gives a default key
+		// another action is doing what it is there for
+		if (replaced != NULL && replaced->from_file) {
+			char was[CONFIG_WARNING];
+			binding_describe(replaced, was, sizeof(was));
+			warn_add(warnings, "line %d: `%s` was already bound to `%s` on "
+					"line %d, so that line has no effect", line, subkey,
+					was, replaced->line);
+		}
+		return binding_put(config, &binding, err, errlen);
+	}
+	case KEY_EXEC:
+		// A line each, so two programs are two lines and neither has to be
+		// quoted; they run in the order the file gives them
+		if (*value == '\0' || strlen(value) >= BINDING_COMMAND) {
+			break;
+		}
+		if (config->autostart_count == MAX_AUTOSTART) {
+			snprintf(err, errlen, "more than %d exec lines", MAX_AUTOSTART);
+			return false;
+		}
+		snprintf(config->autostart[config->autostart_count++],
+				BINDING_COMMAND, "%s", value);
+		return true;
+	case KEY_MONITOR: {
+		// `<name> off`: the panel that is on the other side of the room, and
+		// the words are the ones the channel's `monitor` takes. `on` is what a
+		// config file means when it says nothing, so writing it is an error that
+		// says what the line should look like
+		char name[MONITOR_NAME_MAX] = {0};
+		char state[16] = {0};
+		if (sscanf(value, "%63s %15s", name, state) != 2
+				|| strcmp(state, "off") != 0) {
+			break;
+		}
+		// The set says no when it is full, or when the name would not fit — a
+		// truncated name matches nothing, or the wrong output
+		if (!monitor_names_set(&config->monitors_off, name, true)) {
+			snprintf(err, errlen, "more than %d monitor lines",
+					MONITOR_NAMES_MAX);
+			return false;
+		}
+		return true;
+	}
+	case KEY_RULE: {
+		// `<app_id|*> "<title|*>" [float|tile] [workspace <n>]`: the app_id is
+		// one word (an app_id has no spaces), the title is quoted because a page
+		// title is a sentence, and `*` is "anything" in either place. The
+		// actions are words too, in the order a window goes through them
+		char *tokens[8];
+		int count = rule_split((char *)value, tokens, 8);
+		if (count < 2) {
+			break;
+		}
+		if (config->rules_count == MAX_RULES) {
+			snprintf(err, errlen, "more than %d rule lines", MAX_RULES);
+			return false;
+		}
+		struct rule rule = {
+			.floating = -1,
+			.workspace = 0,
+		};
+		if (strcmp(tokens[0], "*") != 0) {
+			if (strlen(tokens[0]) >= RULE_APP_ID) {
+				break;
+			}
+			snprintf(rule.app_id, RULE_APP_ID, "%s", tokens[0]);
+		}
+		if (strcmp(tokens[1], "*") != 0) {
+			if (strlen(tokens[1]) >= RULE_TITLE) {
+				break;
+			}
+			snprintf(rule.title, RULE_TITLE, "%s", tokens[1]);
+		}
+		bool good = true;
+		for (int i = 2; good && i < count; i++) {
+			if (strcmp(tokens[i], "float") == 0) {
+				rule.floating = 1;
+			} else if (strcmp(tokens[i], "tile") == 0) {
+				rule.floating = 0;
+			} else if (strcmp(tokens[i], "workspace") == 0
+					&& i + 1 < count) {
+				good = parse_int(tokens[++i], 1, WORKSPACES,
+						&rule.workspace);
+			} else {
+				good = false;
+			}
+		}
+		if (!good) {
+			break;
+		}
+		config->rules[config->rules_count++] = rule;
+		return true;
+	}
+	}
+	snprintf(err, errlen, "%s", key->usage);
+	return false;
+}
+
+/* The one place a namespace is written: a leading name that is not a key makes
+ * the bracket a namespace, and the ones that are not this compositor's are
+ * skipped whole, so one file can carry `WM[...]` and `BAR[...]` without a
+ * collision and without either side having to know the other's keys. */
+enum namespace_kind {
+	NAMESPACE_OTHER,
+	NAMESPACE_WM,
+	NAMESPACE_NONE,
+};
+
+static void lower_copy(const char *text, char *out, size_t outlen) {
+	size_t len = strlen(text);
+	if (len >= outlen) {
+		len = outlen - 1;
+	}
+	for (size_t i = 0; i <= len; i++) {
+		out[i] = (char)tolower((unsigned char)text[i]);
+	}
+}
+
+static enum namespace_kind namespace_of(const char *name) {
+	char lower[32];
+	lower_copy(name, lower, sizeof(lower));
+	if (strcmp(lower, "wm") == 0) {
+		return NAMESPACE_WM;
+	}
+	if (strcmp(lower, "wallpaper") == 0 || strcmp(lower, "bar") == 0) {
+		return NAMESPACE_OTHER;
+	}
+	return NAMESPACE_NONE;
+}
+
+/* One line, with its `key` and its `value` already separated and trimmed. The
+ * three forms of a key land here the same way: `gaps`, `bind[Super+Return]`, and
+ * `bind Super+Return` — the bracket form is the one a chord is written in, the
+ * space form is what the file has always taken for the indexed keys. */
+static bool entry_parse(char *key, const char *value, int number,
+		struct config *config, char *err, size_t errlen,
+		struct warnings *warnings) {
+	char *subkey = NULL;
+	char *bracket = strchr(key, '[');
+	if (bracket != NULL) {
+		*bracket = '\0';
+		char *close = strchr(bracket + 1, ']');
+		if (close == NULL || close[1] != '\0') {
+			snprintf(err, errlen, "expected key = value, or key[subkey] = "
+					"value");
+			return false;
+		}
+		*close = '\0';
+		subkey = bracket + 1;
+		switch (namespace_of(key)) {
+		case NAMESPACE_OTHER:
+			// Another consumer's settings: not this parser's to judge
+			return true;
+		case NAMESPACE_WM:
+			key = subkey;
+			subkey = NULL;
+			break;
+		case NAMESPACE_NONE:
+			break;
+		}
+	} else {
+		char *space = strchr(key, ' ');
+		if (space != NULL) {
+			*space = '\0';
+			subkey = trim(space + 1);
+			if (*subkey == '\0') {
+				subkey = NULL;
+			}
+		}
+	}
+
+	const struct key *found = key_find(key);
+	if (found == NULL) {
+		snprintf(err, errlen, "unknown key '%s'", key);
+		return false;
+	}
+	if (subkey != NULL && !found->indexed && found->type != KEY_BIND) {
+		snprintf(err, errlen, "%s does not take a subkey", found->name);
+		return false;
+	}
+	char detail[256] = "";
+	if (!key_set(found, subkey, value, number, config, warnings, detail,
+			sizeof(detail))) {
+		snprintf(err, errlen, "%s", detail);
+		return false;
+	}
+	config->origin.line[key_index(found)] = number;
+	return true;
+}
+
+/* One line of the format: trimmed, comments and blank lines skipped, the first
+ * `=` the split. `line` is mutated (it is a copy the caller owns). */
+static bool line_parse(char *line, int number, struct config *config,
+		char *err, size_t errlen, struct warnings *warnings) {
+	char *text = trim(line);
+	if (*text == '\0' || *text == '#') {
+		return true;
+	}
+	char *equals = strchr(text, '=');
+	if (equals == NULL) {
+		snprintf(err, errlen, "line %d: expected key = value", number);
+		return false;
+	}
+	*equals = '\0';
+	char *key = trim(text);
+	char *value = trim(equals + 1);
+	char detail[256] = "";
+	if (!entry_parse(key, value, number, config, detail, sizeof(detail),
+			warnings)) {
+		snprintf(err, errlen, "line %d: %s", number, detail);
+		return false;
+	}
+	return true;
+}
+
+/* The entries as text: a line each, and with `semicolons` a `;` ends one too,
+ * which is the form `NEW_WM_CONFIG` takes on one line. A value cannot contain a
+ * `;` in that form, which is what the docs say and why a command belongs in the
+ * file. */
+static bool text_parse(const char *text, bool semicolons, struct config *config,
+		char *err, size_t errlen, struct warnings *warnings) {
+	char line[512];
+	const char *p = text;
+	int number = 0;
+	while (*p != '\0') {
+		const char *end = p;
+		while (*end != '\0' && *end != '\n'
+				&& !(semicolons && *end == ';')) {
+			end++;
+		}
+		size_t len = (size_t)(end - p);
+		number++;
+		if (len >= sizeof(line)) {
+			snprintf(err, errlen, "line %d: too long", number);
+			return false;
+		}
+		memcpy(line, p, len);
+		line[len] = '\0';
+		if (!line_parse(line, number, config, err, errlen, warnings)) {
+			return false;
+		}
+		p = *end == '\0' ? end : end + 1;
+	}
+	return true;
+}
+
 /* Reads the file into `config`, which comes in holding the defaults. Returns
  * false with a message that names the line — the file is only applied when the
  * whole of it parses. Warnings about lines that parse but cannot do anything are
@@ -550,388 +1196,7 @@ bool config_parse(const char *path, struct config *config, char *err,
 			ok = false;
 			break;
 		}
-		char *text = trim(line);
-		if (*text == '\0' || *text == '#') {
-			continue;
-		}
-		char *equals = strchr(text, '=');
-		if (equals == NULL) {
-			snprintf(err, errlen, "line %d: expected key = value", number);
-			ok = false;
-			break;
-		}
-		*equals = '\0';
-		char *key = trim(text);
-		char *value = trim(equals + 1);
-		char detail[128] = "";
-		bool good;
-		if (strcmp(key, "out_gaps") == 0) {
-			char *end = NULL;
-			long gaps = strtol(value, &end, 10);
-			good = end != value && *end == '\0' && gaps >= 0 && gaps <= 1000;
-			if (good) {
-				config->out_gaps = (int)gaps;
-			} else {
-				snprintf(detail, sizeof(detail),
-					"out_gaps is a number 0..1000");
-			}
-		} else if (strcmp(key, "snap") == 0) {
-			char *end = NULL;
-			long snap = strtol(value, &end, 10);
-			good = end != value && *end == '\0' && snap >= 0 && snap <= 1000;
-			if (good) {
-				config->snap = (int)snap;
-			} else {
-				snprintf(detail, sizeof(detail),
-					"snap is a number 0..1000");
-			}
-		} else if (strcmp(key, "gaps") == 0) {
-			char *end = NULL;
-			long gaps = strtol(value, &end, 10);
-			good = end != value && *end == '\0' && gaps >= 0 && gaps <= 1000;
-			if (good) {
-				config->gaps = (int)gaps;
-			} else {
-				snprintf(detail, sizeof(detail),
-					"gaps is a number 0..1000");
-			}
-		} else if (strncmp(key, "workspace ", 10) == 0) {
-			const char *number_text = trim(key + 10);
-			char *end = NULL;
-			long index = strtol(number_text, &end, 10);
-			good = end != number_text && *end == '\0'
-				&& index >= 1 && index <= WORKSPACES
-				&& *value != '\0' && strlen(value) < WORKSPACE_NAME;
-			if (good) {
-				snprintf(config->names[index - 1], WORKSPACE_NAME, "%s",
-					value);
-			} else {
-				snprintf(detail, sizeof(detail),
-					"workspace <1..%d> = <name of at most %d characters>",
-					WORKSPACES, WORKSPACE_NAME - 1);
-			}
-		} else if (strcmp(key, "layout") == 0) {
-			good = layout_from_name(value, &config->layout);
-			if (!good) {
-				snprintf(detail, sizeof(detail),
-					"layout = <tile|float|monocle>");
-			}
-		} else if (strncmp(key, "layout ", 7) == 0) {
-			int index = 0;
-			enum layout layout;
-			good = parse_int(trim(key + 7), 1, WORKSPACES, &index)
-				&& layout_from_name(value, &layout);
-			if (good) {
-				config->workspace_layout[index - 1] = (int)layout;
-			} else {
-				snprintf(detail, sizeof(detail),
-					"layout <1..%d> = <tile|float|monocle>", WORKSPACES);
-			}
-		} else if (strcmp(key, "mod") == 0) {
-			uint32_t mods = 0;
-			good = modifiers_parse(value, &mods, detail, sizeof(detail))
-				&& mods != 0;
-			if (good) {
-				config->mod_key = mods;
-			} else if (detail[0] == '\0') {
-				snprintf(detail, sizeof(detail),
-					"mod = <super|alt|ctrl|shift>, one or more");
-			}
-		} else if (strncmp(key, "bind ", 5) == 0) {
-			struct keybinding binding = {0};
-			good = binding_parse(trim(key + 5), &binding, detail,
-				sizeof(detail))
-				&& action_parse(value, &binding, detail, sizeof(detail));
-			if (good) {
-				binding.line = number;
-				const struct keybinding *replaced =
-					binding_lookup(config, &binding);
-				// Only a line replacing another line: a file that gives a
-				// default key another action is doing what it is there for
-				if (replaced != NULL && replaced->from_file) {
-					char was[CONFIG_WARNING];
-					binding_describe(replaced, was, sizeof(was));
-					warn_add(warnings, "line %d: `%s` was already bound to "
-						"`%s` on line %d, so that line has no effect",
-						number, trim(key + 5), was, replaced->line);
-				}
-				good = binding_put(config, &binding, detail,
-					sizeof(detail));
-			}
-		} else if (strcmp(key, "blur") == 0) {
-			int passes = 0;
-			int radius = 0;
-			char extra[8] = "";
-			good = sscanf(value, "%d %d %7s", &passes, &radius, extra) == 2
-				&& passes >= 0 && passes <= 8
-				&& radius >= 0 && radius <= 64;
-			if (good) {
-				config->blur_passes = passes;
-				config->blur_radius = radius;
-			} else {
-				snprintf(detail, sizeof(detail),
-					"blur = <passes 0..8> <radius 0..64>");
-			}
-		} else if (strcmp(key, "shadow") == 0) {
-			good = parse_float(value, 0.0f, 200.0f, &config->shadow_sigma);
-			if (!good) {
-				snprintf(detail, sizeof(detail),
-					"shadow = <sigma 0..200>");
-			}
-		} else if (strcmp(key, "border") == 0) {
-			good = parse_int(value, 0, 64, &config->border_width);
-			if (!good) {
-				snprintf(detail, sizeof(detail), "border = <px 0..64>");
-			}
-		} else if (strcmp(key, "radius") == 0) {
-			int radius = 0;
-			good = parse_int(value, 0, 200, &radius);
-			if (good) {
-				config->corner_radii = corner_radii_all(radius);
-			} else {
-				snprintf(detail, sizeof(detail), "radius = <px 0..200>");
-			}
-		} else if (strcmp(key, "corner_radii") == 0) {
-			int radii[4] = {0};
-			char extra[8] = "";
-			good = sscanf(value, "%d %d %d %d %7s", &radii[0], &radii[1],
-				&radii[2], &radii[3], extra) == 4;
-			for (int i = 0; good && i < 4; i++) {
-				good = radii[i] >= 0 && radii[i] <= 200;
-			}
-			if (good) {
-				config->corner_radii = corner_radii_new(radii[0], radii[1],
-					radii[2], radii[3]);
-			} else {
-				snprintf(detail, sizeof(detail),
-					"corner_radii = <tl> <tr> <br> <bl>, each 0..200");
-			}
-		} else if (strcmp(key, "smart_border") == 0) {
-			int enabled = 0;
-			good = parse_int(value, 0, 1, &enabled);
-			if (good) {
-				config->smart_border = enabled != 0;
-			} else {
-				snprintf(detail, sizeof(detail),
-					"smart_border = <0|1>");
-			}
-		} else if (strcmp(key, "gradient") == 0) {
-			// `off` is what the default is; an angle in degrees, CSS's order
-			if (strcmp(value, "off") == 0) {
-				config->gradient = false;
-				good = true;
-			} else {
-				good = parse_float(value, 0.0f, 360.0f,
-					&config->gradient_angle);
-				if (good) {
-					config->gradient = true;
-				} else {
-					snprintf(detail, sizeof(detail),
-						"gradient = off|<degrees 0..360>");
-				}
-			}
-		} else if (strcmp(key, "gradient_from") == 0
-				|| strcmp(key, "gradient_to") == 0) {
-			uint32_t color = 0;
-			good = parse_color(value, &color);
-			if (good) {
-				if (key[9] == 'f') {
-					config->gradient_from = color;
-				} else {
-					config->gradient_to = color;
-				}
-			} else {
-				snprintf(detail, sizeof(detail),
-					"%s = <#RRGGBB>", key);
-			}
-		} else if (strcmp(key, "background") == 0) {
-			// One key for the four kinds, the kind written first. A bare colour is
-			// the short form, and anything else is a picture: a path is not a
-			// colour, and the decode is what says whether it can be read — not
-			// this parse, so a file naming a picture the build cannot read still
-			// applies
-			char word[32] = "";
-			enum background_fit fit = BACKGROUND_COVER;
-			int fields = sscanf(value, "%31s", word);
-			if (fields == 1 && strcmp(word, "checker") == 0) {
-				int cell = 0;
-				unsigned int a = 0, b = 0;
-				char extra[8] = "";
-				good = sscanf(value, "checker %d %x %x %7s", &cell, &a, &b,
-					extra) == 3 && cell >= 1 && cell <= 512 && a <= 0xffffff
-					&& b <= 0xffffff;
-				if (good) {
-					config->background.kind = BACKGROUND_CHECKER;
-					config->background.cell = cell;
-					config->background.a = a;
-					config->background.b = b;
-				} else {
-					snprintf(detail, sizeof(detail),
-						"background = checker <cell 1..512> <#RRGGBB> <#RRGGBB>");
-				}
-			} else if (fields == 1 && strcmp(word, "gradient") == 0) {
-				float angle = 0.0f;
-				char from[16] = "", to[16] = "", extra[8] = "";
-				uint32_t a = 0, b = 0;
-				good = sscanf(value, "gradient %f %15s %15s %7s", &angle, from,
-					to, extra) == 3 && angle >= 0.0f && angle <= 360.0f
-					&& parse_color(from, &a) && parse_color(to, &b);
-				if (good) {
-					config->background.kind = BACKGROUND_GRADIENT;
-					config->background.angle = angle;
-					config->background.a = a;
-					config->background.b = b;
-				} else {
-					snprintf(detail, sizeof(detail),
-						"background = gradient <degrees 0..360> <#RRGGBB> "
-						"<#RRGGBB>");
-				}
-			} else if (fields == 1 && parse_fit(word, &fit)) {
-				// A picture and how it meets the screen: `background = contain
-				// ~/pictures/wall.png`. The whole value after the word is the path,
-				// so a picture with a space in its name is still a path
-				const char *rest = value + strlen(word);
-				while (*rest == ' ' || *rest == '\t') {
-					rest++;
-				}
-				if (looks_like_path(rest) && strlen(rest) < PATH_MAX) {
-					config->background.kind = BACKGROUND_IMAGE;
-					config->background.fit = fit;
-					snprintf(config->background.path,
-						sizeof(config->background.path), "%s", rest);
-					good = true;
-				} else {
-					snprintf(detail, sizeof(detail),
-						"background = <cover|contain|stretch|tile> <picture>");
-				}
-			} else {
-				uint32_t color = 0;
-				if (value[0] != '\0' && parse_color(value, &color)) {
-					config->background.kind = BACKGROUND_SOLID;
-					config->background.a = color;
-					good = true;
-				} else if (looks_like_path(value) && strlen(value) < PATH_MAX) {
-					config->background.kind = BACKGROUND_IMAGE;
-					config->background.fit = BACKGROUND_COVER;
-					snprintf(config->background.path,
-						sizeof(config->background.path), "%s", value);
-					good = true;
-				} else {
-					snprintf(detail, sizeof(detail),
-						"background = <#RRGGBB> | checker <cell> <a> <b> | "
-						"gradient <angle> <a> <b> | [cover|contain|stretch|tile] "
-						"<picture>");
-					good = false;
-				}
-			}
-		} else if (strcmp(key, "blur_cache") == 0) {
-			int enabled = 0;
-			good = parse_int(value, 0, 1, &enabled);
-			if (good) {
-				config->blur_cache = enabled != 0;
-			} else {
-				snprintf(detail, sizeof(detail),
-					"blur_cache = <0|1>");
-			}
-		} else if (strcmp(key, "exec") == 0) {
-			// A line each, so two programs are two lines and neither has to be
-			// quoted; they run in the order the file gives them
-			good = *value != '\0' && strlen(value) < BINDING_COMMAND
-				&& config->autostart_count < MAX_AUTOSTART;
-			if (good) {
-				snprintf(config->autostart[config->autostart_count++],
-					BINDING_COMMAND, "%s", value);
-			} else if (config->autostart_count == MAX_AUTOSTART) {
-				snprintf(detail, sizeof(detail),
-					"more than %d exec lines", MAX_AUTOSTART);
-			} else {
-				snprintf(detail, sizeof(detail),
-					"exec = <command of at most %d characters>",
-					BINDING_COMMAND - 1);
-			}
-		} else if (strcmp(key, "monitor") == 0) {
-			// `<name> off`: the panel that is on the other side of the room, and
-			// the words are the ones the channel's `monitor` takes. `on` is what
-			// a config file means when it says nothing, so writing it is an error
-			// that says what the line should look like
-			char name[MONITOR_NAME_MAX] = {0};
-			char state[16] = {0};
-			int fields = sscanf(value, "%63s %15s", name, state);
-			// The set says no when it is full, or when the name would not fit —
-			// a truncated name matches nothing, or the wrong output
-			if (fields != 2 || strcmp(state, "off") != 0) {
-				snprintf(detail, sizeof(detail),
-					"monitor = <output name> off");
-				good = false;
-			} else if (!monitor_names_set(&config->monitors_off, name, true)) {
-				snprintf(detail, sizeof(detail),
-					"more than %d monitor lines", MONITOR_NAMES_MAX);
-				good = false;
-			} else {
-				good = true;
-			}
-		} else if (strcmp(key, "rule") == 0) {
-			// `<app_id|*> "<title|*>" [float|tile] [workspace <n>]`: the app_id
-			// is one word (an app_id has no spaces), the title is quoted because
-			// a page title is a sentence, and `*` is "anything" in either place.
-			// The actions are words too, in the order a window goes through them
-			char *tokens[8];
-			int count = rule_split(value, tokens, 8);
-			good = false;
-			snprintf(detail, sizeof(detail), "rule = <app_id|*> \"<title|*>\" "
-				"[float|tile] [workspace <n>]");
-			if (count >= 2 && config->rules_count < MAX_RULES) {
-				struct rule *rule = &config->rules[config->rules_count];
-				rule->floating = -1;
-				rule->workspace = 0;
-				bool ok_rule = true;
-				if (strcmp(tokens[0], "*") != 0) {
-					ok_rule = strlen(tokens[0]) < RULE_APP_ID;
-					if (ok_rule) {
-						snprintf(rule->app_id, RULE_APP_ID, "%s", tokens[0]);
-					}
-				}
-				if (ok_rule && strcmp(tokens[1], "*") != 0) {
-					ok_rule = strlen(tokens[1]) < RULE_TITLE;
-					if (ok_rule) {
-						snprintf(rule->title, RULE_TITLE, "%s", tokens[1]);
-					}
-				}
-				for (int i = 2; ok_rule && i < count; i++) {
-					if (strcmp(tokens[i], "float") == 0) {
-						rule->floating = 1;
-					} else if (strcmp(tokens[i], "tile") == 0) {
-						rule->floating = 0;
-					} else if (strcmp(tokens[i], "workspace") == 0
-							&& i + 1 < count) {
-						if (!parse_int(tokens[++i], 1, WORKSPACES,
-								&rule->workspace)) {
-							ok_rule = false;
-						}
-					} else {
-						ok_rule = false;
-					}
-				}
-				if (ok_rule) {
-					config->rules_count++;
-					good = true;
-				}
-			} else if (config->rules_count == MAX_RULES) {
-				snprintf(detail, sizeof(detail),
-					"more than %d rule lines", MAX_RULES);
-			}
-		} else if (strcmp(key, "animations") == 0) {
-			good = parse_int(value, 0, 10000, &config->animations_ms);
-			if (!good) {
-				snprintf(detail, sizeof(detail),
-					"animations = <ms 0..10000>");
-			}
-		} else {
-			good = false;
-			snprintf(detail, sizeof(detail), "unknown key '%s'", key);
-		}
-		if (!good) {
-			snprintf(err, errlen, "line %d: %s", number, detail);
+		if (!line_parse(line, number, config, err, errlen, warnings)) {
 			ok = false;
 			break;
 		}
@@ -940,6 +1205,292 @@ bool config_parse(const char *path, struct config *config, char *err,
 	return ok;
 }
 
-/* Applies a parsed config to the running compositor. The gaps are the one thing
- * that changes the picture without a window doing anything, so a change lays the
- * windows out again. */
+bool config_parse_text(const char *text, struct config *config, char *err,
+		size_t errlen, struct warnings *warnings) {
+	return text_parse(text, false, config, err, errlen, warnings);
+}
+
+/* Where the runtime config comes from. `NEW_WM_CONFIG`, when it is set, is the
+ * whole runtime layer — the entries themselves, or the path they are in, decided
+ * by the first character and by whether there is anything to assign — so a test
+ * cannot inherit the user's file. Without it, the XDG location. */
+void config_location_get(struct config_location *location) {
+	location->inline_text = false;
+	location->text[0] = '\0';
+	const char *env = getenv("NEW_WM_CONFIG");
+	if (env != NULL) {
+		bool path = env[0] == '/' || env[0] == '.' || env[0] == '~'
+			|| strchr(env, '=') == NULL;
+		snprintf(location->text, sizeof(location->text), "%s", env);
+		location->inline_text = *env != '\0' && !path;
+		return;
+	}
+	const char *xdg = getenv("XDG_CONFIG_HOME");
+	const char *home = getenv("HOME");
+	if (xdg != NULL && *xdg != '\0') {
+		snprintf(location->text, sizeof(location->text), "%s/new-wm/config",
+				xdg);
+	} else if (home != NULL && *home != '\0') {
+		snprintf(location->text, sizeof(location->text),
+				"%s/.config/new-wm/config", home);
+	}
+}
+
+bool config_parse_location(const struct config_location *location,
+		struct config *config, char *err, size_t errlen,
+		struct warnings *warnings) {
+	if (location->text[0] == '\0') {
+		// Nothing to read is the defaults, not an error
+		return true;
+	}
+	if (location->inline_text) {
+		return text_parse(location->text, true, config, err, errlen,
+				warnings);
+	}
+	return config_parse(location->text, config, err, errlen, warnings);
+}
+
+/* ------------------------------------------------------------------------ *
+ * The dump
+ * ------------------------------------------------------------------------ */
+
+/* The modifiers back in the words the file writes them in, in one canonical
+ * order so that a dump of a dump is the same file. */
+static void modifiers_name(uint32_t mods, char *out, size_t outlen) {
+	static const struct {
+		uint32_t bit;
+		const char *name;
+	} names[] = {
+		{ WLR_MODIFIER_LOGO, "super" },
+		{ WLR_MODIFIER_ALT, "alt" },
+		{ WLR_MODIFIER_CTRL, "ctrl" },
+		{ WLR_MODIFIER_SHIFT, "shift" },
+	};
+	out[0] = '\0';
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		if ((mods & names[i].bit) == 0) {
+			continue;
+		}
+		size_t used = strlen(out);
+		snprintf(out + used, outlen - used, "%s%s", used > 0 ? "+" : "",
+				names[i].name);
+	}
+}
+
+static const char *fit_to_name(enum background_fit fit) {
+	switch (fit) {
+	case BACKGROUND_COVER:
+		return "cover";
+	case BACKGROUND_CONTAIN:
+		return "contain";
+	case BACKGROUND_STRETCH:
+		return "stretch";
+	case BACKGROUND_TILE:
+		return "tile";
+	}
+	return "cover";
+}
+
+static void binding_chord(const struct keybinding *binding, char *out,
+		size_t outlen) {
+	char mods[64] = "";
+	char key[64] = "";
+	modifiers_name(binding->mods, mods, sizeof(mods));
+	xkb_keysym_get_name(binding->sym, key, sizeof(key));
+	// Lowercase, the way the file writes a key: `super+return`, not
+	// `super+Return`
+	for (size_t i = 0; key[i] != '\0'; i++) {
+		key[i] = (char)tolower((unsigned char)key[i]);
+	}
+	if (mods[0] != '\0') {
+		snprintf(out, outlen, "%s+%s", mods, key);
+	} else {
+		snprintf(out, outlen, "%s", key);
+	}
+}
+
+/* The line each key was last written on, above it: a comment, so the dump parses
+ * back, and the one thing that says where a value came from. */
+static void dump_origin(FILE *out, const struct config *config,
+		const struct key *key) {
+	int line = config->origin.line[key_index(key)];
+	if (line > 0) {
+		fprintf(out, "# line %d\n", line);
+	}
+}
+
+void config_dump(const struct config *config,
+		const struct config_location *location, FILE *out) {
+	fprintf(out, "# new-wm: the config as it is in effect\n");
+	if (location != NULL) {
+		const char *source = location->inline_text ? "$NEW_WM_CONFIG"
+			: (location->text[0] != '\0' ? location->text
+				: "none, the compiled defaults");
+		fprintf(out, "# source: %s\n", source);
+	}
+	const char *base = (const char *)config;
+	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+		const struct key *key = &keys[i];
+		if (!key->dumped) {
+			continue;
+		}
+		switch (key->type) {
+		case KEY_INT:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %d\n", key->name,
+					*(const int *)(base + key->offset));
+			break;
+		case KEY_FLOAT:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %g\n", key->name,
+					(double)*(const float *)(base + key->offset));
+			break;
+		case KEY_BOOL:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %d\n", key->name,
+					*(const bool *)(base + key->offset) ? 1 : 0);
+			break;
+		case KEY_COLOR:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = #%06x\n", key->name,
+					*(const uint32_t *)(base + key->offset));
+			break;
+		case KEY_MODIFIERS: {
+			char mods[64] = "";
+			modifiers_name(*(const uint32_t *)(base + key->offset), mods,
+					sizeof(mods));
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, mods);
+			break;
+		}
+		case KEY_LAYOUT:
+			dump_origin(out, config, key);
+			fprintf(out, "layout = %s\n",
+					layout_to_name(*(const enum layout *)
+						(base + key->offset)));
+			for (int w = 0; w < WORKSPACES; w++) {
+				if (config->workspace_layout[w] < 0) {
+					continue;
+				}
+				fprintf(out, "layout %d = %s\n", w + 1,
+						layout_to_name((enum layout)
+							config->workspace_layout[w]));
+			}
+			break;
+		case KEY_NAMES:
+			dump_origin(out, config, key);
+			for (int w = 0; w < WORKSPACES; w++) {
+				if (config->names[w][0] == '\0') {
+					continue;
+				}
+				fprintf(out, "workspace %d = %s\n", w + 1,
+						config->names[w]);
+			}
+			break;
+		case KEY_BLUR:
+			dump_origin(out, config, key);
+			fprintf(out, "blur = %d %d\n",
+					*(const int *)(base + key->offset),
+					*(const int *)(base + key->offset2));
+			break;
+		case KEY_RADII: {
+			const struct fx_corner_radii *radii =
+				(const struct fx_corner_radii *)(base + key->offset);
+			dump_origin(out, config, key);
+			fprintf(out, "corner_radii = %d %d %d %d\n",
+					radii->top_left, radii->top_right,
+					radii->bottom_right, radii->bottom_left);
+			break;
+		}
+		case KEY_GRADIENT:
+			dump_origin(out, config, key);
+			if (*(const bool *)(base + key->offset)) {
+				fprintf(out, "gradient = %g\n",
+						(double)*(const float *)
+							(base + key->offset2));
+			} else {
+				fprintf(out, "gradient = off\n");
+			}
+			break;
+		case KEY_BACKGROUND:
+			dump_origin(out, config, key);
+			switch (config->background.kind) {
+			case BACKGROUND_SOLID:
+				fprintf(out, "background = #%06x\n",
+						config->background.a);
+				break;
+			case BACKGROUND_CHECKER:
+				fprintf(out, "background = checker %d #%06x #%06x\n",
+						config->background.cell,
+						config->background.a,
+						config->background.b);
+				break;
+			case BACKGROUND_GRADIENT:
+				fprintf(out, "background = gradient %g #%06x #%06x\n",
+						(double)config->background.angle,
+						config->background.a,
+						config->background.b);
+				break;
+			case BACKGROUND_IMAGE:
+				fprintf(out, "background = %s %s\n",
+						fit_to_name(config->background.fit),
+						config->background.path);
+				break;
+			}
+			break;
+		case KEY_BIND:
+			// Only the lines the file wrote: the defaults are the compiled
+			// table, and printing them would turn them into file bindings
+			for (int b = 0; b < config->binding_count; b++) {
+				const struct keybinding *binding =
+					&config->bindings[b];
+				if (!binding->from_file) {
+					continue;
+				}
+				char chord[128] = "";
+				char action[CONFIG_WARNING] = "";
+				binding_chord(binding, chord, sizeof(chord));
+				binding_describe(binding, action, sizeof(action));
+				if (binding->line > 0) {
+					fprintf(out, "# line %d\n", binding->line);
+				}
+				fprintf(out, "bind[%s] = %s\n", chord, action);
+			}
+			break;
+		case KEY_EXEC:
+			for (int e = 0; e < config->autostart_count; e++) {
+				fprintf(out, "exec = %s\n", config->autostart[e]);
+			}
+			break;
+		case KEY_MONITOR:
+			for (int m = 0; m < config->monitors_off.count; m++) {
+				fprintf(out, "monitor = %s off\n",
+						config->monitors_off.names[m]);
+			}
+			break;
+		case KEY_RULE:
+			for (int r = 0; r < config->rules_count; r++) {
+				const struct rule *rule = &config->rules[r];
+				fprintf(out, "rule = %s \"%s\"",
+						rule->app_id[0] != '\0'
+							? rule->app_id : "*",
+						rule->title[0] != '\0'
+							? rule->title : "*");
+				if (rule->floating >= 0) {
+					fprintf(out, " %s",
+							rule->floating ? "float"
+								: "tile");
+				}
+				if (rule->workspace > 0) {
+					fprintf(out, " workspace %d",
+							rule->workspace);
+				}
+				fprintf(out, "\n");
+			}
+			break;
+		case KEY_RADIUS:
+			// A shorthand for `corner_radii`, which is the row that prints
+			break;
+		}
+	}
+}

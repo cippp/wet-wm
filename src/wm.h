@@ -412,8 +412,11 @@ struct wm {
 	// The keys, defaults plus whatever the config file rebound
 	struct keybinding bindings[MAX_BINDINGS];
 	int binding_count;
-	// The config file this compositor read, and the one `reload` reads again
+	// The config file this compositor read, and the one `reload` reads again;
+	// `$NEW_WM_CONFIG` when the config is the env string itself, which has no
+	// file to watch and no stamp
 	char config_path[PATH_MAX];
+	bool config_inline;
 	// The file as the last read found it, and the tick that reads it again when
 	// it changes (see config_watch_start())
 	struct config_stamp config_stamp;

@@ -166,7 +166,7 @@ if test_client != ''
 		'smart_border', 'close_animation', 'config_example',
 		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
 		'wallpaper_cache', 'blur_resample',
-		'background_gradient', 'background_fit']
+		'background_gradient', 'background_fit', 'config_dump']
 		test(
 			scenario,
 			python3,

@@ -48,6 +48,44 @@ static bool parse(const char *text, struct config *config, char *err,
 			warnings);
 }
 
+/* Parses the text as the file's own content, without writing a file: what a
+ * caller that has the entries already uses, and what the dump is checked with. */
+static bool parse_inline(const char *text, struct config *config, char *err,
+		size_t errlen, struct warnings *warnings) {
+	config_defaults(config);
+	return config_parse_text(text, config, err, errlen, warnings);
+}
+
+/* A dump's lines that are settings, with the comments out: the origin lines are
+ * not settings, and they differ between a dump and the text it was made from. */
+static char *settings_lines(const char *text) {
+	size_t capacity = strlen(text) + 1;
+	char *out = malloc(capacity);
+	if (out == NULL) {
+		fprintf(stderr, "config: out of memory\n");
+		exit(1);
+	}
+	size_t used = 0;
+	const char *p = text;
+	while (*p != '\0') {
+		const char *end = strchr(p, '\n');
+		size_t len = end == NULL ? strlen(p) : (size_t)(end - p) + 1;
+		if (p[0] != '#') {
+			memcpy(out + used, p, len);
+			used += len;
+		}
+		p += len;
+	}
+	out[used] = '\0';
+	return out;
+}
+
+/* Two parsed configs are the same when every setting is: the origin lines are
+ * not settings, and a dump is not expected to reproduce them. */
+static bool same_settings(const struct config *a, const struct config *b) {
+	return memcmp(a, b, offsetof(struct config, origin)) == 0;
+}
+
 static void test_defaults(void) {
 	struct config config;
 	config_defaults(&config);
@@ -247,6 +285,267 @@ static void test_background_key(void) {
 	}
 }
 
+/* `WM[key]` is the key itself, and a namespace that is not this compositor's is
+ * skipped whole — that is what lets one file carry `WM[...]` and `BAR[...]`
+ * without either side knowing the other's keys. An unknown name in front of a
+ * bracket is not a namespace and not a key: it is an error. */
+static void test_namespaces(void) {
+	const char *same[] = { "gaps = 4\n", "WM[gaps] = 4\n", "wm[gaps] = 4\n" };
+	struct config reference;
+	char err[256] = "";
+	if (!parse_inline(same[0], &reference, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: namespaces: %s\n", err);
+		failures++;
+		return;
+	}
+	for (size_t i = 1; i < sizeof(same) / sizeof(same[0]); i++) {
+		struct config config;
+		err[0] = '\0';
+		if (!parse_inline(same[i], &config, err, sizeof(err), NULL)) {
+			fprintf(stderr, "config: namespace form %zu: %s\n", i, err);
+			failures++;
+			continue;
+		}
+		CHECK("the namespace form is the same key", same_settings(&config,
+				&reference));
+	}
+
+	// Another consumer's namespace: taken and ignored, not rejected
+	for (size_t i = 0; i < 2; i++) {
+		const char *other = i == 0 ? "BAR[whatever] = 1\n"
+			: "WALLPAPER[something] = not even a value\n";
+		struct config config;
+		err[0] = '\0';
+		if (!parse_inline(other, &config, err, sizeof(err), NULL)) {
+			fprintf(stderr, "config: %s should be skipped: %s\n", other,
+					err);
+			failures++;
+			continue;
+		}
+		struct config defaults;
+		config_defaults(&defaults);
+		CHECK("a skipped namespace leaves every setting alone",
+				same_settings(&config, &defaults));
+	}
+
+	struct config config;
+	err[0] = '\0';
+	if (parse_inline("NOSUCH[gaps] = 4\n", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: an unknown namespace was taken\n");
+		failures++;
+	} else if (strstr(err, "NOSUCH") == NULL || strstr(err, "line 1") == NULL) {
+		fprintf(stderr, "config: an unknown namespace fails without naming it: "
+				"%s\n", err);
+		failures++;
+	}
+}
+
+/* The map form: `bind[Super+Return] = spawn foot` is the same binding as
+ * `bind super+return = spawn foot`, and a chord is any case. */
+static void test_map_form(void) {
+	struct config a;
+	struct config b;
+	char err[256] = "";
+	const char *map = "bind[Super+Return] = spawn foot\n"
+		"bind[Super+Shift+Q] = quit\n";
+	const char *space = "bind super+return = spawn foot\n"
+		"bind super+shift+q = quit\n";
+	if (!parse_inline(map, &a, err, sizeof(err), NULL)
+			|| !parse_inline(space, &b, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: map form: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("a chord in brackets is the chord after the key",
+			same_settings(&a, &b));
+
+	// ...and it replaced the default on the same key rather than adding one
+	int found = 0;
+	for (int i = 0; i < a.binding_count; i++) {
+		if (a.bindings[i].sym == XKB_KEY_Return
+				&& a.bindings[i].mods == WLR_MODIFIER_LOGO) {
+			found++;
+			CHECK("the map form's action", a.bindings[i].action
+					== BIND_SPAWN
+					&& strcmp(a.bindings[i].command, "foot") == 0
+					&& a.bindings[i].from_file);
+		}
+	}
+	CHECK("one binding on the key, not two", found == 1);
+
+	err[0] = '\0';
+	if (parse_inline("bind[] = quit\n", &a, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: an empty chord was taken\n");
+		failures++;
+	} else if (strstr(err, "line 1") == NULL) {
+		fprintf(stderr, "config: an empty chord fails without a line: %s\n",
+				err);
+		failures++;
+	}
+}
+
+/* The dump is the effective config in the file's syntax: every key it prints,
+ * parsed back, produces the same settings. That is what makes it something a
+ * script can read, edit and hand back, and what catches a key the dump forgets. */
+static void test_dump_round_trip(void) {
+	const char *text =
+		"gaps = 8\n"
+		"out_gaps = 4\n"
+		"snap = 12\n"
+		"layout = monocle\n"
+		"layout 3 = tile\n"
+		"workspace 2 = web\n"
+		"border = 3\n"
+		"corner_radii = 1 2 3 4\n"
+		"smart_border = 0\n"
+		"blur = 3 5\n"
+		"shadow = 9\n"
+		"blur_cache = 1\n"
+		"gradient = 45\n"
+		"gradient_from = #112233\n"
+		"gradient_to = 445566\n"
+		"background = contain ~/pictures/wall.jpg\n"
+		"animations = 120\n"
+		"mod = alt\n"
+		"exec = foot\n"
+		"monitor = eDP-1 off\n"
+		"bind alt+return = spawn foot -e sh\n"
+		"rule = firefox \"Private Browsing\" float workspace 3\n";
+	struct config parsed;
+	char err[256] = "";
+	if (!parse_inline(text, &parsed, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: dump round trip: %s\n", err);
+		failures++;
+		return;
+	}
+
+	char *dumped = NULL;
+	size_t dumped_len = 0;
+	FILE *stream = open_memstream(&dumped, &dumped_len);
+	if (stream == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	struct config_location location = {
+		.inline_text = true,
+		.text = "$NEW_WM_CONFIG",
+	};
+	config_dump(&parsed, &location, stream);
+	fclose(stream);
+
+	CHECK("the dump names its source", dumped != NULL
+			&& strstr(dumped, "# source: $NEW_WM_CONFIG") != NULL);
+	CHECK("the dump says which line a key came from", dumped != NULL
+			&& strstr(dumped, "# line 1") != NULL);
+
+	struct config again;
+	err[0] = '\0';
+	if (!parse_inline(dumped != NULL ? dumped : "", &again, err, sizeof(err),
+			NULL)) {
+		fprintf(stderr, "config: the dump does not parse back: %s\n", err);
+		failures++;
+		free(dumped);
+		return;
+	}
+	if (!same_settings(&parsed, &again)) {
+		fprintf(stderr, "config: the dump changes the settings\n");
+		failures++;
+	}
+
+	// Two dumps of the same config are the same lines, so a diff of two dumps
+	// is a diff of the settings
+	char *twice = NULL;
+	size_t twice_len = 0;
+	stream = open_memstream(&twice, &twice_len);
+	config_dump(&again, &location, stream);
+	fclose(stream);
+	char *first_lines = settings_lines(dumped != NULL ? dumped : "");
+	char *second_lines = settings_lines(twice != NULL ? twice : "");
+	CHECK("a dump of a dump is the dump", strcmp(first_lines, second_lines)
+			== 0);
+	free(first_lines);
+	free(second_lines);
+	free(twice);
+	free(dumped);
+}
+
+/* The env is one source: the entries themselves when it is not a path, the file
+ * when it is, and the XDG location when it says nothing. */
+static void test_location(void) {
+	struct config_location location;
+
+	setenv("NEW_WM_CONFIG", "gaps = 4;WM[snap] = 8", 1);
+	config_location_get(&location);
+	CHECK("an env with an `=` is the inline form", location.inline_text);
+	CHECK("the inline form keeps the entries", strcmp(location.text,
+			"gaps = 4;WM[snap] = 8") == 0);
+
+	setenv("NEW_WM_CONFIG", "/tmp/some/config", 1);
+	config_location_get(&location);
+	CHECK("a path is a path", !location.inline_text
+			&& strcmp(location.text, "/tmp/some/config") == 0);
+
+	setenv("NEW_WM_CONFIG", "./config", 1);
+	config_location_get(&location);
+	CHECK("a relative path is a path", !location.inline_text);
+
+	setenv("NEW_WM_CONFIG", "~/config", 1);
+	config_location_get(&location);
+	CHECK("a tilde path is a path", !location.inline_text);
+
+	setenv("NEW_WM_CONFIG", "/tmp/new-wm-no-such-file", 1);
+	config_location_get(&location);
+	CHECK("a path with no `=` is a path", !location.inline_text);
+
+	unsetenv("NEW_WM_CONFIG");
+	setenv("XDG_CONFIG_HOME", "/tmp/xdg", 1);
+	config_location_get(&location);
+	CHECK("without the env, the XDG location", !location.inline_text
+			&& strcmp(location.text, "/tmp/xdg/new-wm/config") == 0);
+}
+
+/* The inline form from the browser of a test: `;` or a newline between entries,
+ * read as the same format. */
+static void test_inline_entries(void) {
+	struct config config;
+	char err[256] = "";
+	struct config_location location = {
+		.inline_text = true,
+		.text = "gaps = 8;WM[snap] = 4\nborder = 5;",
+	};
+	config_defaults(&config);
+	if (!config_parse_location(&location, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: inline entries: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("entries split on `;` and on a newline", config.gaps == 8
+			&& config.snap == 4 && config.border_width == 5);
+
+	struct config_location typo = {
+		.inline_text = true,
+		.text = "gaps = 8;nonsense = 1",
+	};
+	config_defaults(&config);
+	err[0] = '\0';
+	if (config_parse_location(&typo, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: an inline typo was taken\n");
+		failures++;
+	} else if (strstr(err, "line 2") == NULL) {
+		fprintf(stderr, "config: an inline typo without its entry: %s\n",
+				err);
+		failures++;
+	}
+
+	// Empty is no config, not an error: the defaults are a working compositor
+	struct config_location none = { .inline_text = false, .text = "" };
+	config_defaults(&config);
+	CHECK("an empty location leaves the defaults",
+			config_parse_location(&none, &config, err, sizeof(err), NULL)
+			&& same_settings(&config, &config));
+}
+
 static void test_bad_lines(void) {
 	struct {
 		const char *text;
@@ -338,6 +637,11 @@ int main(void) {
 	test_defaults();
 	test_every_key();
 	test_background_key();
+	test_namespaces();
+	test_map_form();
+	test_dump_round_trip();
+	test_location();
+	test_inline_entries();
 	test_bad_lines();
 	test_warnings();
 
