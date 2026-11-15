@@ -1,11 +1,12 @@
 # Reusable code: no `struct wm`, no include from `src/`.
 #
-# A library here is "does not depend on the compositor", not "installed" and not
-# "optional": it is built into the WM. An option that switches a utility off is a
-# promise that nothing in `src/` needs it, and nothing in `src/` can work without
-# the rules that decide whether a screen may go dark — so that one has no option.
-# The wallpaper decoder is the opposite case, and it is next.
+# A library here is "does not depend on the compositor", not "installed": it is
+# built into the WM. Options are for the libraries that have a real dependency to
+# leave out — the wallpaper's PNG decoder is the first, and `-Dwallpaper=disabled`
+# takes libpng out of the build entirely. The other two have no option on purpose:
+# an option is a promise that `src/` works without the thing, and `src/` cannot
+# work without the rules of `monitor` or the parse of `config`.
 
 subdir('monitor')
-
 subdir('config')
+subdir('wallpaper')

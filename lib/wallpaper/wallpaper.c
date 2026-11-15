@@ -1,6 +1,7 @@
 #include "wallpaper.h"
 
 #include <drm_fourcc.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,6 +73,7 @@ void wallpaper_fini(struct wallpaper *wallpaper) {
 	wallpaper->height = 0;
 }
 
+#ifdef HAVE_LIBPNG
 /* A path a person writes: `~/pictures/wall.png` is the home directory, and
  * everything else is taken as it is, relative to wherever the compositor was
  * started from. */
@@ -88,15 +90,16 @@ static bool expand_path(const char *path, char *out, size_t outlen) {
 	return written > 0 && (size_t)written < outlen;
 }
 
-#ifdef HAVE_LIBPNG
 /* RGBA in, XRGB8888 out, the image's alpha composited over `backdrop`: a
  * wallpaper is opaque, and a translucent picture over nothing would be a hole in
- * the screen. */
-static bool decode_png(const char *path, struct wallpaper *wallpaper, char *err,
-		size_t errlen) {
+ * the screen. From memory, so the decoder is a pure function of bytes: the unit
+ * test hands it a picture and looks at the pixels, with no file and no output. */
+static bool decode_png(const void *data, size_t len, const char *what,
+		struct wallpaper *wallpaper, char *err, size_t errlen) {
+	const char *path = what;
 	png_image image = {0};
 	image.version = PNG_IMAGE_VERSION;
-	if (!png_image_begin_read_from_file(&image, path)) {
+	if (!png_image_begin_read_from_memory(&image, data, len)) {
 		snprintf(err, errlen, "%s: %s", path, image.message);
 		return false;
 	}
@@ -157,10 +160,66 @@ bool wallpaper_image(struct wallpaper *wallpaper, const char *path, char *err,
 		snprintf(err, errlen, "%s: not a path", path);
 		return false;
 	}
-	return decode_png(resolved, wallpaper, err, errlen);
+	// The whole file in memory: a wallpaper is one picture, read once, and the
+	// decoder below takes bytes
+	FILE *file = fopen(resolved, "rb");
+	if (file == NULL) {
+		snprintf(err, errlen, "%s: %s", resolved, strerror(errno));
+		return false;
+	}
+	struct {
+		unsigned char *data;
+		size_t len, capacity;
+	} bytes = {0};
+	while (true) {
+		if (bytes.len == bytes.capacity) {
+			size_t capacity = bytes.capacity == 0 ? 1 << 20
+				: bytes.capacity * 2;
+			unsigned char *grown = realloc(bytes.data, capacity);
+			if (grown == NULL) {
+				free(bytes.data);
+				fclose(file);
+				snprintf(err, errlen, "%s: out of memory", resolved);
+				return false;
+			}
+			bytes.data = grown;
+			bytes.capacity = capacity;
+		}
+		size_t got = fread(bytes.data + bytes.len, 1,
+			bytes.capacity - bytes.len, file);
+		bytes.len += got;
+		if (got == 0) {
+			break;
+		}
+	}
+	bool failed = ferror(file) != 0;
+	fclose(file);
+	bool ok = !failed && wallpaper_png(bytes.data, bytes.len, wallpaper, err,
+			errlen);
+	free(bytes.data);
+	if (failed) {
+		snprintf(err, errlen, "%s: cannot be read", resolved);
+		return false;
+	}
+	return ok;
 #else
 	snprintf(err, errlen, "%s: this build has no PNG support (libpng was not "
 		"found at build time)", path);
+	return false;
+#endif
+}
+
+bool wallpaper_png(const void *data, size_t len, struct wallpaper *wallpaper,
+		char *err, size_t errlen) {
+#ifdef HAVE_LIBPNG
+	if (data == NULL || len == 0) {
+		snprintf(err, errlen, "no bytes: there is nothing to decode");
+		return false;
+	}
+	return decode_png(data, len, "the picture", wallpaper, err, errlen);
+#else
+	snprintf(err, errlen, "this build has no PNG support (libpng was not found "
+		"at build time)");
 	return false;
 #endif
 }

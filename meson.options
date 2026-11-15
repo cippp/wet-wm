@@ -4,3 +4,10 @@ option(
 	value: '',
 	description: 'Path to the test-toplevel binary, to run new-wm scenarios',
 )
+
+option(
+	'wallpaper',
+	type: 'feature',
+	value: 'auto',
+	description: 'PNG decoder for `wallpaper_path` (auto: use libpng when it is found; disabled: a colour or a checker only, and no libpng in the build)',
+)

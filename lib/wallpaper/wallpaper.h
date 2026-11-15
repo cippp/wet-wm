@@ -47,10 +47,17 @@ void wallpaper_checker(struct wallpaper *wallpaper, int cell, uint32_t a,
 
 /* Decodes a PNG into `wallpaper`, and composites its alpha over the colour the
  * struct already holds. `~` and `~/...` name the user's home. A failure leaves
- * the struct as it was, with the reason in `err` — including a build without
- * libpng, which says so instead of drawing nothing. */
+ * the struct as it was, with the reason in `err` — including a build without the
+ * decoder (`-Dwallpaper=disabled`, or no libpng found), which says so instead of
+ * drawing nothing. */
 bool wallpaper_image(struct wallpaper *wallpaper, const char *path, char *err,
 		size_t errlen);
+
+/* The same decode from bytes: what `wallpaper_image()` hands it once it has read
+ * the file, and what a test can call with a picture it built itself. No file, no
+ * output, no renderer. */
+bool wallpaper_png(const void *data, size_t len, struct wallpaper *wallpaper,
+		char *err, size_t errlen);
 
 /* Frees what the wallpaper owns. The scene buffers that referenced the pixels
  * have to be destroyed first. */

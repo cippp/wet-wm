@@ -19,9 +19,16 @@ wlroots_dep = dependency('wlroots-0.21')
 wayland_server_dep = dependency('wayland-server')
 pixman_dep = dependency('pixman-1')
 xkbcommon_dep = dependency('xkbcommon')
-# Only for a wallpaper from a file: without it the compositor builds, and
+# Only for a wallpaper from a file. `-Dwallpaper=enabled` makes it required,
+# `disabled` never looks for it (so the dependency leaves the build), and `auto`
+# takes it when it is there — the compositor builds either way, and
 # `wallpaper_path` says the build has no PNG support instead of drawing nothing
-png_dep = dependency('libpng', required: false)
+wallpaper_opt = get_option('wallpaper')
+if wallpaper_opt.disabled()
+	png_dep = declare_dependency()
+else
+	png_dep = dependency('libpng', required: wallpaper_opt.enabled())
+endif
 
 add_project_arguments(
 	'-D_POSIX_C_SOURCE=200809L',
@@ -29,7 +36,9 @@ add_project_arguments(
 	'-Wno-unused-parameter',
 	language: 'c',
 )
-if png_dep.found()
+# `declare_dependency()` answers found() with true, so the option is checked
+# again here: disabled means the decoder is not compiled at all
+if png_dep.found() and not wallpaper_opt.disabled()
 	add_project_arguments('-DHAVE_LIBPNG', language: 'c')
 endif
 
@@ -83,7 +92,6 @@ sources = files(
 	'src/protocols/toplevel_icon.c',
 	'src/protocols/text_input.c',
 	'src/protocols/system_bell.c',
-	'lib/wallpaper.c',
 )
 
 python3 = find_program('python3')
@@ -96,10 +104,10 @@ new_wm_exe = executable(
 	layer_shell_server_header,
 	control_sources,
 	include_directories: include_directories('src', 'lib', 'lib/monitor',
-		'lib/config', control_dir),
+		'lib/config', 'lib/wallpaper', control_dir),
 	link_with: [lib_monitor, lib_config],
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
-		png_dep],
+		wallpaper_dep],
 )
 
 # The unit tests: no output, no client, no renderer — a compositor build without
@@ -120,6 +128,16 @@ config_unit = executable(
 	dependencies: [wlroots_dep, xkbcommon_dep],
 )
 test('config_unit', config_unit, suite: 'unit')
+
+# The decoder, from bytes: no file, no output, no renderer. With
+# `-Dwallpaper=disabled` the same test runs and asserts the other half — that the
+# build says it cannot read a picture instead of drawing nothing.
+wallpaper_unit = executable(
+	'wallpaper_unit',
+	'test/unit/wallpaper_test.c',
+	dependencies: [wallpaper_dep, png_dep],
+)
+test('wallpaper_unit', wallpaper_unit, suite: 'unit')
 
 # The scenarios that need this compositor and not the fixture: the fixture has no
 # config file, so none of these can run there. The test client is fx-test's,
