@@ -114,7 +114,7 @@ if test_client != ''
 		'effects_release', 'layer_corners', 'border_gradient',
 		'smart_border', 'close_animation', 'config_example',
 		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
-		'wallpaper_cache']
+		'wallpaper_cache', 'blur_resample']
 		test(
 			scenario,
 			python3,
