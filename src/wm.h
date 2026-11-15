@@ -32,6 +32,7 @@
 #include <wlr/backend.h>
 #include <wlr/backend/session.h>
 
+#include "config.h"
 #include "monitor.h"
 #include "wallpaper.h"
 #include <wlr/types/wlr_compositor.h>
@@ -73,11 +74,6 @@
 // capture: the border of the focused window is blue, every other is grey.
 // The shadow is drawn on top of a solid green background, because a shadow on
 // black is invisible and "drew nothing" would look like "drew black".
-// The border is a ring of opaque rects around a window, and a scenario can
-// widen it with `border <px>`. It is one of the two knobs the cache's fill
-// depends on: the ring is what an opaque node above the cache culls, so how
-// wide it is decides how much of the backdrop the fill cannot find.
-#define BORDER_WIDTH 4
 
 /* A frame's timer can only be read once the GPU has finished that frame, and on
  * a slow GPU that is more than one frame later. With one timer the commit of the
@@ -88,12 +84,6 @@
  * bounds how far the GPU may fall behind: the benchmark waits for the frame that
  * used it, so the queue cannot grow while the numbers are being taken. */
 #define PERF_TIMERS 4
-
-/* How many workspaces there are, 1-based: the digits on the keyboard, as dwl's
- * tags 1..9 are. They all exist from the start — an empty one is an empty
- * screen — so switching never has to create anything */
-#define WORKSPACES 9
-
 
 struct wm;
 
@@ -309,84 +299,6 @@ enum cursor_mode {
 	CURSOR_RESIZE,
 };
 
-/* A workspace has a number, and a name if the config gives it one: the number is
- * the key that shows it, the name is what a person calls it. */
-#define WORKSPACE_NAME 32
-
-/* What a key binding does. The actions are the whole vocabulary: the config file
- * picks a key for one, and the WM has no other use for a key. */
-enum binding_action {
-	BIND_QUIT,
-	BIND_CLOSE,
-	BIND_SWAP,
-	BIND_FLOAT,
-	BIND_RELOAD,
-	// arg: the workspace to show
-	BIND_WORKSPACE,
-	// arg: the workspace to send the focused window to
-	BIND_SEND,
-	// command: what to run
-	BIND_SPAWN,
-	BIND_FULLSCREEN,
-	BIND_MAXIMIZE,
-	BIND_SETMFACT,
-	BIND_INCNMASTER,
-	BIND_ZOOM,
-	BIND_LAYOUT,
-};
-
-/* How long a command a binding runs may be */
-#define BINDING_COMMAND 128
-
-/* The modifiers a binding may name, and the only ones a lookup looks at: Caps
- * Lock is a lock and not something a key is written with, and a Num Lock that
- * changed what a binding meant would be a binding that works on one keyboard. */
-#define KEYBINDING_MODIFIERS \
-	(WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO)
-
-/* One binding: some modifiers and a key, any combination in any order, none of
- * them for a bare key (a media key, say). The table is a plain array because it
- * is a few dozen entries and a linear scan is nothing. */
-struct keybinding {
-	uint32_t mods;
-	xkb_keysym_t sym;
-	enum binding_action action;
-	int arg;
-	// BIND_SPAWN's command line, run through /bin/sh
-	char command[BINDING_COMMAND];
-	// Named by the config file: it stays what it says when `mod` moves the
-	// defaults to another key
-	bool from_file;
-	// The line it was written on, 0 for a default: what a warning about a key
-	// bound twice has to name
-	int line;
-};
-
-/* How many bindings a config file may have, the defaults included */
-#define MAX_BINDINGS 64
-
-/* How many programs a config file may ask to start with the compositor, and how
- * long one of their command lines may be */
-#define MAX_AUTOSTART 16
-
-// The rules a config file may carry, and the room a match has to share with the
-// longest app_id and title worth matching on (a browser's title is a page title,
-// and a page title is a sentence)
-#define MAX_RULES 16
-#define RULE_APP_ID 64
-#define RULE_TITLE 128
-
-/* How the windows are placed: dwl's three. A scenario starts in FLOAT, which is
- * what every other scenario and the fixture rely on — the size the client asked
- * for, one cascade step per window; TILE is arrange_output()'s master column and
- * stack; MONOCLE gives every window the whole area, so the one with the focus is
- * the one you see. */
-enum layout {
-	LAYOUT_FLOAT,
-	LAYOUT_TILE,
-	LAYOUT_MONOCLE,
-};
-
 /* What a workspace keeps for itself: the layout it is in, the master column's
  * fraction of the width (dwl's `mfact`, 0.55 to start with) and how many windows
  * it holds (`nmaster`, 1). dwl keeps the three per monitor and shares them
@@ -397,76 +309,6 @@ struct workspace {
 	enum layout layout;
 	float mfact;
 	int nmaster;
-};
-
-/* A config file, parsed: everything the file can set, and nothing else. It is
- * built from the defaults first, so a file only says what it changes. */
-/* A rule from the config file: what a window has to say about itself to match,
- * and what to do with it when it does. An empty `app_id` or `title` matches
- * anything (the file writes `*`), `floating` -1 and `workspace` 0 mean the rule
- * says nothing about that; the rules are applied in the order the file gives
- * them and the last one that speaks wins, which for a window on exactly one
- * workspace is the only thing "the last one" can mean. */
-struct rule {
-	char app_id[RULE_APP_ID];
-	char title[RULE_TITLE];
-	int floating;
-	int workspace;
-};
-
-struct config {
-	int gaps;
-	int out_gaps;
-	int snap;
-	// The layout the file starts in; `layout tile` on the channel and a `layout`
-	// binding change it at runtime
-	enum layout layout;
-	// A layout for one workspace, when the file says `layout 2 = monocle`, and -1
-	// where it says nothing and `layout` decides
-	int workspace_layout[WORKSPACES];
-	char names[WORKSPACES][WORKSPACE_NAME];
-	// The WM's own modifier: what the default bindings use and what a mouse drag
-	// is gated on. Super unless the file says otherwise, and it never applies to
-	// a binding the file names
-	uint32_t mod_key;
-	struct keybinding bindings[MAX_BINDINGS];
-	int binding_count;
-
-	// The effects, as the control channel's commands set them. 0 everywhere is
-	// "no effects": the nodes are destroyed, not drawn invisible
-	int blur_passes;
-	int blur_radius;
-	float shadow_sigma;
-	int border_width;
-	// dwl's `smart_border`: a lone tiled window is drawn without a frame, a
-	// corner radius or a shadow, because it is the whole of what is on screen
-	bool smart_border;
-	// The focused window's border as a gradient at `gradient_angle` degrees
-	// (CSS convention, clockwise, 0 pointing up), running from
-	// `gradient_from` at the start to `gradient_to` at the end; off unless the
-	// file names an angle
-	bool gradient;
-	float gradient_angle;
-	uint32_t gradient_from;
-	uint32_t gradient_to;
-	int animations_ms;
-	struct fx_corner_radii corner_radii;
-	// A window's blur samples the cached backdrop (`blur_cache = 1`)
-	bool blur_cache;
-	// The backdrop: a colour, and a PNG that wins over it when it is set
-	uint32_t wallpaper_color;
-	char wallpaper_path[PATH_MAX];
-
-	// `exec` lines: programs that start with the compositor, in the order the
-	// file gives them
-	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
-	int autostart_count;
-	// `monitor = <name> off`: the outputs that are to stay dark, one line each.
-	// The set, not a copy of the WM's: `lib/monitor` owns the names and the rules
-	struct monitor_names monitors_off;
-	// `rule = ...` lines, in the order the file gives them
-	struct rule rules[MAX_RULES];
-	int rules_count;
 };
 
 /* How the config file looked when it was last read. The watcher compares this
@@ -1135,7 +977,6 @@ void arrange_monocle(struct wm *wm, struct output *output);
 
 /* "tile", "float", "monocle": the layout a name means, for the config file, the
  * `layout` action and the channel's command alike */
-bool layout_from_name(const char *name, enum layout *layout);
 
 /* control.c */
 void cmd_key(struct control *control, int argc, char **argv, void *data);
@@ -1180,22 +1021,17 @@ bool blur_cache_set(struct wm *wm, bool enable);
 // output that changed size asks for them again
 void output_effects_resized(struct wm *wm, struct output *output);
 
-
 /* config.c */
 void config_start(struct wm *wm);
-void config_defaults(struct config *config);
 void config_apply(struct wm *wm, const struct config *config, bool startup);
 bool config_reload(struct wm *wm, char *err, size_t errlen);
 void config_watch_start(struct wm *wm);
 void config_autostart(struct wm *wm);
-bool key_from_name(const char *name, xkb_keysym_t *sym);
 const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,
 		uint32_t mods);
 
 /* "super+shift" to the bits a binding stores: any combination of the four
  * modifiers, in any order, and nothing else. */
-bool modifiers_parse(const char *text, uint32_t *mods, char *err,
-		size_t errlen);
 
 /* control.c */
 void cmd_animations(struct control *control, int argc, char **argv,

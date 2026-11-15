@@ -7,3 +7,5 @@
 # The wallpaper decoder is the opposite case, and it is next.
 
 subdir('monitor')
+
+subdir('config')

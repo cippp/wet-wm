@@ -96,8 +96,8 @@ new_wm_exe = executable(
 	layer_shell_server_header,
 	control_sources,
 	include_directories: include_directories('src', 'lib', 'lib/monitor',
-		control_dir),
-	link_with: lib_monitor,
+		'lib/config', control_dir),
+	link_with: [lib_monitor, lib_config],
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
 		png_dep],
 )
@@ -111,6 +111,15 @@ monitor_unit = executable(
 	link_with: lib_monitor,
 )
 test('monitor_unit', monitor_unit, suite: 'unit')
+
+config_unit = executable(
+	'config_unit',
+	'test/unit/config_test.c',
+	include_directories: include_directories('lib/monitor', 'lib/config'),
+	link_with: [lib_monitor, lib_config],
+	dependencies: [wlroots_dep, xkbcommon_dep],
+)
+test('config_unit', config_unit, suite: 'unit')
 
 # The scenarios that need this compositor and not the fixture: the fixture has no
 # config file, so none of these can run there. The test client is fx-test's,

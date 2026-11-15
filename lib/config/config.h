@@ -1,0 +1,234 @@
+/*
+ * The config file: what a person changes without recompiling.
+ *
+ * This is the part of the config that is a transformation — text to `struct
+ * config` — and nothing else. Applying the result to a running compositor
+ * (`config_apply()`), reading the file again on `reload`, watching it for edits
+ * and logging the warnings stay in `src/config.c`: they need `struct wm`, and the
+ * point of having this here is that the parse does not. `test/unit/config_test.c`
+ * links only this library, so a file that names every key, a line that is wrong,
+ * and a key bound twice are checked in milliseconds.
+ *
+ * It still names wlroots types (a binding's modifiers, the corner radii) and
+ * xkbcommon's keysyms, because those are the vocabulary of the file: what it does
+ * not name is the compositor.
+ */
+
+#ifndef NEW_WM_CONFIG_H
+#define NEW_WM_CONFIG_H
+
+#include <limits.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <xkbcommon/xkbcommon.h>
+
+#include <wlr/types/fx/clipped_region.h>
+#include <wlr/types/wlr_keyboard.h>
+
+#include "monitor.h"
+
+// The border is a ring of opaque rects around a window, and a scenario can
+// widen it with `border <px>`. It is one of the two knobs the cache's fill
+// depends on: the ring is what an opaque node above the cache culls, so how
+// wide it is decides how much of the backdrop the fill cannot find.
+#define BORDER_WIDTH 4
+/* How many workspaces there are, 1-based: the digits on the keyboard, as dwl's
+ * tags 1..9 are. They all exist from the start — an empty one is an empty
+ * screen — so switching never has to create anything */
+#define WORKSPACES 9
+/* A workspace has a number, and a name if the config gives it one: the number is
+ * the key that shows it, the name is what a person calls it. */
+#define WORKSPACE_NAME 32
+/* What a key binding does. The actions are the whole vocabulary: the config file
+ * picks a key for one, and the WM has no other use for a key. */
+enum binding_action {
+	BIND_QUIT,
+	BIND_CLOSE,
+	BIND_SWAP,
+	BIND_FLOAT,
+	BIND_RELOAD,
+	// arg: the workspace to show
+	BIND_WORKSPACE,
+	// arg: the workspace to send the focused window to
+	BIND_SEND,
+	// command: what to run
+	BIND_SPAWN,
+	BIND_FULLSCREEN,
+	BIND_MAXIMIZE,
+	BIND_SETMFACT,
+	BIND_INCNMASTER,
+	BIND_ZOOM,
+	BIND_LAYOUT,
+};
+
+/* How long a command a binding runs may be */
+#define BINDING_COMMAND 128
+
+/* The modifiers a binding may name, and the only ones a lookup looks at: Caps
+ * Lock is a lock and not something a key is written with, and a Num Lock that
+ * changed what a binding meant would be a binding that works on one keyboard. */
+#define KEYBINDING_MODIFIERS \
+	(WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO)
+
+/* One binding: some modifiers and a key, any combination in any order, none of
+ * them for a bare key (a media key, say). The table is a plain array because it
+ * is a few dozen entries and a linear scan is nothing. */
+struct keybinding {
+	uint32_t mods;
+	xkb_keysym_t sym;
+	enum binding_action action;
+	int arg;
+	// BIND_SPAWN's command line, run through /bin/sh
+	char command[BINDING_COMMAND];
+	// Named by the config file: it stays what it says when `mod` moves the
+	// defaults to another key
+	bool from_file;
+	// The line it was written on, 0 for a default: what a warning about a key
+	// bound twice has to name
+	int line;
+};
+
+/* How many bindings a config file may have, the defaults included */
+#define MAX_BINDINGS 64
+
+/* How many programs a config file may ask to start with the compositor, and how
+ * long one of their command lines may be */
+#define MAX_AUTOSTART 16
+
+// The rules a config file may carry, and the room a match has to share with the
+// longest app_id and title worth matching on (a browser's title is a page title,
+// and a page title is a sentence)
+#define MAX_RULES 16
+#define RULE_APP_ID 64
+#define RULE_TITLE 128
+/* How the windows are placed: dwl's three. A scenario starts in FLOAT, which is
+ * what every other scenario and the fixture rely on — the size the client asked
+ * for, one cascade step per window; TILE is arrange_output()'s master column and
+ * stack; MONOCLE gives every window the whole area, so the one with the focus is
+ * the one you see. */
+enum layout {
+	LAYOUT_FLOAT,
+	LAYOUT_TILE,
+	LAYOUT_MONOCLE,
+};
+/* A config file, parsed: everything the file can set, and nothing else. It is
+ * built from the defaults first, so a file only says what it changes. */
+/* A rule from the config file: what a window has to say about itself to match,
+ * and what to do with it when it does. An empty `app_id` or `title` matches
+ * anything (the file writes `*`), `floating` -1 and `workspace` 0 mean the rule
+ * says nothing about that; the rules are applied in the order the file gives
+ * them and the last one that speaks wins, which for a window on exactly one
+ * workspace is the only thing "the last one" can mean. */
+struct rule {
+	char app_id[RULE_APP_ID];
+	char title[RULE_TITLE];
+	int floating;
+	int workspace;
+};
+
+struct config {
+	int gaps;
+	int out_gaps;
+	int snap;
+	// The layout the file starts in; `layout tile` on the channel and a `layout`
+	// binding change it at runtime
+	enum layout layout;
+	// A layout for one workspace, when the file says `layout 2 = monocle`, and -1
+	// where it says nothing and `layout` decides
+	int workspace_layout[WORKSPACES];
+	char names[WORKSPACES][WORKSPACE_NAME];
+	// The WM's own modifier: what the default bindings use and what a mouse drag
+	// is gated on. Super unless the file says otherwise, and it never applies to
+	// a binding the file names
+	uint32_t mod_key;
+	struct keybinding bindings[MAX_BINDINGS];
+	int binding_count;
+
+	// The effects, as the control channel's commands set them. 0 everywhere is
+	// "no effects": the nodes are destroyed, not drawn invisible
+	int blur_passes;
+	int blur_radius;
+	float shadow_sigma;
+	int border_width;
+	// dwl's `smart_border`: a lone tiled window is drawn without a frame, a
+	// corner radius or a shadow, because it is the whole of what is on screen
+	bool smart_border;
+	// The focused window's border as a gradient at `gradient_angle` degrees
+	// (CSS convention, clockwise, 0 pointing up), running from
+	// `gradient_from` at the start to `gradient_to` at the end; off unless the
+	// file names an angle
+	bool gradient;
+	float gradient_angle;
+	uint32_t gradient_from;
+	uint32_t gradient_to;
+	int animations_ms;
+	struct fx_corner_radii corner_radii;
+	// A window's blur samples the cached backdrop (`blur_cache = 1`)
+	bool blur_cache;
+	// The backdrop: a colour, and a PNG that wins over it when it is set
+	uint32_t wallpaper_color;
+	char wallpaper_path[PATH_MAX];
+
+	// `exec` lines: programs that start with the compositor, in the order the
+	// file gives them
+	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
+	int autostart_count;
+	// `monitor = <name> off`: the outputs that are to stay dark, one line each.
+	// The set, not a copy of the WM's: `lib/monitor` owns the names and the rules
+	struct monitor_names monitors_off;
+	// `rule = ...` lines, in the order the file gives them
+	struct rule rules[MAX_RULES];
+	int rules_count;
+};
+
+/* What the file says that does not stop it from being applied but is almost
+ * certainly a mistake: a key bound on two lines, where the first one has no
+ * effect. Collected while parsing and reported only once the whole file is taken,
+ * so a file that is rejected does not report warnings about a config nobody has.
+ * Filling and reading it are both the caller's: this library does not log. */
+#define CONFIG_WARNINGS 8
+#define CONFIG_WARNING 200
+
+struct warnings {
+	char text[CONFIG_WARNINGS][CONFIG_WARNING];
+	int count;
+	int dropped;
+};
+
+/* The defaults, which are also what a config file starts from: it only has to
+ * name what it changes. */
+void config_defaults(struct config *config);
+
+/* Reads the file into `config`, which comes in holding the defaults. False with
+ * a message that names the line — the file is only applied when the whole of it
+ * parses, so a half-applied config cannot come out of here. Warnings about lines
+ * that parse but cannot do anything are collected in `warnings`, which may be
+ * NULL. */
+bool config_parse(const char *path, struct config *config, char *err,
+		size_t errlen, struct warnings *warnings);
+
+/* A key's name to its keysym, the names `key` takes: a letter, a digit, `tab`,
+ * `escape`, or whatever xkbcommon knows. */
+bool key_from_name(const char *name, xkb_keysym_t *sym);
+
+/* "tile", "float", "monocle": the layout a name means, for the file, the
+ * `layout` action and the channel's command alike. */
+bool layout_from_name(const char *name, enum layout *layout);
+
+/* ...and the word back, for a warning that has to quote the line it replaced. */
+const char *layout_to_name(enum layout layout);
+
+/* True when one of these bindings was written by the file on the same modifiers
+ * and key: the defaults are written with Super and only moved to `mod` later, so
+ * this is what says a default and a file line are one key after that move. */
+bool binding_shadowed(const struct keybinding *bindings, int count,
+		const struct keybinding *binding);
+
+/* "super+shift" to the bits a binding stores, and nothing else: the four
+ * modifiers a binding may name. */
+bool modifiers_parse(const char *text, uint32_t *mods, char *err,
+		size_t errlen);
+
+#endif
