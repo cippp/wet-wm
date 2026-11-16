@@ -53,6 +53,9 @@ void arrange_layers(struct wm *wm, struct wlr_output *output) {
 				wlr_scene_layer_surface_v1_configure(
 					layer_surface->scene_layer, &full_area, &usable_area);
 				layer_surface_update_blur(layer_surface);
+				// ...and its menu, which is placed in the surface's own
+				// coordinates: a panel moved by another one takes it along
+				popups_unconstrain_layer(layer_surface);
 			}
 		}
 	}
@@ -124,6 +127,20 @@ void layer_release_focus(struct wm *wm) {
  * — a panel, a notification, a launcher like fuzzel. The scene decides which one
  * is on top (a top panel is above a window, a background one below) and, walking
  * up from the node it found, whether the point is inside a surface's buffer. */
+/* The surface a layer surface's tree starts at: the surface itself, or a popup
+ * of it — a panel's menu is a surface like any other, and the pointer has to
+ * reach it the way it reaches the bar. A popup keeps its parent in `popup`, not
+ * in the surface's own parent (that is a subsurface's), so the chain is walked
+ * by hand. */
+static struct wlr_surface *layer_root_surface(struct wlr_surface *surface) {
+	struct wlr_xdg_popup *popup = wlr_xdg_popup_try_from_wlr_surface(surface);
+	while (popup != NULL && popup->parent != NULL) {
+		surface = popup->parent;
+		popup = wlr_xdg_popup_try_from_wlr_surface(surface);
+	}
+	return wlr_surface_get_root_surface(surface);
+}
+
 struct wlr_surface *layer_surface_at(struct wm *wm, double lx, double ly,
 		double *sx, double *sy, struct layer_surface **out) {
 	double x = lx, y = ly;
@@ -135,7 +152,7 @@ struct wlr_surface *layer_surface_at(struct wm *wm, double lx, double ly,
 				wlr_scene_surface_try_from_buffer(
 					wlr_scene_buffer_from_node(node));
 			if (scene_surface != NULL) {
-				struct wlr_surface *root = wlr_surface_get_root_surface(
+				struct wlr_surface *root = layer_root_surface(
 					scene_surface->surface);
 				struct layer_surface *layer_surface;
 				wl_list_for_each(layer_surface, &wm->layer_surfaces, link) {
@@ -275,6 +292,7 @@ void handle_layer_surface_destroy(struct wl_listener *listener,
 	wl_list_remove(&layer_surface->commit.link);
 	wl_list_remove(&layer_surface->map.link);
 	wl_list_remove(&layer_surface->unmap.link);
+	wl_list_remove(&layer_surface->new_popup.link);
 	wl_list_remove(&layer_surface->destroy.link);
 	wl_list_remove(&layer_surface->link);
 	if (wm->map_wait == layer_surface->id) {
@@ -325,6 +343,10 @@ void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 	wl_signal_add(&ls->surface->events.map, &layer_surface->map);
 	layer_surface->unmap.notify = handle_layer_surface_unmap;
 	wl_signal_add(&ls->surface->events.unmap, &layer_surface->unmap);
+	// A panel can have a menu: the popup is handed to this surface, and it is
+	// placed and drawn like a window's
+	layer_surface->new_popup.notify = handle_layer_new_popup;
+	wl_signal_add(&ls->events.new_popup, &layer_surface->new_popup);
 	layer_surface->destroy.notify = handle_layer_surface_destroy;
 	wl_signal_add(&ls->events.destroy, &layer_surface->destroy);
 	wl_list_insert(&wm->layer_surfaces, &layer_surface->link);

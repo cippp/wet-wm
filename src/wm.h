@@ -86,6 +86,7 @@
 #define PERF_TIMERS 4
 
 struct wm;
+struct layer_surface;
 
 struct perf_timer {
 	struct wlr_scene_timer timer;
@@ -653,6 +654,10 @@ struct popup_watch {
 	// The window the menu belongs to, which is what says where the screen is
 	// in the popup's coordinates; a submenu inherits it from its parent popup
 	struct client *client;
+	// ...or the layer surface, when the menu is a panel's: a bar's context menu
+	// is a popup of a layer surface (`zwlr_layer_surface_v1.get_popup`), and it
+	// is placed against the same screen, in the panel's coordinates
+	struct layer_surface *layer_surface;
 	struct wlr_xdg_popup *popup;
 	// The popup is a scene node of its own, above its parent's: the scene does
 	// not build it from the protocol, the compositor is the one that does
@@ -700,6 +705,9 @@ struct layer_surface {
 	struct wl_listener commit;
 	struct wl_listener map;
 	struct wl_listener unmap;
+	// A panel can have a menu of its own: an xdg popup whose parent is this
+	// surface, handed over by `zwlr_layer_surface_v1.get_popup`
+	struct wl_listener new_popup;
 	struct wl_listener destroy;
 	struct wl_list link; // wm.layer_surfaces
 };
@@ -822,11 +830,15 @@ void popup_apply_effects(struct popup_watch *watch);
 void handle_popup_initial_commit(struct wl_listener *listener,
 		void *data);
 struct popup_watch *watch_popup(struct wm *wm, struct client *client,
-		struct wlr_scene_tree *parent, struct wlr_xdg_popup *popup);
+		struct layer_surface *layer_surface, struct wlr_scene_tree *parent,
+		struct wlr_xdg_popup *popup);
 /* Places every popup of a window again, with the output's box moved into the
  * window's coordinates: a popup's place is computed once, from where the window
  * was, and a window that moves afterwards leaves the menu behind. */
 void popups_unconstrain(struct client *client);
+/* The same for a panel: a layer surface is moved by an arrange (another panel
+ * asked for space), and its menu has to follow it */
+void popups_unconstrain_layer(struct layer_surface *layer_surface);
 void handle_new_popup(struct wl_listener *listener, void *data);
 void handle_popup_new_child(struct wl_listener *listener, void *data);
 
@@ -870,6 +882,7 @@ void handle_layer_surface_commit(struct wl_listener *listener,
 		void *data);
 void handle_layer_surface_destroy(struct wl_listener *listener,
 		void *data);
+void handle_layer_new_popup(struct wl_listener *listener, void *data);
 
 /* wm.c */
 void handle_new_layer_surface(struct wl_listener *listener, void *data);
