@@ -97,8 +97,10 @@ def main():
         compositor.ok("pointer_press %d %d left"
                       % (PANEL_X + MENU_W // 2, PANEL_Y - MENU_H // 2))
         compositor.ok("pointer_release left")
-        compositor.ok("key_send %d" % ESCAPE)
-        compositor.ok("wait_committed 2")
+        # `commit`: the bar's own repaint is the frame, and the wait is armed
+        # before the key (a separate wait_committed is a race, see
+        # cmd_signal_client's note)
+        compositor.ok("key_send %d commit" % ESCAPE)
         compositor.ok("settle")
         typed = compositor.dump("-")
 

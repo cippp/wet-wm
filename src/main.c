@@ -194,8 +194,11 @@ int main(int argc, char **argv) {
 		wm.workspaces[i].nmaster = 1;
 	}
 	// The workspace that is on screen when it starts, and the only one anything
-	// is on until a keybinding moves a window
+	// is on until a keybinding moves a window. `previous_workspace` starts on the
+	// same one, which is what makes the first press of its digit a no-op instead
+	// of a jump to a workspace nobody has seen
 	wm.workspace = 1;
+	wm.previous_workspace = 1;
 
 	wm.display = wl_display_create();
 	if (wm.display == NULL) {
@@ -330,7 +333,7 @@ int main(int argc, char **argv) {
 	// is a global and nothing more)
 	if (!activation_init(&wm) || !cursor_shape_init(&wm)
 			|| !toplevel_icon_init(&wm) || !text_input_init(&wm)
-			|| !system_bell_init(&wm)) {
+			|| !foreign_toplevel_init(&wm) || !system_bell_init(&wm)) {
 		goto error_allocator;
 	}
 

@@ -212,7 +212,8 @@ static void layer_answer_commit(struct wm *wm, struct layer_surface *ls) {
 		return;
 	}
 	wm->commit_wait = 0;
-	control_reply_ok(wm->control, "wait_committed");
+	control_reply_ok(wm->control, wm->commit_wait_reply[0] != '\0'
+		? wm->commit_wait_reply : "wait_committed");
 	control_reply_send(wm->control);
 }
 

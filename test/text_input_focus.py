@@ -91,7 +91,7 @@ def main():
         # The same program opens a second window: the field leaves the first
         # surface before it enters the second, and the compositor stays up
         compositor.client_command("second")
-        compositor.ok("wait_mapped 2")
+        compositor.wait_mapped(2)
         expect(compositor, ["enter", "leave", "enter"], "the second window")
 
         # The window that took the focus is the second one, not the first

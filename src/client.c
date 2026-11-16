@@ -13,6 +13,45 @@ bool client_visible(struct wm *wm, struct client *client) {
 	return client->mapped && client->workspace == wm->workspace;
 }
 
+/* The window that opened this one, if it is one of ours: `set_transient_for`
+ * names a toplevel, and the client list is the way back to the window the WM
+ * knows — its workspace, its output, and the place the dialog belongs over. */
+struct client *client_parent(struct wm *wm, struct client *client) {
+	struct wlr_xdg_toplevel *parent = client->toplevel->parent;
+	struct client *other;
+
+	if (parent == NULL) {
+		return NULL;
+	}
+	wl_list_for_each(other, &wm->clients, link) {
+		if (other != client && other->toplevel == parent) {
+			return other;
+		}
+	}
+	return NULL;
+}
+
+/* A dialog, which no layout can hold: a window another window opened for itself
+ * (a question, a file chooser, a prompt — gcr's "Authentication required" is
+ * one), or a window that asked for a size it cannot be given (`min_size` equal
+ * to `max_size` on an axis, which is how a toolkit says "this box is the box").
+ *
+ * dwl's client_is_float_type() asks the same two questions, and the answer has to
+ * be the same or a compositor stretches a box that was measured for a sentence
+ * and cut a password field off the bottom of it. Everything else is the layout's,
+ * so a rule in the config is still what decides about the windows that are not
+ * dialogs. */
+bool client_is_dialog(struct client *client) {
+	const struct wlr_xdg_toplevel_state *state = &client->toplevel->current;
+
+	if (client->toplevel->parent != NULL) {
+		return true;
+	}
+	return state->min_width > 0 && state->min_height > 0
+		&& (state->min_width == state->max_width
+			|| state->min_height == state->max_height);
+}
+
 /* Applies the effects the scenario asked for to one window, in rendering order:
  * the blur of the backdrop, then the shadow, then the border, then the window
  * itself. The group's children are re-created in that order every time, because
@@ -82,6 +121,8 @@ static void handle_client_set_title(struct wl_listener *listener, void *data) {
 	if (client->rules_pending) {
 		rules_apply(client->wm, client);
 	}
+	// A bar's entry says the window's name, on every page the browser goes to
+	foreign_toplevel_update(client);
 }
 
 static void handle_client_set_app_id(struct wl_listener *listener, void *data) {
@@ -89,6 +130,7 @@ static void handle_client_set_app_id(struct wl_listener *listener, void *data) {
 	if (client->rules_pending) {
 		rules_apply(client->wm, client);
 	}
+	foreign_toplevel_update(client);
 }
 
 void handle_client_map(struct wl_listener *listener, void *data) {
@@ -97,14 +139,39 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	// way to get it where you can see it, and a client that unmaps and maps
 	// again comes back to the one you are looking at
 	client->workspace = client->wm->workspace;
-	// Before anything is placed or laid out: a rule that floats the window or
-	// puts it on another workspace changes both, and both are decided here
-	rules_apply(client->wm, client);
+	// A dialog is its parent's, not the workspace's: it floats, and it comes up
+	// with the window it was opened from even when the person is looking at
+	// another workspace. The rules are the windows' that have no parent — dwl
+	// skips them for a client that has one, and a file that says where a browser
+	// goes should not decide where its password prompt goes
+	struct client *parent = client_parent(client->wm, client);
+	if (parent != NULL) {
+		client->floating = true;
+		client->workspace = parent->workspace;
+		client->rules_pending = false;
+	} else {
+		// Before anything is placed or laid out: a rule that floats the window or
+		// puts it on another workspace changes both, and both are decided here
+		rules_apply(client->wm, client);
+		// A size the client cannot give up is a box the layout cannot fill, so it
+		// floats even when the rules said nothing — dwl ORs the two as well
+		if (client_is_dialog(client)) {
+			client->floating = true;
+		}
+	}
 	// A buffer is what gives the surface a size, and the effects are sized from it
 	wlr_log(WLR_DEBUG, "fx-test: client %d mapped (%dx%d)", client->id,
 		client->toplevel->base->surface->current.width,
 		client->toplevel->base->surface->current.height);
 	client->mapped = true;
+	// A window a bar can see, from the moment it is on screen
+	foreign_toplevel_add(client);
+	// The scene turns the surface's node on when it maps, and this window may not
+	// belong to the workspace on screen: a rule put it on another one, or it is a
+	// dialog of a window there. Left on, it is drawn over a workspace it is not
+	// on, which is the one thing a workspace is supposed to prevent
+	wlr_scene_node_set_enabled(&client->group->node,
+		client_visible(client->wm, client));
 	if (client->wm->wm_mode && !client->placed) {
 		client->placed = true;
 		place_client(client->wm, client);
@@ -220,7 +287,9 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 	if (wm->commit_wait == client->id &&
 			client->commit_count > wm->commit_wait_count) {
 		wm->commit_wait = 0;
-		control_reply_ok(wm->control, "wait_committed");
+		control_reply_ok(wm->control,
+			wm->commit_wait_reply[0] != '\0'
+				? wm->commit_wait_reply : "wait_committed");
 		control_reply_send(wm->control);
 	}
 }
@@ -328,6 +397,9 @@ void handle_client_initial_commit(struct wl_listener *listener, void *data) {
 
 void handle_client_destroy(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, destroy);
+	// Before the window is gone from the list, so a bar sees `closed` and not a
+	// handle it can still press
+	foreign_toplevel_remove(client);
 	if (client->initial_commit_added) {
 		wl_list_remove(&client->initial_commit.link);
 	}

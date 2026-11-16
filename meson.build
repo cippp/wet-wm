@@ -101,6 +101,7 @@ sources = files(
 	'src/protocols/cursor_shape.c',
 	'src/protocols/toplevel_icon.c',
 	'src/protocols/text_input.c',
+	'src/protocols/foreign_toplevel.c',
 	'src/protocols/system_bell.c',
 )
 
@@ -168,6 +169,7 @@ if test_client != ''
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
 		'config_autostart', 'config_wallpaper', 'config_watch',
 		'config_duplicate_bind', 'tiled_state', 'protocols',
+		'workspace_swap', 'dialog', 'toplevel_list',
 		'fullscreen', 'maximize', 'gaps', 'snap', 'tile_smaller',
 		'tile_even', 'damage',
 		'modifiers', 'master',

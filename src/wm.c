@@ -374,16 +374,31 @@ struct workspace *current_workspace(struct wm *wm) {
  * this compositor's keybinding layer does not see it yet. */
 /* Super+<n>: show that workspace. The windows of the one on screen stop being
  * drawn, the ones of the new one start, and the focus goes to the window there
- * that was used most recently — or to nobody on an empty workspace. */
+ * that was used most recently — or to nobody on an empty workspace.
+ *
+ * Pressing the digit of the workspace on screen goes back to the one before it,
+ * which is dwl's view(): `alt+1` twice from the fourth workspace is the first
+ * and then the fourth again. A toggle, because those two keys are the ones
+ * people press to look at something and come back, and the alternative — the
+ * key doing nothing — leaves them with no way back except the mouse or counting
+ * digits. */
 void workspace_switch(struct wm *wm, int index) {
-	if (index < 1 || index > WORKSPACES || index == wm->workspace) {
+	if (index < 1 || index > WORKSPACES) {
 		return;
+	}
+	if (index == wm->workspace) {
+		index = wm->previous_workspace;
+		if (index == wm->workspace) {
+			// Nothing else has been shown yet, so there is nothing to go back to
+			return;
+		}
 	}
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
 		wlr_scene_node_set_enabled(&client->group->node,
 			client->mapped && client->workspace == index);
 	}
+	wm->previous_workspace = wm->workspace;
 	wm->workspace = index;
 	wm_set_focus(wm, workspace_top(wm));
 	// The windows that just came on screen are laid out now: the others' boxes
@@ -826,16 +841,60 @@ bool wm_input_init(struct wm *wm) {
 	return true;
 }
 
+/* The screen a window belongs to when it is a dialog: the one its parent is on,
+ * because a question about a window is answered where that window is. The
+ * pointer's output is the fallback, which is what a window with no parent gets. */
+static struct wlr_output *dialog_output(struct wm *wm, struct client *client) {
+	struct client *parent = client_parent(wm, client);
+
+	if (parent != NULL) {
+		struct output *output = output_of_client(wm, parent);
+		if (output != NULL) {
+			return output->wlr_output;
+		}
+	}
+	return wlr_output_layout_output_at(wm->output_layout, wm->pointer_x,
+		wm->pointer_y);
+}
+
+/* How many floating windows are on this screen already: the number of steps a
+ * new one is moved by, dwl's count over the monitor's floats. */
+static int floating_on(struct wm *wm, struct wlr_output *wlr_output,
+		struct client *client) {
+	int count = 0;
+	struct client *other;
+
+	wl_list_for_each(other, &wm->clients, link) {
+		if (other == client || !other->mapped || !other->floating) {
+			continue;
+		}
+		struct output *output = output_of_client(wm, other);
+		if (output != NULL && output->wlr_output == wlr_output) {
+			count++;
+		}
+	}
+	return count;
+}
+
 /* Where a window that is not tiled appears: floating and cascaded, 40 px off the
  * one before it, and in the output the pointer is over — dwl's selmon, because
  * the screen a person is looking at is the one they started the program on. With
  * one output, or a pointer off the layout, that is the whole layout's box, which
  * is what it was before there was a second screen. This stays the whole
- * placement when the layout is floating. */
+ * placement when the layout is floating.
+ *
+ * A dialog is the exception, and it is the one that matters: the corner a cascade
+ * starts in is not where a question goes — gcr's "Authentication required"
+ * opened at the top-left of the screen reads as part of the wallpaper — so a
+ * dialog is centered on its parent's screen, and each one already there pushes
+ * the next one a step down-right so two prompts are two prompts. dwl centers its
+ * floats for the same reason (its map handler: cap, center, then cascade). */
 void place_client(struct wm *wm, struct client *client) {
 	struct wlr_box box;
-	struct wlr_output *wlr_output = wlr_output_layout_output_at(
-		wm->output_layout, wm->pointer_x, wm->pointer_y);
+	struct wlr_output *wlr_output = client_is_dialog(client)
+		? dialog_output(wm, client)
+		: wlr_output_layout_output_at(wm->output_layout, wm->pointer_x,
+			wm->pointer_y);
 	wlr_output_layout_get_box(wm->output_layout, wlr_output, &box);
 	if (box.width <= 0 || box.height <= 0) {
 		wlr_output_layout_get_box(wm->output_layout, NULL, &box);
@@ -843,9 +902,34 @@ void place_client(struct wm *wm, struct client *client) {
 	if (box.width <= 0 || box.height <= 0) {
 		return;
 	}
-	int step = 40;
-	int offset = ((client->id - 1) % 8) * step;
-	client_set_position(client, box.x + offset, box.y + offset);
+	const int step = 40;
+	if (!client_is_dialog(client)) {
+		int offset = ((client->id - 1) % 8) * step;
+		client_set_position(client, box.x + offset, box.y + offset);
+		return;
+	}
+	// The box the client asked for: a dialog is a size the client decided, and
+	// the center is the middle of the screen it lands on
+	int width = client->toplevel->base->surface->current.width;
+	int height = client->toplevel->base->surface->current.height;
+	int offset = floating_on(wm, wlr_output, client) * step;
+	int x = box.x + (box.width - width) / 2 + offset;
+	int y = box.y + (box.height - height) / 2 + offset;
+	// The last step may not fit, and half a question off the edge of the screen
+	// is worse than one moved back onto it
+	if (width > 0 && x + width > box.x + box.width) {
+		x = box.x + box.width - width;
+	}
+	if (height > 0 && y + height > box.y + box.height) {
+		y = box.y + box.height - height;
+	}
+	if (x < box.x) {
+		x = box.x;
+	}
+	if (y < box.y) {
+		y = box.y;
+	}
+	client_set_position(client, x, y);
 }
 
 /* Where a window's box starts — and the one place the group is moved, so that the
@@ -857,6 +941,9 @@ void place_client(struct wm *wm, struct client *client) {
 void client_set_position(struct client *client, int x, int y) {
 	wlr_scene_node_set_position(&client->group->node, x, y);
 	popups_unconstrain(client);
+	// The one place the group is moved is also the one place a window changes
+	// screen: a bar shows the windows of the screen it is on
+	foreign_toplevel_sync_output(client);
 }
 
 /* The output a window belongs to: the one its top-left corner is on, which is
@@ -1285,6 +1372,9 @@ void client_set_state(struct wm *wm, struct client *client,
 		state == WINDOW_FULLSCREEN);
 	wlr_xdg_toplevel_set_maximized(client->toplevel,
 		state == WINDOW_MAXIMIZED);
+	// A bar draws the two states as a button that is pressed, and the key that
+	// set them is not the only way in: `fullscreen` on the list is the same call
+	foreign_toplevel_update(client);
 
 	if (state == WINDOW_NORMAL) {
 		client_ask_box(client, client->restore);

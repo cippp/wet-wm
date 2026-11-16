@@ -93,16 +93,16 @@ def main():
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         # The key colour is what a key press paints: the repaint it causes is
         # the proof that the event (and its serial) reached the client, and
-        # `wait_committed` is how the scenario waits for it — the copy command
-        # travels on the control socket and would otherwise be handled before
-        # the key, which arrives on the Wayland one
+        # `commit` is how the scenario waits for it — the copy command travels
+        # on the control socket and would otherwise be handled before the key,
+        # which arrives on the Wayland one. The wait is armed before the key goes
+        # out, so the repaint cannot slip between it and the reply
         compositor.spawn_client("%s --size 300x200 --color ff0000"
                                 " --key-color 00ff00" % CLIENT, control=True)
         compositor.ok("wait_mapped 1")
         compositor.ok("focus 1")
 
-        compositor.ok("key_send %d" % KEYCODE)
-        compositor.ok("wait_committed 1")
+        compositor.ok("key_send %d commit" % KEYCODE)
         compositor.client_command("copy hello from the keyboard")
         first = paste(compositor, directory, 1)
         if first != "hello from the keyboard":
@@ -110,8 +110,7 @@ def main():
                                    "copied" % first)
 
         # A second key, and a second copy: the seat keeps one source
-        compositor.ok("key_send %d" % KEYCODE)
-        compositor.ok("wait_committed 1")
+        compositor.ok("key_send %d commit" % KEYCODE)
         compositor.client_command("copy second text")
         second = paste(compositor, directory, 2)
         if second != "second text":

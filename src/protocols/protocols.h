@@ -34,6 +34,11 @@ bool toplevel_icon_init(struct wm *wm);
  * focus is on. No input method is connected, so nothing is composed. */
 bool text_input_init(struct wm *wm);
 
+/* foreign-toplevel-management-v1: the list of windows a bar, `lswt` or
+ * `wlogout` reads, and the activate/close/fullscreen/maximize requests it can
+ * send back. */
+bool foreign_toplevel_init(struct wm *wm);
+
 /* xdg-system-bell-v1: a window rings the bell; there is nothing here to ring. */
 bool system_bell_init(struct wm *wm);
 

@@ -9,6 +9,11 @@
 // render of the fixture ask for an output by name before that
 static struct output *output_by_name(struct wm *wm, const char *name);
 
+// Defined with the commands that take an id: the commands that produce the event
+// a scenario waits for arm it themselves, before the event goes out
+static bool commit_wait_arm(struct control *control, struct wm *wm, int id,
+		const char *cmd);
+
 /* Starts a program the way a scenario needs it: its own process group, so it can
  * be killed as a tree, and Wayland backends pinned for the toolkits that would
  * otherwise pick X11 underneath a test compositor. */
@@ -151,14 +156,11 @@ void cmd_signal_client(struct control *control, int argc, char **argv,
 		return;
 	}
 	if (wait_commit) {
-		if (wm->commit_wait != 0) {
-			control_reply_err(control, argv[0],
-				"another commit is already waited for");
+		// Armed before the signal, and answered by handle_client_commit()
+		if (!commit_wait_arm(control, wm, client != NULL ? client->id
+				: layer_surface->id, argv[0])) {
 			return;
 		}
-		// Armed before the signal, and answered by handle_client_commit()
-		wm->commit_wait = client->id;
-		wm->commit_wait_count = client->commit_count;
 	}
 	if (kill(pid, signo) != 0) {
 		wm->commit_wait = 0;
@@ -386,24 +388,8 @@ void cmd_wait_committed(struct control *control, int argc, char **argv,
 		control_reply_err(control, argv[0], "usage: wait_committed <id>");
 		return;
 	}
-	int id = atoi(argv[1]);
-	struct client *client = find_client(wm, id);
-	struct layer_surface *layer_surface = client == NULL
-		? find_layer_surface(wm, id) : NULL;
-	if (client == NULL && layer_surface == NULL) {
-		control_reply_err(control, argv[0], "no client %s", argv[1]);
-		return;
-	}
-	if (wm->commit_wait != 0) {
-		control_reply_err(control, argv[0],
-			"another commit is already waited for");
-		return;
-	}
-
-	wm->commit_wait = id;
-	wm->commit_wait_count = client != NULL
-		? client->commit_count : layer_surface->commit_count;
 	// Answered at the commit, by handle_client_commit() or the layer's
+	commit_wait_arm(control, wm, atoi(argv[1]), argv[0]);
 }
 
 /* The two buttons that mean something to a scenario, by name: the numbers are
@@ -422,27 +408,57 @@ void cmd_pointer_press(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
 
-	if (argc < 4 || argc > 5) {
+	if (argc < 4 || argc > 6) {
 		control_reply_err(control, argv[0],
-			"usage: %s <x> <y> <left|right|button> [super]" , argv[0]);
+			"usage: %s <x> <y> <left|right|button> [super] [commit]" ,
+			argv[0]);
 		return;
 	}
 	int lx = atoi(argv[1]), ly = atoi(argv[2]);
 	uint32_t button = parse_button(argv[3]);
 	// `super` is the word the scenarios were written with; it means the WM's
-	// modifier, which is Super unless the config's `mod` moved it
-	bool mod = argc == 5 && strcmp(argv[4], "super") == 0;
+	// modifier, which is Super unless the config's `mod` moved it. `commit`
+	// answers at the frame the click produced, armed before the click: see
+	// commit_wait_arm()
+	bool mod = false, commit = false;
+	for (int i = 4; i < argc; i++) {
+		if (strcmp(argv[i], "super") == 0) {
+			mod = true;
+		} else if (strcmp(argv[i], "commit") == 0) {
+			commit = true;
+		} else {
+			control_reply_err(control, argv[0], "unknown argument: %s",
+				argv[i]);
+			return;
+		}
+	}
 
 	if (wm->cursor != NULL) {
 		wlr_cursor_warp(wm->cursor, NULL, lx, ly);
 	}
 	process_cursor_motion_at(wm, lx, ly, 0);
 
+	// The surface the click is for: the layer over the window, as `pointer` says
+	if (commit) {
+		int id = wm->pointer_layer != 0 ? wm->pointer_layer
+			: wm->pointer_client;
+		if (id == 0) {
+			control_reply_err(control, argv[0],
+				"nothing is under the pointer to commit");
+			return;
+		}
+		if (!commit_wait_arm(control, wm, id, argv[0])) {
+			return;
+		}
+	}
+
 	bool held = wm->mod_held;
 	wm->mod_held = mod;
 	pointer_button(wm, 0, button, WL_POINTER_BUTTON_STATE_PRESSED);
 	wm->mod_held = held;
-	control_reply_ok(control, argv[0]);
+	if (!commit) {
+		control_reply_ok(control, argv[0]);
+	}
 }
 
 void cmd_pointer_motion(struct control *control, int argc, char **argv,
@@ -1410,6 +1426,33 @@ static struct output *output_by_name(struct wm *wm, const char *name) {
 	return NULL;
 }
 
+/* Arms `wait_committed` for a client or a layer surface, and names the command
+ * that asked for it in the reply the commit sends. The point is the order: a key
+ * or a click arms the wait *before* it delivers the event, because the commit
+ * the event produces can reach the compositor before the scenario's next command
+ * does — the race the note on signal_client describes, and the one that made
+ * `layer_input` time out under a loaded machine. */
+static bool commit_wait_arm(struct control *control, struct wm *wm, int id,
+		const char *cmd) {
+	struct client *client = find_client(wm, id);
+	struct layer_surface *layer_surface = client == NULL
+		? find_layer_surface(wm, id) : NULL;
+
+	if (client == NULL && layer_surface == NULL) {
+		control_reply_err(control, cmd, "no client %d", id);
+		return false;
+	}
+	if (wm->commit_wait != 0) {
+		control_reply_err(control, cmd, "another commit is already waited for");
+		return false;
+	}
+	wm->commit_wait = id;
+	wm->commit_wait_count = client != NULL ? client->commit_count
+		: layer_surface->commit_count;
+	snprintf(wm->commit_wait_reply, sizeof(wm->commit_wait_reply), "%s", cmd);
+	return true;
+}
+
 /*
  * place <id>
  *
@@ -1686,10 +1729,12 @@ void cmd_key_release(struct control *control, int argc, char **argv, void *data)
 void cmd_key_send(struct control *control, int argc, char **argv, void *data) {
 	struct wm *wm = data;
 
-	if (argc != 2) {
-		control_reply_err(control, argv[0], "usage: %s <keycode>", argv[0]);
+	if (argc != 2 && !(argc == 3 && strcmp(argv[2], "commit") == 0)) {
+		control_reply_err(control, argv[0], "usage: %s <keycode> [commit]",
+			argv[0]);
 		return;
 	}
+	bool commit = argc == 3;
 	int keycode = atoi(argv[1]);
 	if (keycode <= 0 || keycode > 255) {
 		control_reply_err(control, argv[0], "%s is not a keycode", argv[1]);
@@ -1699,11 +1744,23 @@ void cmd_key_send(struct control *control, int argc, char **argv, void *data) {
 		control_reply_err(control, argv[0], "nothing has the keyboard");
 		return;
 	}
+	// The surface that has the keyboard: the layer that asked for it, or the
+	// window the seat says. Armed before the key, so the commit the key produces
+	// cannot slip between here and the reply (commit_wait_arm())
+	if (commit) {
+		int id = wm->focus_layer != NULL ? wm->focus_layer->id
+			: wm->focused;
+		if (!commit_wait_arm(control, wm, id, argv[0])) {
+			return;
+		}
+	}
 	wlr_seat_keyboard_notify_key(wm->seat, 0, (uint32_t)keycode,
 		WL_KEYBOARD_KEY_STATE_PRESSED);
 	wlr_seat_keyboard_notify_key(wm->seat, 0, (uint32_t)keycode,
 		WL_KEYBOARD_KEY_STATE_RELEASED);
-	control_reply_ok(control, argv[0]);
+	if (!commit) {
+		control_reply_ok(control, argv[0]);
+	}
 }
 
 /* One function from (clients, outputs) to geometry, the step a scenario can call

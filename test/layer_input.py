@@ -89,10 +89,17 @@ def settle_until(compositor, point, want, what, tries=200):
 
 
 def press_key(compositor, client_id, what):
-    """A key, and the frame the client drew for it: `wait_committed` is the
-    client's own commit, so the capture is after the buffer it made."""
-    compositor.ok("key_send %d" % ESCAPE)
-    compositor.ok("wait_committed %d" % client_id)
+    """A key, and the frame the surface that has the keyboard drew for it.
+
+    `commit` answers at that surface's next commit, and the compositor arms the
+    wait *before* it sends the key: a separate `wait_committed` is the race the
+    channel's own note describes — the commit the key produces can reach the
+    compositor between the reply and the next command, and the wait would then be
+    for a commit that has already happened (on a loaded machine, for one that
+    never comes). `client_id` is not sent: it is the assertion's subject, and the
+    keyboard is what decides who the key reaches.
+    """
+    compositor.ok("key_send %d commit" % ESCAPE)
     compositor.ok("settle")
     return compositor.dump("-")
 
@@ -137,9 +144,10 @@ def main():
         if reply.strip() != "OK pointer 0 surface 1 layer 3":
             raise fx.ScenarioError("the pointer over the panel: %r"
                                    % reply.strip())
-        compositor.ok("pointer_press %d %d left" % LAYER_MID)
+        # The click arms the wait the same way: the panel's own commit is the
+        # frame, and it is armed before the button goes out
+        compositor.ok("pointer_press %d %d left commit" % LAYER_MID)
         compositor.ok("pointer_release left")
-        compositor.ok("wait_committed 3")
         compositor.ok("settle")
         clicked = compositor.dump("-")
         typed = press_key(compositor, 3, "the panel")

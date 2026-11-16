@@ -195,6 +195,17 @@ struct client {
 	// `snap_box` is the geometry it had before, which a drag gives back
 	bool snapped;
 	struct wlr_box snap_box;
+	// The handle a bar sees this window through
+	// (foreign-toplevel-management), NULL until the window maps: a toplevel
+	// that never draws is not in the list anybody switches with
+	struct wlr_foreign_toplevel_handle_v1 *foreign;
+	// The screen the handle was last told about, so the enter/leave pair goes
+	// out on a change and not on every arrange
+	struct wlr_output *foreign_output;
+	struct wl_listener foreign_activate;
+	struct wl_listener foreign_close;
+	struct wl_listener foreign_fullscreen;
+	struct wl_listener foreign_maximize;
 	// For signal_client: the test client changes its buffer on SIGUSR1, which
 	// is how a scenario changes the content without depending on time
 	pid_t pid;
@@ -352,6 +363,13 @@ struct toplevel_icon {
 	struct wlr_xdg_toplevel_icon_manager_v1 *manager;
 };
 
+/* The list of windows a bar reads (foreign-toplevel-management-v1). The manager
+ * is the global; the handles live on the clients, one each. */
+struct foreign_toplevels {
+	struct wm *wm;
+	struct wlr_foreign_toplevel_manager_v1 *manager;
+};
+
 struct text_input {
 	struct wlr_text_input_manager_v3 *manager;
 };
@@ -379,6 +397,7 @@ struct wm {
 	struct cursor_shape cursor_shape;
 	struct toplevel_icon toplevel_icon;
 	struct text_input text_input;
+	struct foreign_toplevels foreign;
 	struct system_bell system_bell;
 	struct control *control;
 
@@ -411,6 +430,9 @@ struct wm {
 	double pointer_x, pointer_y;
 	// The workspace on screen, 1-based; the digit keys switch it
 	int workspace;
+	// The one before it, which the digit key of the workspace on screen goes
+	// back to: pressing the key you are already on is a toggle, not a no-op
+	int previous_workspace;
 	// What a person calls each workspace, from the config; empty means the
 	// number is the name
 	char workspace_name[WORKSPACES][WORKSPACE_NAME];
@@ -548,9 +570,12 @@ struct wm {
 
 	// "wait_mapped": the id a command is waiting for, 0 for none
 	int map_wait;
-	// "wait_committed": the same, one commit later
+	// "wait_committed": the same, one commit later. The command that armed it
+	// is named in the reply, since a key or a click can arm the wait before the
+	// event it produces
 	int commit_wait;
 	unsigned commit_wait_count;
+	char commit_wait_reply[64];
 
 	// "wait_popups": the popup count a command is waiting for, -1 for none,
 	// and the popups alive right now
@@ -1071,6 +1096,20 @@ void cmd_out_gaps(struct control *control, int argc, char **argv, void *data);
 
 /* wm.c */
 void toggle_floating(struct wm *wm);
+
+/* A window no layout can hold: one another window opened, or one that asked for
+ * a size it cannot be given. Both float, and both are placed over their parent
+ * instead of in the corner
+ */
+bool client_is_dialog(struct client *client);
+struct client *client_parent(struct wm *wm, struct client *client);
+
+/* The list of windows a bar reads (src/protocols/foreign_toplevel.c): a handle
+ * per mapped window, updated while it lives, gone with it */
+void foreign_toplevel_add(struct client *client);
+void foreign_toplevel_update(struct client *client);
+void foreign_toplevel_sync_output(struct client *client);
+void foreign_toplevel_remove(struct client *client);
 void client_set_fullscreen(struct wm *wm, struct client *client,
 		bool fullscreen);
 void client_set_tiled(struct client *client, bool tiled);

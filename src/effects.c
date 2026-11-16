@@ -123,6 +123,10 @@ static void client_paint_border(struct client *client) {
 void client_apply_focus(struct client *client) {
 	bool focused = client->id == client->wm->focused;
 	client_paint_border(client);
+	// The bar's entry says which window is in use (foreign-toplevel-management),
+	// and this is the one place the focus changes; the setter is a no-op when
+	// the bit is already what it asks for
+	foreign_toplevel_update(client);
 	if (focused) {
 		// Stacking follows the focus, as in any WM: the window you are working
 		// in is not covered by the one you are not
