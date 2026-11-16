@@ -55,6 +55,13 @@ void text_input_set_focus(struct wm *wm, struct wlr_surface *surface) {
 			continue;
 		}
 		if (owns) {
+			// A client can have several surfaces (two windows of one
+			// program), and its field has to leave the one it was on
+			// before it enters the next: send_enter() asserts it has
+			// none.
+			if (input->focused_surface != NULL) {
+				wlr_text_input_v3_send_leave(input);
+			}
 			wlr_text_input_v3_send_enter(input, surface);
 		} else if (input->focused_surface != NULL) {
 			wlr_text_input_v3_send_leave(input);

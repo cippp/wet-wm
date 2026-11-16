@@ -169,7 +169,7 @@ if test_client != ''
 		'wallpaper_cache', 'blur_resample',
 		'background_gradient', 'background_fit', 'config_dump',
 		'runtime_files', 'popup_unconstrain', 'popup_submenu',
-		'layer_input', 'popup_panel']
+		'layer_input', 'popup_panel', 'text_input_focus']
 		test(
 			scenario,
 			python3,
