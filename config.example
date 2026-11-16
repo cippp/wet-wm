@@ -137,6 +137,11 @@ workspace 3 = chat
 # It never changes a binding this file names: those are literal.
 mod = super
 
+# The pointer's theme and its size. No line is the theme the system has
+# (`XCURSOR_THEME`), and 24 px is the default.
+# cursor_theme = Adwaita
+# cursor_size = 32
+
 # Whether the defaults above exist at all. 1, the default, is the table just
 # described; 0 leaves this file's `bind` lines and nothing else, so a key that is
 # not written here does nothing at all — the lines below are the whole table.

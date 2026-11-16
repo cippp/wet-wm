@@ -163,6 +163,9 @@ static void test_every_key(void) {
 		"shadow_focus_color = #445566\n"
 		"shadow_tiled = 0\n"
 		"shadow_layers = 1\n"
+		"new_window = bottom\n"
+		"cursor_theme = Bibata-Modern-Classic\n"
+		"cursor_size = 32\n"
 		"exec = foot\n"
 		"monitor = eDP-1 off\n"
 		"bind alt+return = spawn foot\n"
@@ -211,6 +214,10 @@ static void test_every_key(void) {
 	CHECK("shadow_focus_color", config.shadow_focus_color == 0x445566);
 	CHECK("shadow_tiled off", !config.shadow_tiled);
 	CHECK("shadow_layers", config.shadow_layers);
+	CHECK("new_window", config.new_window == NEW_WINDOW_BOTTOM);
+	CHECK("cursor_theme", strcmp(config.cursor_theme,
+			"Bibata-Modern-Classic") == 0);
+	CHECK("cursor_size", config.cursor_size == 32);
 	CHECK("exec", config.autostart_count == 1
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
@@ -455,6 +462,9 @@ static void test_dump_round_trip(void) {
 		"shadow_focus_color = #445566\n"
 		"shadow_tiled = 0\n"
 		"shadow_layers = 1\n"
+		"new_window = bottom\n"
+		"cursor_theme = Bibata-Modern-Classic\n"
+		"cursor_size = 32\n"
 		"exec = foot\n"
 		"monitor = eDP-1 off\n"
 		"bind alt+return = spawn foot -e sh\n"

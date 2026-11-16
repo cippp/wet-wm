@@ -43,8 +43,20 @@
 /* A workspace has a number, and a name if the config gives it one: the number is
  * the key that shows it, the name is what a person calls it. */
 #define WORKSPACE_NAME 32
+/* A cursor theme's name, which is a directory's name in the icon theme's path */
+#define CURSOR_THEME 64
 /* What a key binding does. The actions are the whole vocabulary: the config file
  * picks a key for one, and the WM has no other use for a key. */
+/* Where a window that maps joins the layout's order. The list the layout walks is
+ * newest first, so its head is the master column and its tail the last row of the
+ * stack: `master` is what this WM has always done, `top` puts the new window
+ * first in the stack, `bottom` last. */
+enum new_window {
+	NEW_WINDOW_MASTER,
+	NEW_WINDOW_TOP,
+	NEW_WINDOW_BOTTOM,
+};
+
 enum binding_action {
 	BIND_QUIT,
 	BIND_CLOSE,
@@ -175,6 +187,11 @@ struct config {
 	// the focus: a dialog, a video kept in the corner, the polkit prompt. Off by
 	// default — the focus decides the stack, as it always has
 	bool float_ontop;
+	// Where a window that maps joins the tiling order
+	enum new_window new_window;
+	// The pointer: the theme's name (empty is the system's) and its size in px
+	char cursor_theme[CURSOR_THEME];
+	int cursor_size;
 	// The shadow's colour, and the colour it takes when its window has the
 	// focus: 0xRRGGBB, like every other colour in the file
 	uint32_t shadow_color;
@@ -288,6 +305,8 @@ bool key_from_name(const char *name, xkb_keysym_t *sym);
 
 /* "tile", "float", "monocle": the layout a name means, for the file, the
  * `layout` action and the channel's command alike. */
+bool new_window_from_name(const char *name, enum new_window *place);
+const char *new_window_to_name(enum new_window place);
 bool layout_from_name(const char *name, enum layout *layout);
 
 /* ...and the word back, for a warning that has to quote the line it replaced. */

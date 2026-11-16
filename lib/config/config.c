@@ -53,6 +53,10 @@ enum key_type {
 	// `off`, or an angle in degrees in the second cell
 	KEY_GRADIENT,
 	KEY_BACKGROUND,
+	// `master`, `top` or `bottom`: where a window that maps joins the layout
+	KEY_NEW_WINDOW,
+	// A word or a name with no spaces in it: the cursor's theme
+	KEY_STRING,
 	KEY_BIND,
 	KEY_EXEC,
 	KEY_MONITOR,
@@ -100,6 +104,19 @@ static const struct key keys[] = {
 	// one workspace its own
 	{ "layout", KEY_LAYOUT, offsetof(struct config, layout), 0, 0, 0,
 			LAYOUT_FLOAT, 0, "layout = <tile|float|monocle>", true, true },
+	// Where a window that maps joins the tiling order: at the head of the list,
+	// which is the master column (what this WM has always done), after the master
+	// column, or at the end
+	{ "new_window", KEY_NEW_WINDOW, offsetof(struct config, new_window), 0, 0,
+			0, NEW_WINDOW_MASTER, 0, "new_window = <master|top|bottom>", false,
+			true },
+	// The pointer's theme and its size. No line is the system's theme (wlroots
+	// asks XCURSOR_THEME), and 24 is dwl's size
+	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
+			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
+			"cursor_theme = <name, a word>", false, true },
+	{ "cursor_size", KEY_INT, offsetof(struct config, cursor_size), 0, 0, 256,
+			24, 0, "cursor_size = <px 8..256>", false, true },
 	{ "workspace", KEY_NAMES, offsetof(struct config, names), 0, 0, 0, 0, 0,
 			"workspace <1..9> = <name>", true, true },
 	{ "mod", KEY_MODIFIERS, offsetof(struct config, mod_key), 0, 0, 0,
@@ -222,6 +239,14 @@ void config_defaults(struct config *config) {
 			break;
 		case KEY_MODIFIERS:
 			*(uint32_t *)(base + key->offset) = (uint32_t)key->def_a;
+			break;
+		case KEY_NEW_WINDOW:
+			*(enum new_window *)(base + key->offset) =
+				(enum new_window)key->def_a;
+			break;
+		case KEY_STRING:
+			// Nothing: a string starts empty, and empty is "the file said
+			// nothing", which is what the default is
 			break;
 		case KEY_LAYOUT:
 			*(enum layout *)(base + key->offset) =
@@ -494,6 +519,32 @@ bool layout_from_name(const char *name, enum layout *layout) {
 		}
 	}
 	return false;
+}
+
+static const char *const new_window_names[] = {
+	[NEW_WINDOW_MASTER] = "master",
+	[NEW_WINDOW_TOP] = "top",
+	[NEW_WINDOW_BOTTOM] = "bottom",
+};
+
+bool new_window_from_name(const char *name, enum new_window *place) {
+	for (size_t i = 0;
+			i < sizeof(new_window_names) / sizeof(new_window_names[0]); i++) {
+		if (strcmp(name, new_window_names[i]) == 0) {
+			*place = (enum new_window)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *new_window_to_name(enum new_window place) {
+	if (place < 0
+			|| (size_t)place >= sizeof(new_window_names)
+				/ sizeof(new_window_names[0])) {
+		return "?";
+	}
+	return new_window_names[place];
 }
 
 const char *layout_to_name(enum layout layout) {
@@ -861,6 +912,25 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(uint32_t *)(base + key->offset) = mods;
+		return true;
+	}
+	case KEY_NEW_WINDOW: {
+		enum new_window place;
+		if (!new_window_from_name(value, &place)) {
+			break;
+		}
+		*(enum new_window *)(base + key->offset) = place;
+		return true;
+	}
+	case KEY_STRING: {
+		// A name, not a sentence: the theme is a directory's name in the icon
+		// theme's path, and a value with a space in it is a line written wrong
+		size_t length = strlen(value);
+		if (length == 0 || (size_t)key->offset2 <= length
+				|| strchr(value, ' ') != NULL) {
+			break;
+		}
+		snprintf((char *)(base + key->offset), key->offset2, "%s", value);
 		return true;
 	}
 	case KEY_LAYOUT: {
@@ -1410,6 +1480,22 @@ void config_dump(const struct config *config,
 							config->workspace_layout[w]));
 			}
 			break;
+		case KEY_NEW_WINDOW:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, new_window_to_name(
+					*(const enum new_window *)(base + key->offset)));
+			break;
+		case KEY_STRING: {
+			// Only when the file named one: an empty name is "nothing", and a
+			// line that says nothing is not a line the dump has to write
+			const char *text = base + key->offset;
+			if (text[0] == '\0') {
+				break;
+			}
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, text);
+			break;
+		}
 		case KEY_NAMES:
 			dump_origin(out, config, key);
 			for (int w = 0; w < WORKSPACES; w++) {

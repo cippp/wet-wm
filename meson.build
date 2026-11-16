@@ -182,7 +182,7 @@ if test_client != ''
 		'runtime_files', 'popup_unconstrain', 'popup_submenu',
 		'layer_input', 'popup_panel', 'text_input_focus',
 		'layer_notification', 'maximize_early', 'float_ontop',
-		'default_binds', 'shadow_options', 'send_follow']
+		'default_binds', 'shadow_options', 'send_follow', 'new_window']
 		test(
 			scenario,
 			python3,

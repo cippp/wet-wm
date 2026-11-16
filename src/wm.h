@@ -407,6 +407,10 @@ struct wm {
 	bool wm_mode;
 	struct wlr_cursor *cursor;
 	struct wlr_xcursor_manager *cursor_mgr;
+	// The theme and the size the manager above was made for, straight from the
+	// file: `cursor_theme` empty is the system's theme
+	char cursor_theme[CURSOR_THEME];
+	int cursor_size;
 	// The window the pointer is over, for the focus a click gives, 0 for none,
 	// and whether the point was over one of its surfaces rather than over a
 	// decoration (a border, a shadow): over a surface the client gets the events
@@ -631,6 +635,9 @@ struct wm {
 	// when the focus moves on. 0 is the stack a focus-follows WM has always
 	// had, and the default
 	bool float_ontop;
+	// Where a window that maps joins the tiling order: the head of the list (the
+	// master column), after the master column, or the end
+	enum new_window new_window;
 	// The focused window's border as a gradient: the angle in degrees (CSS's
 	// convention, 0 is bottom to top, 90 is left to right) and the two stops,
 	// 0xRRGGBB. An unfocused window keeps the solid grey: the gradient is what
@@ -834,6 +841,7 @@ void restack(struct wm *wm);
 /* client.c */
 bool client_visible(struct wm *wm, struct client *client);
 void client_schedule_configure(struct client *client);
+bool cursor_manager_apply(struct wm *wm);
 
 /* wm.c */
 void spawn_command(const char *command);

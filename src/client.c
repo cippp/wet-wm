@@ -133,6 +133,47 @@ static void handle_client_set_app_id(struct wl_listener *listener, void *data) {
 	foreign_toplevel_update(client);
 }
 
+/* Where a window that maps joins the tiling order, which is the list the layout
+ * walks newest first: its head is the master column, its tail the last row of the
+ * stack. `new_window` picks the place — `master` is what this WM has always done
+ * (the window takes the master column), `top` is the first row of the stack and
+ * `bottom` the last. The place is found among the windows of the window's own
+ * workspace: the list holds all of them, and a window that maps on workspace 3 is
+ * neither the master nor the last row of the one on screen. */
+static void client_attach(struct wm *wm, struct client *client) {
+	wl_list_remove(&client->link);
+
+	if (wm->new_window == NEW_WINDOW_BOTTOM) {
+		wl_list_insert(wm->clients.prev, &client->link);
+		return;
+	}
+	if (wm->new_window == NEW_WINDOW_TOP) {
+		// After the master column: the first `nmaster` windows of this workspace
+		// that the layout sees
+		int masters = wm->workspaces[client->workspace - 1].nmaster;
+		struct client *other;
+		struct client *last_master = NULL;
+		int before = 0;
+		wl_list_for_each(other, &wm->clients, link) {
+			if (other->workspace != client->workspace) {
+				continue;
+			}
+			if (before == masters) {
+				break;
+			}
+			last_master = other;
+			before++;
+		}
+		if (last_master != NULL) {
+			wl_list_insert(&last_master->link, &client->link);
+		} else {
+			wl_list_insert(&wm->clients, &client->link);
+		}
+		return;
+	}
+	wl_list_insert(&wm->clients, &client->link);
+}
+
 void handle_client_map(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, map);
 	// A window that maps belongs to the workspace on screen: there is no other
@@ -159,6 +200,9 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 			client->floating = true;
 		}
 	}
+	// The workspace is known and the rules have spoken, so the window joins the
+	// tiling order where the file asks for it
+	client_attach(client->wm, client);
 	// A buffer is what gives the surface a size, and the effects are sized from it
 	wlr_log(WLR_DEBUG, "fx-test: client %d mapped (%dx%d)", client->id,
 		client->toplevel->base->surface->current.width,

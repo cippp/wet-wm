@@ -816,6 +816,34 @@ void handle_new_input(struct wl_listener *listener, void *data) {
 /* Wires the seat to the devices the backend provides. Called before the backend
  * starts, so the devices it announces during `wlr_backend_start()` reach
  * handle_new_input(). */
+/* The pointer's images: a manager is one theme at one size, so a change of either
+ * is a new manager. The cursor takes the default image until something under the
+ * pointer names another, which is what the next motion does — a reload is rare
+ * and the image of a hovered surface is not worth keeping a stale theme for. */
+bool cursor_manager_apply(struct wm *wm) {
+	if (wm->cursor_mgr != NULL) {
+		wlr_xcursor_manager_destroy(wm->cursor_mgr);
+		wm->cursor_mgr = NULL;
+	}
+	const char *theme = wm->cursor_theme[0] != '\0' ? wm->cursor_theme : NULL;
+	wm->cursor_mgr = wlr_xcursor_manager_create(theme, wm->cursor_size);
+	if (wm->cursor_mgr == NULL) {
+		wlr_log(WLR_ERROR, "new-wm: no cursor manager for %s",
+				theme != NULL ? theme : "the system's theme");
+		return false;
+	}
+	if (wm->cursor == NULL) {
+		// Before the input is set up: the manager is made from the config, and
+		// the image is set once there is a cursor to set it on
+		return true;
+	}
+	// The image is per scale, and a cursor set before an output exists is not
+	// drawn: the first output is the moment it can be
+	wlr_xcursor_manager_load(wm->cursor_mgr, 1);
+	wlr_cursor_set_xcursor(wm->cursor, wm->cursor_mgr, "default");
+	return true;
+}
+
 bool wm_input_init(struct wm *wm) {
 	wm->cursor = wlr_cursor_create();
 	if (wm->cursor == NULL) {
@@ -823,14 +851,11 @@ bool wm_input_init(struct wm *wm) {
 	}
 	wlr_cursor_attach_output_layout(wm->cursor, wm->output_layout);
 
-	wm->cursor_mgr = wlr_xcursor_manager_create(NULL, 24);
-	if (wm->cursor_mgr == NULL) {
+	// The theme and the size are the file's (`cursor_theme`, `cursor_size`), or
+	// the system's theme at dwl's 24 px when it names neither
+	if (!cursor_manager_apply(wm)) {
 		return false;
 	}
-	// The image is per scale, and a cursor set before an output exists is not
-	// drawn: the first output is the moment it can be
-	wlr_xcursor_manager_load(wm->cursor_mgr, 1);
-	wlr_cursor_set_xcursor(wm->cursor, wm->cursor_mgr, "default");
 
 	wm->cursor_motion.notify = handle_cursor_motion;
 	wl_signal_add(&wm->cursor->events.motion, &wm->cursor_motion);

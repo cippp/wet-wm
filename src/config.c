@@ -96,6 +96,18 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->border_width = config->border_width;
 	wm->smart_border = config->smart_border;
 	wm->float_ontop = config->float_ontop;
+	wm->new_window = config->new_window;
+	// The pointer's theme: a manager is one theme at one size, so a change is a
+	// new one — before the input exists the manager is made from these values,
+	// and a reload makes it again
+	bool cursor_changed = strcmp(wm->cursor_theme, config->cursor_theme) != 0
+		|| wm->cursor_size != config->cursor_size;
+	snprintf(wm->cursor_theme, sizeof(wm->cursor_theme), "%s",
+			config->cursor_theme);
+	wm->cursor_size = config->cursor_size;
+	if (cursor_changed && wm->cursor_mgr != NULL) {
+		cursor_manager_apply(wm);
+	}
 	wm->gradient = config->gradient;
 	wm->gradient_angle = config->gradient_angle;
 	wm->gradient_from = config->gradient_from;
