@@ -202,6 +202,20 @@ if test_client != ''
 			suite: 'gpu',
 			timeout: 120,
 		)
+		# The other half: the same seat, reached by a client's own copy with a
+		# serial from the keyboard, which is the path a terminal takes
+		test(
+			'clipboard_key',
+			python3,
+			args: [
+				files('test/clipboard_key.py'),
+				new_wm_exe.full_path(),
+				test_client,
+				wl_paste,
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
 	endif
 
 	# foot is the client the tiled state was found on, and the one that fills a
