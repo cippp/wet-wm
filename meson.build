@@ -154,8 +154,17 @@ test('background_unit', background_unit, suite: 'unit')
 # config file, so none of these can run there. The test client is fx-test's,
 # taken as a path at configure time
 # (`-Dtest_client=.../fx-test/build/test-toplevel`) rather than built twice.
+fs = import('fs')
 test_client = get_option('test_client')
 if test_client != ''
+	# A relative path is used exactly as given, and a scenario runs from the build
+	# directory: `-Dtest_client=../fx-test/build/test-toplevel` reads right from
+	# the source directory and points at nothing when a test starts, which is 41
+	# failing scenarios that all say the client is missing
+	if not fs.is_absolute(test_client)
+		warning('test_client: pass an absolute path — ' + test_client +
+			' is relative to the build directory when a scenario runs')
+	endif
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
 		'config_autostart', 'config_wallpaper', 'config_watch',
 		'config_duplicate_bind', 'tiled_state', 'protocols',
