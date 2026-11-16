@@ -201,6 +201,18 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	}
 }
 
+/* A configure cannot be scheduled before the client's first commit: wlroots
+ * asserts on an uninitialized surface and the compositor dies of it. Some
+ * clients ask for fullscreen or maximize before that commit — GTK does it with a
+ * window the session saved that way, which is what made meld take the WM down —
+ * and the answer they get is the initial configure, which is sent at that commit
+ * anyway. */
+void client_schedule_configure(struct client *client) {
+	if (client->toplevel->base->initialized) {
+		wlr_xdg_surface_schedule_configure(client->toplevel->base);
+	}
+}
+
 /* The client's own fullscreen request. xdg-shell emits it with NULL data
  * (wlroots sends requests without an argument that way), so the client is the one
  * the listener lives in; the requested state is on the toplevel. The answer is a
@@ -212,7 +224,7 @@ static void handle_request_fullscreen(struct wl_listener *listener,
 		request_fullscreen);
 	bool fullscreen = client->toplevel->requested.fullscreen;
 	if (fullscreen == (client->state == WINDOW_FULLSCREEN)) {
-		wlr_xdg_surface_schedule_configure(client->toplevel->base);
+		client_schedule_configure(client);
 		return;
 	}
 	client_set_state(client->wm, client,
@@ -229,7 +241,7 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
 
 	if (client->state == WINDOW_FULLSCREEN
 			|| maximized == (client->state == WINDOW_MAXIMIZED)) {
-		wlr_xdg_surface_schedule_configure(client->toplevel->base);
+		client_schedule_configure(client);
 		return;
 	}
 	client_set_state(client->wm, client,

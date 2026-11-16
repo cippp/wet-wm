@@ -613,6 +613,12 @@ struct wm {
 	int blur_passes;
 	int blur_radius;
 	float shadow_sigma;
+	// The shadow's colour and the one it takes with the focus (0xRRGGBB), and
+	// whether a tiled window and a layer surface get a shadow at all
+	uint32_t shadow_color;
+	uint32_t shadow_focus_color;
+	bool shadow_tiled;
+	bool shadow_layers;
 	// The ring of opaque rects around every window, default BORDER_WIDTH
 	int border_width;
 	// dwl's `smart_border`, on by default: a lone tiled window on an output is
@@ -620,6 +626,11 @@ struct wm {
 	// layout gives it the space the border would have taken. 0 is the picture
 	// this compositor had before the option existed
 	bool smart_border;
+	// `float_ontop = 1`: a floating window is drawn above the tiled ones even
+	// without the focus, so a dialog or a video does not slide under the tiling
+	// when the focus moves on. 0 is the stack a focus-follows WM has always
+	// had, and the default
+	bool float_ontop;
 	// The focused window's border as a gradient: the angle in degrees (CSS's
 	// convention, 0 is bottom to top, 90 is left to right) and the two stops,
 	// 0xRRGGBB. An unfocused window keeps the solid grey: the gradient is what
@@ -724,6 +735,9 @@ struct layer_surface {
 	// surface's own content, so a translucent notification samples what is
 	// behind it
 	struct wlr_scene_blur *blur;
+	// ...and its shadow, a child of the same tree and below that blur, when
+	// `shadow_layers` asks for one
+	struct wlr_scene_shadow *shadow;
 	bool mapped;
 	// How many commits it has drawn: what `wait_committed` counts on a window
 	unsigned commit_count;
@@ -815,9 +829,11 @@ struct fx_corner_radii corner_radii_grow(struct fx_corner_radii radii,
 void client_clear_border(struct client *client);
 void client_clear_effects(struct client *client);
 void client_apply_focus(struct client *client);
+void restack(struct wm *wm);
 
 /* client.c */
 bool client_visible(struct wm *wm, struct client *client);
+void client_schedule_configure(struct client *client);
 
 /* wm.c */
 void spawn_command(const char *command);
@@ -888,6 +904,7 @@ void layer_tree_raise(struct wm *wm, uint32_t layer);
 
 /* Effects: the blur of the backdrop behind a layer surface, sized from it */
 void layer_surface_update_blur(struct layer_surface *layer_surface);
+void layer_surface_update_shadow(struct layer_surface *layer_surface);
 void layer_surface_apply_effects(struct layer_surface *layer_surface);
 /* The surface of a layer surface under a point, for the pointer */
 struct wlr_surface *layer_surface_at(struct wm *wm, double lx, double ly,

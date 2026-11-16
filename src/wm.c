@@ -41,6 +41,9 @@ void wm_set_focus(struct wm *wm, int id) {
 		wl_list_remove(&focused->focus_link);
 		wl_list_insert(&wm->focus_order, &focused->focus_link);
 	}
+	// ...and the focus is what the stack is built from, now that the order says
+	// which window is the newest
+	restack(wm);
 	seat_set_focus_keyboard(wm, focused);
 	// ...and the client's text inputs, after the keyboard: a field is told
 	// which surface the keyboard went to, so foot counts a text input enter
@@ -583,6 +586,12 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_SEND:
 		// The focused window, which is the one the WM acts on everywhere else
 		workspace_move(wm, find_client(wm, wm->focused), binding->arg);
+		break;
+	case BIND_SEND_FOLLOW:
+		// The same, and the screen goes with it: a window sent to a workspace
+		// nobody switches to is a window out of sight
+		workspace_move(wm, find_client(wm, wm->focused), binding->arg);
+		workspace_switch(wm, binding->arg);
 		break;
 	case BIND_SPAWN:
 		spawn_command(binding->command);
@@ -1350,8 +1359,17 @@ void client_set_state(struct wm *wm, struct client *client,
 		enum window_state state) {
 	if (client->state == state) {
 		// The protocol wants an answer to every request, including one that
-		// changes nothing
-		wlr_xdg_surface_schedule_configure(client->toplevel->base);
+		// changes nothing — and one that arrives before the client's first
+		// commit gets it from the initial configure
+		client_schedule_configure(client);
+		return;
+	}
+	if (!client->toplevel->base->initialized) {
+		// A request before the client's first commit: there is no configure to
+		// answer it with (wlroots asserts on an uninitialized surface), and a
+		// window that has not mapped has no box for a state to take. The initial
+		// configure gives it the layout's, and a toolkit that still wants the
+		// state asks again once it is on screen
 		return;
 	}
 	struct wlr_surface *surface = client->toplevel->base->surface;
@@ -1387,10 +1405,11 @@ void client_set_state(struct wm *wm, struct client *client,
 		// next arrange() says it again)
 		client_set_tiled(client, false);
 		client_apply_state(wm, client);
-		// Above the rest of its workspace: covering it is the point
-		wlr_scene_node_raise_to_top(&client->group->node);
+		// Above the rest of its workspace: covering it is the point, and the
+		// stack knows which class the window just joined
+		restack(wm);
 	}
-	wlr_xdg_surface_schedule_configure(client->toplevel->base);
+	client_schedule_configure(client);
 	client_apply_effects(client);
 	// A window that stops being the only thing on its output says so to the
 	// others: with `smart_border` their frames are drawn for a count this one
@@ -1433,6 +1452,9 @@ void arrange(struct wm *wm) {
 	// window: `state` is written here because this is where a layout change, a
 	// new window and a workspace switch all arrive
 	runtime_changed(wm);
+	// Which windows are floating, and which workspace they are on, decides the
+	// stack and not the box, so it is settled before the boxes are handed out
+	restack(wm);
 	if (workspace->layout == LAYOUT_FLOAT) {
 		// Float keeps the boxes the windows have, so there is nothing to place —
 		// but they are all floating now, and a window told it is tiled would go

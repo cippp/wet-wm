@@ -107,11 +107,39 @@ static const struct key keys[] = {
 			"mod = <super|alt|ctrl|shift>, one or more", false, true },
 	{ "bind", KEY_BIND, 0, 0, 0, 0, 0, 0, "bind[<chord>] = <action>", false,
 			true },
+	// The compiled keys are what a file that says nothing about keys gets. A
+	// person who writes their own table says `default_binds = 0` and the keys
+	// are the lines of the file: `alt+f` does nothing unless a line gives it a
+	// meaning, which is what makes a table that can be read whole
+	{ "default_binds", KEY_BOOL, offsetof(struct config, default_binds), 0, 0,
+			1, 1, 0, "default_binds = <0|1>", false, true },
+	// A floating window above the tiled ones without the focus: off, because the
+	// focus is what the stack follows and a dialog that covers the window you
+	// just clicked into is a dialog you have to move
+	{ "float_ontop", KEY_BOOL, offsetof(struct config, float_ontop), 0, 0, 1,
+			0, 0, "float_ontop = <0|1>", false, true },
 	{ "blur", KEY_BLUR, offsetof(struct config, blur_passes),
 			offsetof(struct config, blur_radius), 0, 8, 0, 0,
 			"blur = <passes 0..8> <radius 0..64>", false, true },
 	{ "shadow", KEY_FLOAT, offsetof(struct config, shadow_sigma), 0, 0, 200,
 			0, 0, "shadow = <sigma 0..200>", false, true },
+	// The colour of the shadow, and the one it takes while its window has the
+	// focus; blue is what this compositor has always drawn, and the pair is what
+	// makes the focus readable without looking at the border
+	{ "shadow_color", KEY_COLOR, offsetof(struct config, shadow_color), 0, 0,
+			0, 0x0000ff, 0, "shadow_color = <#RRGGBB>", false, true },
+	{ "shadow_focus_color", KEY_COLOR,
+			offsetof(struct config, shadow_focus_color), 0, 0, 0, 0x0000ff, 0,
+			"shadow_focus_color = <#RRGGBB>", false, true },
+	// A shadow under a tiled window: on, because the ring and the shadow are what
+	// say a window is a window and not a hole in the tiling. Off, the grid is
+	// flat and only what floats has a shadow
+	{ "shadow_tiled", KEY_BOOL, offsetof(struct config, shadow_tiled), 0, 0,
+			1, 1, 0, "shadow_tiled = <0|1>", false, true },
+	// ...and under a layer surface (a panel, a notification). Off: a bar is part
+	// of the screen, and a shadow under it is a line of dirt along the edge
+	{ "shadow_layers", KEY_BOOL, offsetof(struct config, shadow_layers), 0, 0,
+			1, 0, 0, "shadow_layers = <0|1>", false, true },
 	{ "radius", KEY_RADIUS, offsetof(struct config, corner_radii), 0, 0, 200,
 			0, 0, "radius = <px 0..200>", false, false },
 	{ "corner_radii", KEY_RADII, offsetof(struct config, corner_radii), 0, 0,
@@ -369,6 +397,7 @@ static const struct action actions[] = {
 		{ "reload", BIND_RELOAD, 0 },
 		{ "workspace", BIND_WORKSPACE, 1 },
 		{ "send", BIND_SEND, 1 },
+		{ "sendfollow", BIND_SEND_FOLLOW, 1 },
 		{ "spawn", BIND_SPAWN, 2 },
 		{ "fullscreen", BIND_FULLSCREEN, 0 },
 		{ "maximize", BIND_MAXIMIZE, 0 },

@@ -12,14 +12,11 @@ static const float BORDER_UNFOCUSED[4] = {0.27f, 0.27f, 0.27f, 1.0f};
 
  // #444444
 // The backdrop defaults to #00ff00 (see struct background for the pattern a
-// scenario can ask for instead)
-// Blue, like dwl's test configuration, for the same reason it is blue there: a
-// black shadow on a green background cannot be told from the green channel, and
-// a scenario written for one compositor can then run on the other.
-// Blue, like dwl's test configuration, for the reason it is blue there: over a
-// green background only the blue channel says where the shadow is, and a
-// scenario written for one compositor can then assert its numbers on the other.
-static const float SHADOW_COLOR[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+// scenario can ask for instead). The shadow is blue by default, like dwl's test
+// configuration, for the reason it is blue there: over a green background only
+// the blue channel says where the shadow is, and a scenario written for one
+// compositor can assert its numbers on the other. `shadow_color` is the key that
+// names another colour.
 
 void set_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
 		void *data) {
@@ -68,6 +65,29 @@ void client_clear_effects(struct client *client) {
  * alpha 1 so the premultiplied value is the colour itself */
 static float color_channel(uint32_t color, int shift) {
 	return (float)((color >> shift) & 0xff) / 255.0f;
+}
+
+/* A config colour as the four floats the renderer takes, for a shadow: the one
+ * thing the file may set that is not a border ramp */
+static void shadow_color_rgba(uint32_t color, float out[4]) {
+	out[0] = color_channel(color, 16);
+	out[1] = color_channel(color, 8);
+	out[2] = color_channel(color, 0);
+	out[3] = 1.0f;
+}
+
+/* The shadow a window has: `shadow_color`, or `shadow_focus_color` while it is
+ * the window in use. The focus moves often, so this is a setter on the node that
+ * already exists rather than a rebuild. */
+static void client_paint_shadow(struct client *client) {
+	if (client->shadow == NULL) {
+		return;
+	}
+	uint32_t color = client->id == client->wm->focused
+		? client->wm->shadow_focus_color : client->wm->shadow_color;
+	float rgba[4];
+	shadow_color_rgba(color, rgba);
+	wlr_scene_shadow_set_color(client->shadow, rgba);
 }
 
 /* The border of the focused window as a gradient of two stops, when the config
@@ -121,25 +141,37 @@ static void client_paint_border(struct client *client) {
 /* The border is the only feedback the focus has, so it is redrawn from the
  * focused id every time it might have changed. */
 void client_apply_focus(struct client *client) {
-	bool focused = client->id == client->wm->focused;
 	client_paint_border(client);
+	client_paint_shadow(client);
 	// The bar's entry says which window is in use (foreign-toplevel-management),
 	// and this is the one place the focus changes; the setter is a no-op when
 	// the bit is already what it asks for
 	foreign_toplevel_update(client);
-	if (focused) {
-		// Stacking follows the focus, as in any WM: the window you are working
-		// in is not covered by the one you are not
-		wlr_scene_node_raise_to_top(&client->group->node);
-	}
-	// A fullscreen window stays above the rest of its workspace even when the
-	// focus moves away: covering the screen is the point of it, and a Super+Tab
-	// that raised another window over it would make the state a lie
-	struct client *other;
-	wl_list_for_each(other, &client->wm->clients, link) {
-		if (other->state == WINDOW_FULLSCREEN
-				&& client_visible(client->wm, other)) {
-			wlr_scene_node_raise_to_top(&other->group->node);
+	// The stack itself is `restack()`: it is one pass over every window, and
+	// this one is called once per window
+}
+
+/* The order the windows are drawn in, bottom to top: the tiled ones, the
+ * floating ones when `float_ontop` asks for it, then a fullscreen window above
+ * everything. Within a class the focus order decides, the window in use last, so
+ * the window you are working in is not covered by one you are not — and a
+ * floating window over a tiled one is what `float_ontop` is for: a dialog or a
+ * video that loses the focus stays where it can be seen instead of sliding under
+ * the tiling.
+ *
+ * A fullscreen window stays above its workspace even without the focus:
+ * covering the screen is the point of it, and a Super+Tab that raised another
+ * window over it would make the state a lie. */
+void restack(struct wm *wm) {
+	for (int layer = 0; layer <= 2; layer++) {
+		struct client *client;
+		wl_list_for_each_reverse(client, &wm->focus_order, focus_link) {
+			int own = client->state == WINDOW_FULLSCREEN ? 2
+				: (client->floating && wm->float_ontop ? 1 : 0);
+			if (own != layer || !client_visible(wm, client)) {
+				continue;
+			}
+			wlr_scene_node_raise_to_top(&client->group->node);
 		}
 	}
 }
@@ -249,7 +281,8 @@ void client_apply_effects(struct client *client) {
 		return;
 	}
 
-	if (client->state == WINDOW_NORMAL && decorated
+	bool shadowed = wm->shadow_tiled || client->floating;
+	if (client->state == WINDOW_NORMAL && decorated && shadowed
 			&& wm->shadow_sigma > 0.0f) {
 		// The node is the window grown by one sigma on each side and moved in by
 		// one: the blur ramps down inside that ring, so the shadow is strongest
@@ -259,9 +292,12 @@ void client_apply_effects(struct client *client) {
 		// The shadow rounds with the window's corners, per corner: a window with
 		// one rounded corner has a shadow with one rounded corner
 		int sigma = (int)(wm->shadow_sigma + 0.5f);
+		float rgba[4];
+		shadow_color_rgba(client->id == wm->focused
+			? wm->shadow_focus_color : wm->shadow_color, rgba);
 		client->shadow = wlr_scene_shadow_create(&wm->scene->tree,
 			width + 2 * sigma, height + 2 * sigma, 0, wm->shadow_sigma,
-			SHADOW_COLOR);
+			rgba);
 		if (client->shadow != NULL) {
 			wlr_scene_shadow_set_corner_radii(client->shadow, radii);
 			// The window's own box is carved out of the node, as dwl carves it
@@ -480,6 +516,32 @@ void layer_surface_apply_effects(struct layer_surface *layer_surface) {
 	wlr_scene_node_for_each_buffer(&layer_surface->scene_layer->tree->node,
 		set_corner_radii, &corners);
 
+	// A shadow only under the surfaces that are above the windows: a background
+	// layer surface is the wallpaper, and a shadow around it is a line along the
+	// screen's own edge
+	bool shadowed = wm->shadow_layers && wm->shadow_sigma > 0.0f
+		&& layer_surface->layer_surface->pending.layer
+			>= ZWLR_LAYER_SHELL_V1_LAYER_TOP;
+	if (!shadowed) {
+		if (layer_surface->shadow != NULL) {
+			wlr_scene_node_destroy(&layer_surface->shadow->node);
+			layer_surface->shadow = NULL;
+		}
+	} else {
+		if (layer_surface->shadow == NULL) {
+			float rgba[4];
+			shadow_color_rgba(wm->shadow_color, rgba);
+			layer_surface->shadow = wlr_scene_shadow_create(
+				layer_surface->scene_layer->tree, 0, 0, 0,
+				wm->shadow_sigma, rgba);
+			if (layer_surface->shadow != NULL) {
+				// Below the surface's own content, which the scene made first
+				wlr_scene_node_lower_to_bottom(&layer_surface->shadow->node);
+			}
+		}
+		layer_surface_update_shadow(layer_surface);
+	}
+
 	bool wanted = wm->blur_passes > 0 && wm->blur_radius > 0
 		&& layer_surface->layer_surface->pending.layer
 			>= ZWLR_LAYER_SHELL_V1_LAYER_TOP;
@@ -517,6 +579,39 @@ void layer_surface_apply_effects(struct layer_surface *layer_surface) {
 		wm->blur_cache);
 	wlr_scene_blur_set_corner_radii(layer_surface->blur, corners);
 	layer_surface_update_blur(layer_surface);
+}
+
+/* A panel's shadow, when the file asks for one (`shadow_layers`): the ring a
+ * window gets, at the surface's own box and below its content. The protocol
+ * places the tree the surface lives in and this node moves with it, so what it
+ * follows is the size — and the corners, which are the ones the surface may keep
+ * away from the output's edges. */
+void layer_surface_update_shadow(struct layer_surface *layer_surface) {
+	struct wm *wm = layer_surface->wm;
+	if (layer_surface->shadow == NULL) {
+		return;
+	}
+	struct wlr_surface *surface = layer_surface->layer_surface->surface;
+	int width = surface->current.width;
+	int height = surface->current.height;
+	if (width <= 0 || height <= 0) {
+		return;
+	}
+	int sigma = (int)(wm->shadow_sigma + 0.5f);
+	struct fx_corner_radii corners = layer_corner_radii(wm, layer_surface);
+	wlr_scene_shadow_set_size(layer_surface->shadow, width + 2 * sigma,
+		height + 2 * sigma);
+	wlr_scene_shadow_set_blur_sigma(layer_surface->shadow, wm->shadow_sigma);
+	wlr_scene_shadow_set_corner_radii(layer_surface->shadow, corners);
+	// The surface's box is carved out of the node, the way a window's is: the
+	// shadow is a ring around it, and a bar with a translucent background must
+	// not turn the plate behind it into a shadow-coloured panel
+	wlr_scene_shadow_set_clipped_region(layer_surface->shadow,
+		(struct clipped_region) {
+			.area = { sigma, sigma, width, height },
+			.corners = corners,
+		});
+	wlr_scene_node_set_position(&layer_surface->shadow->node, -sigma, -sigma);
 }
 
 /* The cached backdrop is a picture of what is below it, so anything that changes
@@ -573,6 +668,7 @@ void effects_refresh(struct wm *wm) {
 	wl_list_for_each(layer_surface, &wm->layer_surfaces, link) {
 		layer_surface_apply_effects(layer_surface);
 		layer_surface_update_blur(layer_surface);
+		layer_surface_update_shadow(layer_surface);
 	}
 	// This is where every effects command and every reload of them arrives, and
 	// the blur, the shadow, the radius and the gradient are lines in `settings`
@@ -625,6 +721,11 @@ bool blur_cache_set(struct wm *wm, bool enable) {
 			wlr_scene_blur_set_should_only_blur_bottom_layer(client->blur,
 				enable);
 		}
+	}
+	// The cache node is on top of the scene; the windows are raised over it in
+	// creation order above, so the stack they had is given back
+	if (enable) {
+		restack(wm);
 	}
 	if (wm->blur_rect != NULL) {
 		wlr_scene_blur_set_should_only_blur_bottom_layer(wm->blur_rect,
@@ -683,6 +784,9 @@ void output_effects_resized(struct wm *wm, struct output *output) {
 	wl_list_for_each(client, &wm->clients, link) {
 		wlr_scene_node_raise_to_top(&client->group->node);
 	}
+	// ...and the order they had among themselves, which the loop above does
+	// not know: it is creation order
+	restack(wm);
 	if (wm->blur_rect != NULL) {
 		wlr_scene_node_raise_to_top(&wm->blur_rect->node);
 	}

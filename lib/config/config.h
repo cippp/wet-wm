@@ -55,6 +55,8 @@ enum binding_action {
 	BIND_WORKSPACE,
 	// arg: the workspace to send the focused window to
 	BIND_SEND,
+	// arg: the workspace to send the focused window to, and to follow it there
+	BIND_SEND_FOLLOW,
 	// command: what to run
 	BIND_SPAWN,
 	BIND_FULLSCREEN,
@@ -169,6 +171,24 @@ struct config {
 	// dwl's `smart_border`: a lone tiled window is drawn without a frame, a
 	// corner radius or a shadow, because it is the whole of what is on screen
 	bool smart_border;
+	// A floating window is drawn above the tiled ones even when it does not have
+	// the focus: a dialog, a video kept in the corner, the polkit prompt. Off by
+	// default — the focus decides the stack, as it always has
+	bool float_ontop;
+	// The shadow's colour, and the colour it takes when its window has the
+	// focus: 0xRRGGBB, like every other colour in the file
+	uint32_t shadow_color;
+	uint32_t shadow_focus_color;
+	// Whether a tiled window gets a shadow (on by default: with the border, it is
+	// what makes a floating window look above the tiled ones), and whether a
+	// layer surface — a panel, a notification — does (off: a bar is part of the
+	// screen, and a shadow under it is a line of dirt)
+	bool shadow_tiled;
+	bool shadow_layers;
+	// Whether the compiled bindings exist at all. 0 leaves only the `bind` lines
+	// the file names, so a key nobody wrote does nothing; on by default, because
+	// a file that says nothing about keys is a file with the WM's keys
+	bool default_binds;
 	// The focused window's border as a gradient at `gradient_angle` degrees
 	// (CSS convention, clockwise, 0 pointing up), running from
 	// `gradient_from` at the start to `gradient_to` at the end; off unless the

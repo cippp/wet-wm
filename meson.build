@@ -181,7 +181,8 @@ if test_client != ''
 		'background_gradient', 'background_fit', 'config_dump',
 		'runtime_files', 'popup_unconstrain', 'popup_submenu',
 		'layer_input', 'popup_panel', 'text_input_focus',
-		'layer_notification']
+		'layer_notification', 'maximize_early', 'float_ontop',
+		'default_binds', 'shadow_options', 'send_follow']
 		test(
 			scenario,
 			python3,

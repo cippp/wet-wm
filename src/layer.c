@@ -255,6 +255,9 @@ void handle_layer_surface_commit(struct wl_listener *listener,
 
 	layer_surface_apply_effects(layer_surface);
 	layer_surface_update_blur(layer_surface);
+	// The surface can have another size on every commit, and the shadow is a
+	// ring around that size
+	layer_surface_update_shadow(layer_surface);
 	arrange_layers(wm, ls->output);
 	layer_tree_raise(wm, ls->current.layer);
 

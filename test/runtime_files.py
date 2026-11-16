@@ -77,6 +77,9 @@ def main():
         for colour in ("ff0000", "0000ff"):
             compositor.spawn_client("%s --size %dx%d --color %s"
                                     % (CLIENT, WIN_W, WIN_H, colour))
+        # Both of them, and not whatever `settle` happens to catch: under a
+        # loaded machine a frame can be drawn before the second one maps
+        compositor.ok("wait_mapped 2")
         compositor.ok("settle")
 
         # The whole file: the shape, the order and the fields, in one assertion.

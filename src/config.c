@@ -95,6 +95,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->snap = config->snap;
 	wm->border_width = config->border_width;
 	wm->smart_border = config->smart_border;
+	wm->float_ontop = config->float_ontop;
 	wm->gradient = config->gradient;
 	wm->gradient_angle = config->gradient_angle;
 	wm->gradient_from = config->gradient_from;
@@ -102,6 +103,10 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->blur_passes = config->blur_passes;
 	wm->blur_radius = config->blur_radius;
 	wm->shadow_sigma = config->shadow_sigma;
+	wm->shadow_color = config->shadow_color;
+	wm->shadow_focus_color = config->shadow_focus_color;
+	wm->shadow_tiled = config->shadow_tiled;
+	wm->shadow_layers = config->shadow_layers;
 	wm->corner_radii = config->corner_radii;
 	// A renderer with no animation pass draws the built-in fades only on Vulkan;
 	// a config that asks for one where there is none keeps the compositor
@@ -124,6 +129,22 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 		if (!wm->bindings[i].from_file) {
 			wm->bindings[i].mods = (wm->bindings[i].mods
 				& ~WLR_MODIFIER_LOGO) | wm->mod_key;
+		}
+	}
+	// `default_binds = 0` leaves the file's own keys and nothing else: a key that
+	// is not in the file does nothing, which is what a person who writes their
+	// own table expects. The order matters — the move above has already put the
+	// defaults on `mod`, so what is dropped here is the table as it would have
+	// run, not the Super one
+	if (!config->default_binds) {
+		for (int i = 0; i < wm->binding_count; ) {
+			if (wm->bindings[i].from_file) {
+				i++;
+				continue;
+			}
+			memmove(&wm->bindings[i], &wm->bindings[i + 1],
+				(size_t)(wm->binding_count - i - 1) * sizeof(*wm->bindings));
+			wm->binding_count--;
 		}
 	}
 	// ...and a default the file now names has to go with its key. The file is
@@ -193,6 +214,9 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	}
 	background_apply(wm, &next);
 	effects_refresh(wm);
+	// `float_ontop` decides the stack and not the box, so a reload that flips it
+	// has nothing to lay out and still has to raise the floating windows
+	restack(wm);
 	if (relayout) {
 		arrange(wm);
 	}

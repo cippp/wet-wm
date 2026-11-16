@@ -81,9 +81,31 @@ static char *settings_lines(const char *text) {
 }
 
 /* Two parsed configs are the same when every setting is: the origin lines are
- * not settings, and a dump is not expected to reproduce them. */
+ * not settings, and a dump is not expected to reproduce them. A binding's own
+ * line goes with them — the dump prints the same table on other lines, and a
+ * table that means the same keys is the same table. */
 static bool same_settings(const struct config *a, const struct config *b) {
-	return memcmp(a, b, offsetof(struct config, origin)) == 0;
+	const size_t before = offsetof(struct config, bindings);
+	const size_t after = offsetof(struct config, binding_count);
+	if (memcmp(a, b, before) != 0) {
+		return false;
+	}
+	if (memcmp((const char *)a + after, (const char *)b + after,
+			offsetof(struct config, origin) - after) != 0) {
+		return false;
+	}
+	if (a->binding_count != b->binding_count) {
+		return false;
+	}
+	for (int i = 0; i < a->binding_count; i++) {
+		struct keybinding one = a->bindings[i];
+		struct keybinding two = b->bindings[i];
+		one.line = two.line = 0;
+		if (memcmp(&one, &two, sizeof(one)) != 0) {
+			return false;
+		}
+	}
+	return true;
 }
 
 static void test_defaults(void) {
@@ -135,10 +157,17 @@ static void test_every_key(void) {
 		"background = #1e1e2e\n"
 		"animations = 120\n"
 		"mod = alt\n"
+		"default_binds = 0\n"
+		"float_ontop = 1\n"
+		"shadow_color = #112233\n"
+		"shadow_focus_color = #445566\n"
+		"shadow_tiled = 0\n"
+		"shadow_layers = 1\n"
 		"exec = foot\n"
 		"monitor = eDP-1 off\n"
 		"bind alt+return = spawn foot\n"
 		"bind alt+n = workspace 2\n"
+		"bind alt+shift+n = sendfollow 3\n"
 		"rule = firefox \"Private Browsing\" float workspace 3\n";
 
 	char err[256] = "";
@@ -176,6 +205,12 @@ static void test_every_key(void) {
 			&& config.background.a == 0x1e1e2e);
 	CHECK("animations", config.animations_ms == 120);
 	CHECK("mod", config.mod_key == WLR_MODIFIER_ALT);
+	CHECK("default_binds off", !config.default_binds);
+	CHECK("float_ontop", config.float_ontop);
+	CHECK("shadow_color", config.shadow_color == 0x112233);
+	CHECK("shadow_focus_color", config.shadow_focus_color == 0x445566);
+	CHECK("shadow_tiled off", !config.shadow_tiled);
+	CHECK("shadow_layers", config.shadow_layers);
 	CHECK("exec", config.autostart_count == 1
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
@@ -199,7 +234,9 @@ static void test_every_key(void) {
 			}
 		}
 	}
-	CHECK("both file bindings are in", from_file == 2);
+	// The three lines this file writes: the spawn, the workspace and the
+	// sendfollow
+	CHECK("the file's bindings are all in", from_file == 3);
 	CHECK("the spawn binding", spawn != NULL
 			&& spawn->mods == WLR_MODIFIER_ALT
 			&& strcmp(spawn->command, "foot") == 0);
@@ -412,6 +449,12 @@ static void test_dump_round_trip(void) {
 		"background = contain ~/pictures/wall.jpg\n"
 		"animations = 120\n"
 		"mod = alt\n"
+		"default_binds = 0\n"
+		"float_ontop = 1\n"
+		"shadow_color = #112233\n"
+		"shadow_focus_color = #445566\n"
+		"shadow_tiled = 0\n"
+		"shadow_layers = 1\n"
 		"exec = foot\n"
 		"monitor = eDP-1 off\n"
 		"bind alt+return = spawn foot -e sh\n"

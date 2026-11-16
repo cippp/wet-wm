@@ -37,6 +37,13 @@ layout = tile
 # above. A number outside 1..9 or a name that is not a layout refuses the file.
 # layout 2 = monocle
 
+# A floating window is drawn above the tiled ones even when it does not have the
+# focus: the dialog you are reading, the video kept in a corner, the polkit
+# prompt. 0, the default, is the stack that follows the focus, where the window
+# you just clicked into comes over the floating one. Fullscreen stays above
+# everything either way.
+# float_ontop = 1
+
 # The backdrop under everything: one key, four kinds.
 #
 # A colour, as #RRGGBB (the hash is optional; the default is #00ff00);
@@ -80,6 +87,18 @@ radius = 6
 # window look above the tiled ones.
 shadow = 12
 
+# The shadow's colour, and the one it takes while its window has the focus. Blue
+# by default, which is the colour dwl's test configuration uses: over the green
+# backdrop only the blue channel says where the shadow is.
+# shadow_color = #0000ff
+# shadow_focus_color = #0000ff
+
+# Whether a tiled window gets a shadow (1, the default), and whether a panel or a
+# notification does (0, because a bar is part of the screen and a shadow under it
+# is a line along the edge). Fullscreen windows never have one.
+# shadow_tiled = 0
+# shadow_layers = 1
+
 # Blur: the number of passes (0..8) and the radius (0..64). `blur = 0 0`, the
 # default, is no blur and no blur nodes at all.
 blur = 2 4
@@ -118,6 +137,12 @@ workspace 3 = chat
 # It never changes a binding this file names: those are literal.
 mod = super
 
+# Whether the defaults above exist at all. 1, the default, is the table just
+# described; 0 leaves this file's `bind` lines and nothing else, so a key that is
+# not written here does nothing at all — the lines below are the whole table.
+# The mouse's modifier is still `mod`.
+# default_binds = 0
+
 # <modifiers>+<key> = <action>. The modifiers are any of super, alt, ctrl and
 # shift, in any order; a key with no modifier at all is written on its own (a
 # media key, say). They are matched as a whole: alt+q and ctrl+alt+q are two
@@ -137,6 +162,7 @@ mod = super
 #   incnmaster <+-n>    add n windows to the master column, or take them away
 #   workspace <n>       show workspace n (1..9)
 #   send <n>            send the focused window to n and stay here
+#   sendfollow <n>      send the focused window to n and go there with it
 #   reload              read this file again
 #   spawn <command>     run the command line through /bin/sh
 #
@@ -167,6 +193,7 @@ bind super+space = layout float
 # a combination with no Super in it, and a key with no modifier at all
 bind ctrl+shift+e = spawn foot -e vim
 # bind XF86AudioRaiseVolume = spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+
+# bind super+shift+j = sendfollow 2
 # The chord can go in brackets: `bind[ctrl+shift+e] = spawn foot -e vim` is the
 # same line, and it is the form `--dump-config` writes. A key can be prefixed
 # with a namespace (`WM[gaps]` is `gaps`); keys of another program's namespace,
