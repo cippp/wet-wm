@@ -392,6 +392,10 @@ struct wm {
 	// decoration (a border, a shadow): over a surface the client gets the events
 	int pointer_client;
 	bool pointer_on_surface;
+	// The layer surface the pointer is over, 0 for none: a panel or a menu takes
+	// the pointer like a window does, and a click on one that asked to be
+	// focused gives it the keyboard
+	int pointer_layer;
 	struct wl_list keyboards; // struct keyboard.link
 	// What a Super-drag is doing, the window it grabbed and the geometry that
 	// window had when the grab began
@@ -482,6 +486,10 @@ struct wm {
 	int next_client_id;
 	// The client id that has the focus, 0 for none
 	int focused;
+	// The layer surface the keyboard went to, NULL when a window has it: a menu
+	// or a panel that asked for the keyboard keeps it while it is up, and the
+	// focused window keeps its border meanwhile, as in dwl
+	struct layer_surface *focus_layer;
 	// dwl's swap, continued: the window a walk through the focus order started
 	// on, and the one its last press focused. 0 for either means no walk is
 	// open, which is what letting go of the keys puts back
@@ -666,13 +674,17 @@ struct popup_watch {
 
 /*
  * Layer surfaces: a notification or a panel, which dwl's scenarios draw as one
- * (layer_shell_blur, layer_shell_panel). It is not a client: nothing focuses,
- * moves or decorates it, and the only effect it takes is the blur of the
- * backdrop behind it.
+ * (layer_shell_blur, layer_shell_panel). It is not a client: nothing decorates
+ * it, it is never tiled, and the only effect it takes is the blur of the
+ * backdrop behind it. It does take the pointer, and the keyboard when it asks
+ * for it (`keyboard_interactive`): that is what a launcher like fuzzel is.
  */
 struct layer_surface {
 	struct wm *wm;
 	int id;
+	// The process that made it, so `signal_client` can end a panel the way it
+	// ends a window (a layer surface has no pid of its own)
+	pid_t pid;
 	struct wlr_layer_surface_v1 *layer_surface;
 	// The tree the compositor positions from the anchor, the margin and the
 	// output: the protocol says where the surface goes, this is the node that
@@ -683,8 +695,11 @@ struct layer_surface {
 	// behind it
 	struct wlr_scene_blur *blur;
 	bool mapped;
+	// How many commits it has drawn: what `wait_committed` counts on a window
+	unsigned commit_count;
 	struct wl_listener commit;
 	struct wl_listener map;
+	struct wl_listener unmap;
 	struct wl_listener destroy;
 	struct wl_list link; // wm.layer_surfaces
 };
@@ -834,13 +849,23 @@ void handle_new_toplevel(struct wl_listener *listener, void *data);
 struct layer_surface *find_layer_surface(struct wm *wm, int id);
 void layer_tree_raise(struct wm *wm, uint32_t layer);
 
-/* effects.c */
+/* Effects: the blur of the backdrop behind a layer surface, sized from it */
 void layer_surface_update_blur(struct layer_surface *layer_surface);
 void layer_surface_apply_effects(struct layer_surface *layer_surface);
+/* The surface of a layer surface under a point, for the pointer */
+struct wlr_surface *layer_surface_at(struct wm *wm, double lx, double ly,
+		double *sx, double *sy, struct layer_surface **out);
 
 /* layer.c */
 void arrange_layers(struct wm *wm, struct wlr_output *output);
+/* The keyboard goes to a layer surface (dwl's focusclient(NULL, l, 0)): the
+ * window keeps the focus it had, and gets the keyboard back when the surface
+ * goes or stops asking for it */
+void layer_set_focus(struct wm *wm, struct layer_surface *layer_surface);
+/* ...and back to the window, when a layer surface that had it goes */
+void layer_release_focus(struct wm *wm);
 void handle_layer_surface_map(struct wl_listener *listener, void *data);
+void handle_layer_surface_unmap(struct wl_listener *listener, void *data);
 void handle_layer_surface_commit(struct wl_listener *listener,
 		void *data);
 void handle_layer_surface_destroy(struct wl_listener *listener,
@@ -952,6 +977,9 @@ void cmd_quit(struct control *control, int argc, char **argv, void *data);
 
 /* wm.c */
 void seat_set_focus_keyboard(struct wm *wm, struct client *client);
+/* The keyboard's focus is a surface, whoever owns it: a window's or a layer
+ * surface's. NULL clears it. */
+void seat_focus_surface(struct wm *wm, struct wlr_surface *surface);
 
 /* client.c */
 struct client *client_at(struct wm *wm, double lx, double ly,
@@ -1002,6 +1030,9 @@ void cmd_key(struct control *control, int argc, char **argv, void *data);
 void cmd_key_press(struct control *control, int argc, char **argv, void *data);
 void cmd_key_release(struct control *control, int argc, char **argv,
 		void *data);
+/* A key the compositor did not bind, delivered to whoever has the keyboard: the
+ * half of a keyboard's job the bindings leave over */
+void cmd_key_send(struct control *control, int argc, char **argv, void *data);
 
 /* wm.c */
 void handle_keyboard_modifiers(struct wl_listener *listener,

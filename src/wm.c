@@ -29,6 +29,9 @@ void wm_set_focus(struct wm *wm, int id) {
 	// A window on another workspace cannot take the focus: nothing of it is on
 	// screen, and the keyboard would be typing into a surface nobody can see
 	wm->focused = focused != NULL ? id : 0;
+	// A window that takes the focus takes the keyboard with it, from a layer
+	// surface that had it (dwl's focusclient does the same on the way in)
+	wm->focus_layer = NULL;
 	wl_list_for_each(client, &wm->clients, link) {
 		client_apply_focus(client);
 	}
@@ -38,9 +41,7 @@ void wm_set_focus(struct wm *wm, int id) {
 		wl_list_remove(&focused->focus_link);
 		wl_list_insert(&wm->focus_order, &focused->focus_link);
 	}
-	if (wm->wm_mode) {
-		seat_set_focus_keyboard(wm, focused);
-	}
+	seat_set_focus_keyboard(wm, focused);
 	// ...and the client's text inputs, after the keyboard: a field is told
 	// which surface the keyboard went to, so foot counts a text input enter
 	// before the keyboard's own as an error. The seat's focused surface is
@@ -54,18 +55,24 @@ void wm_set_focus(struct wm *wm, int id) {
 /* The keys are delivered by the seat to the surface that has the focus, so the
  * focus moving means telling the seat where it went (and with which keyboard
  * state, or a client receives the keys and not the modifiers). */
-void seat_set_focus_keyboard(struct wm *wm, struct client *client) {
-	if (client == NULL) {
+void seat_focus_surface(struct wm *wm, struct wlr_surface *surface) {
+	if (surface == NULL) {
 		wlr_seat_keyboard_notify_clear_focus(wm->seat);
 		return;
 	}
 	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(wm->seat);
-	if (keyboard == NULL) {
-		return;
-	}
-	wlr_seat_keyboard_notify_enter(wm->seat,
-		client->toplevel->base->surface, keyboard->keycodes,
-		keyboard->num_keycodes, &keyboard->modifiers);
+	// The held keys and the modifiers travel with the focus; with no keyboard
+	// there is nothing held, and the focus still moves — that is where a key the
+	// channel sends (`key_send`) goes, and the fixture has no keyboard
+	wlr_seat_keyboard_notify_enter(wm->seat, surface,
+		keyboard != NULL ? keyboard->keycodes : NULL,
+		keyboard != NULL ? keyboard->num_keycodes : 0,
+		keyboard != NULL ? &keyboard->modifiers : NULL);
+}
+
+void seat_set_focus_keyboard(struct wm *wm, struct client *client) {
+	seat_focus_surface(wm, client != NULL
+		? client->toplevel->base->surface : NULL);
 }
 
 void process_cursor_motion_at(struct wm *wm, double lx, double ly,
@@ -80,6 +87,14 @@ void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 	struct wlr_surface *surface = NULL;
 	struct client *client = client_at(wm, lx, ly, &surface, &sx, &sy);
 	wm->pointer_client = client != NULL ? client->id : 0;
+	struct layer_surface *layer_surface = NULL;
+	if (surface == NULL) {
+		// Not a window's surface: a panel, a notification or a launcher takes
+		// the pointer the way a window does, and without this a menu over the
+		// screen is a picture nothing can click
+		surface = layer_surface_at(wm, lx, ly, &sx, &sy, &layer_surface);
+	}
+	wm->pointer_layer = layer_surface != NULL ? layer_surface->id : 0;
 	wm->pointer_on_surface = surface != NULL;
 
 	if (surface == NULL) {
@@ -258,8 +273,22 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 			return;
 		}
 	}
-	if (state == WL_POINTER_BUTTON_STATE_PRESSED && wm->pointer_client != 0) {
-		wm_set_focus(wm, wm->pointer_client);
+	if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+		if (wm->pointer_client != 0) {
+			wm_set_focus(wm, wm->pointer_client);
+		} else if (wm->pointer_layer != 0) {
+			// A click on a surface that asked to be focused (on-demand is what
+			// a panel uses, exclusive what a launcher does): the keyboard goes
+			// there, so the typing that follows is the menu's
+			struct layer_surface *layer_surface =
+				find_layer_surface(wm, wm->pointer_layer);
+			if (layer_surface != NULL && layer_surface->mapped
+					&& layer_surface->layer_surface->current
+						.keyboard_interactive
+					!= ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
+				layer_set_focus(wm, layer_surface);
+			}
+		}
 	}
 	wlr_seat_pointer_notify_button(wm->seat, time_msec, button, state);
 }

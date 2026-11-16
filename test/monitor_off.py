@@ -176,7 +176,7 @@ def main():
         # way after the switch, which is the difference between "switched off"
         # and "still in the layout, drawing nothing"
         reply = compositor.channel.line("pointer %d %d" % (WIDTH + 100, 100))
-        if reply.strip() != "OK pointer 0 surface 0":
+        if reply.strip() != "OK pointer 0 surface 0 layer 0":
             raise fx.ScenarioError("the pointer finds something in the area of "
                                    "a switched-off output: %r" % reply)
 

@@ -118,11 +118,17 @@ void cmd_signal_client(struct control *control, int argc, char **argv,
 		control_reply_err(control, argv[0], "unknown argument: %s", argv[3]);
 		return;
 	}
+	// A panel or a launcher is an id the channel knows and a process like any
+	// other, so the same command ends it: without this a layer surface that was
+	// opened by a scenario could only be closed by killing the process by name
 	struct client *client = find_client(wm, atoi(argv[1]));
-	if (client == NULL) {
+	struct layer_surface *layer_surface = client == NULL
+		? find_layer_surface(wm, atoi(argv[1])) : NULL;
+	if (client == NULL && layer_surface == NULL) {
 		control_reply_err(control, argv[0], "no client %s", argv[1]);
 		return;
 	}
+	pid_t pid = client != NULL ? client->pid : layer_surface->pid;
 
 	int signo;
 	if (strcmp(argv[2], "USR1") == 0) {
@@ -140,7 +146,7 @@ void cmd_signal_client(struct control *control, int argc, char **argv,
 		control_reply_err(control, argv[0], "unknown signal: %s", argv[2]);
 		return;
 	}
-	if (client->pid <= 0) {
+	if (pid <= 0) {
 		control_reply_err(control, argv[0], "client %s has no pid", argv[1]);
 		return;
 	}
@@ -154,10 +160,9 @@ void cmd_signal_client(struct control *control, int argc, char **argv,
 		wm->commit_wait = client->id;
 		wm->commit_wait_count = client->commit_count;
 	}
-	if (kill(client->pid, signo) != 0) {
+	if (kill(pid, signo) != 0) {
 		wm->commit_wait = 0;
-		control_reply_err(control, argv[0], "%d: %s", client->pid,
-			strerror(errno));
+		control_reply_err(control, argv[0], "%d: %s", pid, strerror(errno));
 		return;
 	}
 	if (!wait_commit) {
@@ -368,11 +373,11 @@ void cmd_wait_mapped(struct control *control, int argc, char **argv,
 
 	wm->map_wait = id;
 	// Answered at the map, by handle_client_map()
-}
-
-/* Answers at the client's next surface commit. `signal_client` returns when the
- * signal has been sent, not when the client has redrawn itself, so a scenario
- * that wants to look at the damage of the new buffer waits for this first. */
+}/* Answers at the client's next surface commit. `signal_client` returns when the
+ * signal has been sent, not when the client has redrawn itself — and neither does
+ * a key the channel sent (`key_send`) — so a scenario that wants to look at the
+ * damage of the new buffer waits for this first. A layer surface answers too: it
+ * is an id the channel knows, and its repaint is what a click or a key produces. */
 void cmd_wait_committed(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
@@ -381,19 +386,24 @@ void cmd_wait_committed(struct control *control, int argc, char **argv,
 		control_reply_err(control, argv[0], "usage: wait_committed <id>");
 		return;
 	}
-	struct client *client = find_client(wm, atoi(argv[1]));
-	if (client == NULL) {
+	int id = atoi(argv[1]);
+	struct client *client = find_client(wm, id);
+	struct layer_surface *layer_surface = client == NULL
+		? find_layer_surface(wm, id) : NULL;
+	if (client == NULL && layer_surface == NULL) {
 		control_reply_err(control, argv[0], "no client %s", argv[1]);
 		return;
 	}
 	if (wm->commit_wait != 0) {
-		control_reply_err(control, argv[0], "another commit is already waited for");
+		control_reply_err(control, argv[0],
+			"another commit is already waited for");
 		return;
 	}
 
-	wm->commit_wait = client->id;
-	wm->commit_wait_count = client->commit_count;
-	// Answered at the commit, by handle_client_commit()
+	wm->commit_wait = id;
+	wm->commit_wait_count = client != NULL
+		? client->commit_count : layer_surface->commit_count;
+	// Answered at the commit, by handle_client_commit() or the layer's
 }
 
 /* The two buttons that mean something to a scenario, by name: the numbers are
@@ -1665,6 +1675,37 @@ void cmd_key_release(struct control *control, int argc, char **argv, void *data)
 	control_reply_ok(control, argv[0]);
 }
 
+/* key_send <keycode>: a press and a release on the seat, for the surface that has
+ * the keyboard — the other half of what `key`, `key_press` and `key_release` do.
+ * Those three run the WM's bindings and answer with what a binding did; this is
+ * the keys the compositor does not bind, which are the ones a client sees. The
+ * fixture has no keyboard device at all (`--test` has no input), and without this
+ * there is no way to say what a menu receives when someone types in it. The code
+ * is the evdev one the seat carries (`1` is Escape, `30` is `a`), not the xkb one
+ * that is eight higher. */
+void cmd_key_send(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: %s <keycode>", argv[0]);
+		return;
+	}
+	int keycode = atoi(argv[1]);
+	if (keycode <= 0 || keycode > 255) {
+		control_reply_err(control, argv[0], "%s is not a keycode", argv[1]);
+		return;
+	}
+	if (wm->seat->keyboard_state.focused_surface == NULL) {
+		control_reply_err(control, argv[0], "nothing has the keyboard");
+		return;
+	}
+	wlr_seat_keyboard_notify_key(wm->seat, 0, (uint32_t)keycode,
+		WL_KEYBOARD_KEY_STATE_PRESSED);
+	wlr_seat_keyboard_notify_key(wm->seat, 0, (uint32_t)keycode,
+		WL_KEYBOARD_KEY_STATE_RELEASED);
+	control_reply_ok(control, argv[0]);
+}
+
 /* One function from (clients, outputs) to geometry, the step a scenario can call
  * and assert on: dwl's tile() and arrange() walk the monitor list while they
  * change the clients' state, and nothing outside them can ask for the result. */
@@ -1857,6 +1898,8 @@ void cmd_pointer(struct control *control, int argc, char **argv,
 	// The surface, not the window: a point over the border is a window to click
 	// on and a point no client hears about, and a scenario that only sees the
 	// window id cannot tell the two apart
-	control_reply(control, "OK pointer %d surface %d\n", wm->pointer_client,
-		wm->pointer_on_surface ? 1 : 0);
+	// ...and the layer surface it is over, which is not a client: the same point
+	// over a panel is a point the window under it never hears about
+	control_reply(control, "OK pointer %d surface %d layer %d\n",
+		wm->pointer_client, wm->pointer_on_surface ? 1 : 0, wm->pointer_layer);
 }

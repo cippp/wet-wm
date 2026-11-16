@@ -304,6 +304,14 @@ int main(int argc, char **argv) {
 		wlr_log(WLR_ERROR, "fx-test: cannot create the seat");
 		goto error_allocator;
 	}
+	if (!wm_mode) {
+		// The fixture has no input device, but the channel drives input: the seat
+		// says it has a keyboard and a pointer, so a client asks for them and
+		// `key_send` has a surface to put a key on. A session sets its own, from
+		// the devices the backend announces
+		wlr_seat_set_capabilities(wm.seat,
+			WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+	}
 
 	// The clipboard and the primary selection, which the seat holds: a terminal
 	// asks for the global before it draws anything (`foot`: "no clipboard
@@ -461,6 +469,7 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "key", cmd_key, &wm);
 	control_add_command(wm.control, "key_press", cmd_key_press, &wm);
 	control_add_command(wm.control, "key_release", cmd_key_release, &wm);
+	control_add_command(wm.control, "key_send", cmd_key_send, &wm);
 	control_add_command(wm.control, "pointer", cmd_pointer, &wm);
 	control_add_command(wm.control, "pointer_press", cmd_pointer_press, &wm);
 	control_add_command(wm.control, "pointer_motion", cmd_pointer_motion, &wm);
