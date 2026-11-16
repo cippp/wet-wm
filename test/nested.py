@@ -14,6 +14,14 @@ nested socket. The assertion is at both ends: the nested compositor's own captur
 shows the client's red window, and the parent's capture shows the same red where
 the nested window is composed — a nested compositor that draws nothing would
 pass the first check and fail the second.
+
+Both compositors get a config file of their own, and the parent's is the reason
+this paragraph exists: it is a WM like any other, so left alone it reads the one
+in `$XDG_CONFIG_HOME` — a developer's config has an `exec` line and a layout, the
+parent then holds a terminal as its master tile and the nested window is composed
+somewhere else entirely (its red was at x=445, the stack column, not at 0,0). The
+fixture's own config is empty, so the parent is the floating layout with one
+window and the nested window is where this scenario says it is.
 """
 
 import os
@@ -71,6 +79,13 @@ def main():
     with open(config, "w") as file:
         file.write("exec = %s --size %dx%d --color ff0000\n"
                    % (CLIENT, WIN_W, WIN_H))
+
+    # The parent's config: the defaults, and nothing of the person running the
+    # suite. See the note above for what a real one does to the pixels here
+    parent_config = os.path.join(directory, "parent-config")
+    with open(parent_config, "w") as file:
+        file.write("# the defaults: one floating window, no exec\n")
+    os.environ["NEW_WM_CONFIG"] = parent_config
 
     # The parent is the fixture: headless, so this can run on a machine with no
     # seat and nothing appears on a person's screen
