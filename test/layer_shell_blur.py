@@ -69,6 +69,55 @@ def counts(frame, rect, test):
     return hits, w * h
 
 
+def run(compositor):
+    compositor.ok("settle")
+    compositor.ok("set_wallpaper checker 16 #00ff00 #ffffff")
+    reply = compositor.channel.line(
+        "spawn_client %s --color %s --size %dx%d --layer-shell"
+        " --anchor top-right --margin %d --layer overlay"
+        % (CLIENT, HALF_WHITE, SURFACE_W, SURFACE_H, MARGIN))
+    compositor.ok("wait_mapped %s" % reply.split()[-1])
+    compositor.ok("settle")
+    frame = compositor.dump()
+
+    # Behind the surface the checks are melted: one red value, not two
+    blurred, total = counts(frame, INSIDE,
+                            lambda p: BLURRED_RED[0] <= p[0] <= BLURRED_RED[1])
+    if blurred < total * 0.95:
+        raise fx.ScenarioError(
+            "the wallpaper behind the notification is not blurred: %d of %d "
+            "pixels are in the blurred band, the rest are the raw checker "
+            "(green %r, white %r)"
+            % (blurred, total, pixel(frame, INSIDE[0], INSIDE[1]),
+               pixel(frame, INSIDE[0] + 8, INSIDE[1])))
+
+    # ...and outside it the wallpaper is the raw checker, both cells
+    green, total = counts(frame, BELOW, lambda p: p[0] <= 20 and p[1] >= 235)
+    if green < total * 0.3:
+        raise fx.ScenarioError(
+            "the green cells below the notification are gone: %d of %d "
+            "pixels are green, so the blur leaks outside the surface"
+            % (green, total))
+    white, total = counts(frame, BELOW, lambda p: p[0] >= 250 and p[2] >= 250)
+    if white < total * 0.3:
+        raise fx.ScenarioError(
+            "the white cells below the notification are gone: %d of %d "
+            "pixels are white, so the blur leaks outside the surface"
+            % (white, total))
+
+    # The blur is what melted them: without it the checks are back under the
+    # same translucent surface
+    compositor.ok("set_effects blur 0 0")
+    compositor.ok("settle")
+    frame = compositor.dump()
+    blurred, total = counts(frame, INSIDE,
+                            lambda p: BLURRED_RED[0] <= p[0] <= BLURRED_RED[1])
+    if blurred > total * 0.2:
+        raise fx.ScenarioError(
+            "the checks are still melted with the blur off: %d of %d pixels "
+            "are in the blurred band" % (blurred, total))
+
+
 def main():
     directory = tempfile.mkdtemp()
     os.environ["NEW_WM_CONFIG"] = os.path.join(directory, "config")
@@ -76,57 +125,37 @@ def main():
         file.write("layout = tile\nborder = 0\ngaps = 0\nout_gaps = 0\n"
                    "blur = 2 6\n")
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
-        compositor.ok("settle")
-        compositor.ok("set_wallpaper checker 16 #00ff00 #ffffff")
-        reply = compositor.channel.line(
-            "spawn_client %s --color %s --size %dx%d --layer-shell"
-            " --anchor top-right --margin %d --layer overlay"
-            % (CLIENT, HALF_WHITE, SURFACE_W, SURFACE_H, MARGIN))
-        compositor.ok("wait_mapped %s" % reply.split()[-1])
-        compositor.ok("settle")
-        frame = compositor.dump()
+    # Asked for by name, not taken from the environment: the two renderers are
+    # two claims here, and a suite that runs under `WLR_RENDERER=vulkan` would
+    # otherwise check the same one twice
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"],
+                       renderer="gles2") as compositor:
+        with open(compositor.log_path, errors="replace") as file:
+            log = file.read()
+        if "Loading WLR_RENDERER option: gles2" not in log:
+            print("layer_shell_blur: the GLES2 half is skipped, this machine "
+                  "did not open that renderer")
+            return 0
+        run(compositor)
 
-        # Behind the surface the checks are melted: one red value, not two
-        blurred, total = counts(frame, INSIDE,
-                                lambda p: BLURRED_RED[0] <= p[0] <= BLURRED_RED[1])
-        if blurred < total * 0.95:
-            raise fx.ScenarioError(
-                "the wallpaper behind the notification is not blurred: %d of %d "
-                "pixels are in the blurred band, the rest are the raw checker "
-                "(green %r, white %r)"
-                % (blurred, total, pixel(frame, INSIDE[0], INSIDE[1]),
-                   pixel(frame, INSIDE[0] + 8, INSIDE[1])))
-
-        # ...and outside it the wallpaper is the raw checker, both cells
-        green, total = counts(frame, BELOW, lambda p: p[0] <= 20 and p[1] >= 235)
-        if green < total * 0.3:
-            raise fx.ScenarioError(
-                "the green cells below the notification are gone: %d of %d "
-                "pixels are green, so the blur leaks outside the surface"
-                % (green, total))
-        white, total = counts(frame, BELOW, lambda p: p[0] >= 250 and p[2] >= 250)
-        if white < total * 0.3:
-            raise fx.ScenarioError(
-                "the white cells below the notification are gone: %d of %d "
-                "pixels are white, so the blur leaks outside the surface"
-                % (white, total))
-
-        # The blur is what melted them: without it the checks are back under the
-        # same translucent surface
-        compositor.ok("set_effects blur 0 0")
-        compositor.ok("settle")
-        frame = compositor.dump()
-        blurred, total = counts(frame, INSIDE,
-                                lambda p: BLURRED_RED[0] <= p[0] <= BLURRED_RED[1])
-        if blurred > total * 0.2:
-            raise fx.ScenarioError(
-                "the checks are still melted with the blur off: %d of %d pixels "
-                "are in the blurred band" % (blurred, total))
+    # dwl has the same capture twice, once per renderer (`vk_layer_shell_blur`),
+    # and the second one is not a copy: the Vulkan renderer draws the blur with
+    # its own pass and blends in linear light, so a node that is the surface's
+    # size and a band that stays under it are two separate claims. Skipped, not
+    # failed, where the machine has no Vulkan: the suite is worth running there
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"],
+                       renderer="vulkan") as compositor:
+        with open(compositor.log_path, errors="replace") as file:
+            log = file.read()
+        if "Loading WLR_RENDERER option: vulkan" not in log:
+            print("layer_shell_blur: the Vulkan half is skipped, this machine "
+                  "did not open that renderer")
+            return 0
+        run(compositor)
 
     print("layer_shell_blur: the backdrop under a translucent layer surface is "
           "blurred, the wallpaper outside it is not, and the blur is what does "
-          "the melting")
+          "the melting — on GLES2 and on Vulkan")
     return 0
 
 
