@@ -425,7 +425,12 @@ static bool output_attach(struct wm *wm, struct output *output) {
 		output->scene_output);
 
 	wlr_output_layout_get_box(wm->output_layout, wlr_output, &output->box);
-	if (wm->background_set && output->background_tree != NULL) {
+	// A connector that comes back has no mode yet, so its box is 0x0: there is no
+	// backdrop to draw into one, and the frame that sets the mode calls this
+	// again through output_place(). A node made here would be one the next frame
+	// replaces anyway
+	if (wm->background_set && output->background_tree != NULL
+			&& output->box.width > 0 && output->box.height > 0) {
 		output->background = background_create(&wm->background,
 			output->background_tree, &output->box);
 	}

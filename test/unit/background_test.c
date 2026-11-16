@@ -305,6 +305,24 @@ static void test_fit(void) {
 			dest.width == 800 && dest.height == 600);
 	CHECK("and has no source to sample", near(source.width, 0.0)
 			&& near(source.height, 0.0));
+
+	/* A box with no size is a connector that has come back and has no mode yet.
+	 * Every scale is 0, and a cover is the box divided by them: 0/0. The source
+	 * box reaches the scene as a NaN, and wlroots asserts on it (`box->width >=
+	 * 0` is false for a NaN) — the compositor aborts on a cable. Nothing is
+	 * drawn for a box of no size, and the frame that sets the mode draws it */
+	struct background picture = {0};
+	picture.width = 400;
+	picture.height = 100;
+	picture.pixels = (uint32_t *)"pixels";
+	picture.fit = BACKGROUND_COVER;
+	struct wlr_box nothing = {0};
+	background_fit_rects(&picture, &nothing, &dest, &source);
+	CHECK("a box with no size has nothing to draw",
+			dest.width == 0 && dest.height == 0);
+	CHECK("and samples nothing, not a NaN",
+			source.width == 0 && source.height == 0 && source.x == 0
+			&& source.y == 0);
 }
 
 /* The path's extension picks the decoder, and a format this build cannot read is

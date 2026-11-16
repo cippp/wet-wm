@@ -447,6 +447,16 @@ void background_fit_rects(const struct background *background,
 			|| background->height <= 0) {
 		return;
 	}
+	// A box with no size is an output that has not been given a mode yet — a
+	// connector that just came back. Its scales are 0, and a cover is the box
+	// divided by them: 0/0, which the scene's source box asserts on (NaN is
+	// neither >= 0 nor anything else). Nothing is drawn for it, and the frame
+	// that gives it a size draws the backdrop again
+	if (box->width <= 0 || box->height <= 0) {
+		*dest = (struct wlr_box){0};
+		*source = (struct wlr_fbox){0};
+		return;
+	}
 
 	double scale_x = (double)box->width / background->width;
 	double scale_y = (double)box->height / background->height;
