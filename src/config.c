@@ -117,6 +117,8 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->gradient_to = config->gradient_to;
 	wm->border_unfocused = config->border_unfocused;
 	wm->frame = config->frame;
+	// As written, `~` and all: `shot_request()` resolves it when a shot is taken
+	snprintf(wm->shot_dir, sizeof(wm->shot_dir), "%s", config->shot_dir);
 	wm->blur_passes = config->blur_passes;
 	wm->blur_radius = config->blur_radius;
 	wm->shadow_sigma = config->shadow_sigma;

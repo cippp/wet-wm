@@ -74,6 +74,13 @@ enum frame_box {
 	FRAME_GEOMETRY,
 };
 
+/* What a `shot` binding photographs: the whole screen the focused window is on,
+ * or the focused window itself with its frame. */
+enum shot_target {
+	SHOT_SCREEN,
+	SHOT_WINDOW,
+};
+
 enum binding_action {
 	BIND_QUIT,
 	BIND_CLOSE,
@@ -94,10 +101,15 @@ enum binding_action {
 	BIND_INCNMASTER,
 	BIND_ZOOM,
 	BIND_LAYOUT,
+	// arg: what to photograph, an `enum shot_target`
+	BIND_SHOT,
 };
 
 /* How long a command a binding runs may be */
 #define BINDING_COMMAND 128
+
+/* How long the directory a screenshot is written to may be */
+#define SHOT_DIR 256
 
 /* The modifiers a binding may name, and the only ones a lookup looks at: Caps
  * Lock is a lock and not something a key is written with, and a Num Lock that
@@ -239,6 +251,8 @@ struct config {
 	// What the ring goes around: the client's extents (the default) or the window
 	// geometry it declares
 	enum frame_box frame;
+	// Where a screenshot goes, `~` and `$HOME` expanded: empty is `$HOME` itself
+	char shot_dir[SHOT_DIR];
 	int animations_ms;
 	struct fx_corner_radii corner_radii;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
@@ -334,6 +348,8 @@ bool new_window_from_name(const char *name, enum new_window *place);
 const char *new_window_to_name(enum new_window place);
 bool frame_from_name(const char *name, enum frame_box *frame);
 const char *frame_to_name(enum frame_box frame);
+bool shot_target_from_name(const char *name, enum shot_target *target);
+const char *shot_target_to_name(enum shot_target target);
 bool layout_from_name(const char *name, enum layout *layout);
 
 /* ...and the word back, for a warning that has to quote the line it replaced. */

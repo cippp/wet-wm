@@ -596,6 +596,11 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_SPAWN:
 		spawn_command(binding->command);
 		break;
+	case BIND_SHOT:
+		// No path and no command: the file is named from `shot_dir` and the
+		// answer is the line in the log, since nobody is waiting on a key
+		shot_request(wm, (enum shot_target)binding->arg, NULL, NULL);
+		break;
 	case BIND_SETMFACT:
 		set_mfact(wm, binding->arg);
 		break;

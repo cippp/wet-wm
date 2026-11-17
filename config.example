@@ -197,8 +197,10 @@ mod = super
 # The defaults: Super+Escape quit, Super+q close, Super+Tab swap, Super+f float,
 # Super+Shift+f fullscreen, Super+Shift+m maximize, Super+h/Super+l setmfact -/+5,
 # Super+i/Super+d incnmaster +/1, Super+Return zoom, Super+t/Super+m/Super+space
-# layout tile/monocle/float, Super+1..9 workspace n, Super+Shift+1..9 send n. A line replaces the binding on the same modifiers and
-# key, and a reload starts from the defaults again.
+# layout tile/monocle/float, Super+1..9 workspace n, Super+Shift+1..9 send n,
+# Super+Print a screenshot of the screen and Super+Shift+Print one of the
+# focused window (see `shot_dir` below). A line replaces the binding on the same
+# modifiers and key, and a reload starts from the defaults again.
 bind super+return = spawn foot
 # Super+d is the defaults' `incnmaster -1`: a launcher takes the shift of it.
 bind super+shift+d = spawn fuzzel
@@ -213,6 +215,9 @@ bind super+i = incnmaster +1
 bind super+d = incnmaster -1
 bind super+alt+Return = zoom
 bind super+t = layout tile
+# The two screenshot targets, on keys of your own if Print is not one of them
+# bind print = shot screen
+# bind shift+print = shot window
 bind super+m = layout monocle
 bind super+space = layout float
 # a combination with no Super in it, and a key with no modifier at all
@@ -223,6 +228,14 @@ bind ctrl+shift+e = spawn foot -e vim
 # same line, and it is the form `--dump-config` writes. A key can be prefixed
 # with a namespace (`WM[gaps]` is `gaps`); keys of another program's namespace,
 # `WALLPAPER[...]` and `BAR[...]`, are skipped here rather than judged.
+
+# Where a screenshot goes: `shot_dir = <path>`, `~` included. The defaults' two
+# screenshot keys write `shot-<YYYYmmdd-HHMMSS>-screen.png` and
+# `shot-<YYYYmmdd-HHMMSS>-window.png` here, at the next frame the compositor
+# draws. A window shot is the window with its ring, cropped out of the frame on
+# screen — so whatever was over the window is in the picture, and a window half
+# off its screen is the half that was on it. Empty, the default, is $HOME.
+shot_dir = ~/Pictures
 
 # Outputs to keep dark, one per line: `monitor = <output name> off`, the same
 # words the channel's `monitor` command takes, with the name `outputs` reports

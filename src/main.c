@@ -534,6 +534,9 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "dump", cmd_dump, &wm);
 	// The frame it captures keeps the natural damage: the companion of `dump`
 	control_add_command(wm.control, "dump_partial", cmd_dump_partial, &wm);
+	// The screenshot keys as a command: the same capture, cropped for a window
+	// and written where the caller says
+	control_add_command(wm.control, "shoot", cmd_shoot, &wm);
 	control_add_command(wm.control, "quit", cmd_quit, &wm);
 
 	// The output is created after the listeners, so it goes through add_output().

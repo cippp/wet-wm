@@ -4,6 +4,8 @@
  */
 #include "wm.h"
 
+#include <strings.h>
+
 // All three are used before they are defined: the destroy path asks how many
 // outputs draw and what happens when the last of them goes, and a size change
 // re-places every output
@@ -85,24 +87,31 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 }
 
 /*
- * The pixels of a rendered frame, as PPM (P6): simple, dependency-free, and
- * convertible with any image tool. The readback format is not the same on both
- * renderers (GLES2 reports what it read, Vulkan the texture's own), so the
- * bytes are taken in the order the format names rather than in the order one
- * renderer happens to produce them.
+ * The pixels of a rendered frame, or of the part of it a `shot window` asked
+ * for, as three bytes per pixel with the top row first. The readback format is
+ * not the same on both renderers (GLES2 reports what it read, Vulkan the
+ * texture's own), so the bytes are taken in the order the format names rather
+ * than in the order one renderer happens to produce them. A `box` of zeros is
+ * the whole buffer.
  */
-bool write_ppm(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
-		const char *path) {
+static unsigned char *read_pixels(struct wlr_renderer *renderer,
+		struct wlr_buffer *buffer, struct wlr_box box, int *out_width,
+		int *out_height) {
 	struct wlr_texture *texture = wlr_texture_from_buffer(renderer, buffer);
 	if (texture == NULL) {
-		return false;
+		return NULL;
 	}
 
-	int width = (int)texture->width;
-	int height = (int)texture->height;
+	struct wlr_box src = box;
+	if (wlr_box_empty(&src)) {
+		src = (struct wlr_box){0, 0, (int)texture->width,
+			(int)texture->height};
+	}
+	int width = src.width;
+	int height = src.height;
 	if (width <= 0 || height <= 0) {
 		wlr_texture_destroy(texture);
-		return false;
+		return NULL;
 	}
 
 	uint32_t format = wlr_texture_preferred_read_format(texture);
@@ -110,9 +119,12 @@ bool write_ppm(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
 		? 3 : 4;
 	size_t stride = (size_t)width * bpp;
 	unsigned char *data = calloc(1, stride * (size_t)height);
-	if (data == NULL) {
+	unsigned char *rgb = calloc(1, (size_t)width * (size_t)height * 3);
+	if (data == NULL || rgb == NULL) {
+		free(data);
+		free(rgb);
 		wlr_texture_destroy(texture);
-		return false;
+		return NULL;
 	}
 
 	bool read = wlr_texture_read_pixels(texture,
@@ -120,42 +132,81 @@ bool write_ppm(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
 			.data = data,
 			.format = format,
 			.stride = stride,
-			.src_box = {0, 0, width, height},
+			.src_box = src,
 		});
 	wlr_texture_destroy(texture);
-
-	bool written = false;
-	if (read) {
-		FILE *f = fopen(path, "wb");
-		if (f != NULL) {
-			fprintf(f, "P6\n%d %d\n255\n", width, height);
-			for (int y = 0; y < height; y++) {
-				for (int x = 0; x < width; x++) {
-					unsigned char *px = data + stride * (size_t)y + (size_t)x * bpp;
-					unsigned char rgb[3];
-					switch (format) {
-					case DRM_FORMAT_XRGB8888:
-					case DRM_FORMAT_ARGB8888:
-					case DRM_FORMAT_BGR888:
-						rgb[0] = px[2];
-						rgb[1] = px[1];
-						rgb[2] = px[0];
-						break;
-					default:
-						rgb[0] = px[0];
-						rgb[1] = px[1];
-						rgb[2] = px[2];
-						break;
-					}
-					fwrite(rgb, 1, sizeof(rgb), f);
-				}
-			}
-			fclose(f);
-			written = true;
-		}
+	if (!read) {
+		free(data);
+		free(rgb);
+		return NULL;
 	}
 
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			unsigned char *px = data + stride * (size_t)y + (size_t)x * bpp;
+			unsigned char *out = rgb
+				+ ((size_t)y * (size_t)width + (size_t)x) * 3;
+			switch (format) {
+			case DRM_FORMAT_XRGB8888:
+			case DRM_FORMAT_ARGB8888:
+			case DRM_FORMAT_BGR888:
+				out[0] = px[2];
+				out[1] = px[1];
+				out[2] = px[0];
+				break;
+			default:
+				out[0] = px[0];
+				out[1] = px[1];
+				out[2] = px[2];
+				break;
+			}
+		}
+	}
 	free(data);
+	*out_width = width;
+	*out_height = height;
+	return rgb;
+}
+
+/* PPM (P6): dependency-free, and what the scenarios read without a decoder. */
+static bool write_ppm(const char *path, int width, int height,
+		const unsigned char *rgb) {
+	FILE *file = fopen(path, "wb");
+	if (file == NULL) {
+		wlr_log_errno(WLR_ERROR, "cannot write %s", path);
+		return false;
+	}
+	fprintf(file, "P6\n%d %d\n255\n", width, height);
+	bool written = fwrite(rgb, 1, (size_t)width * (size_t)height * 3, file)
+		== (size_t)width * (size_t)height * 3;
+	if (fclose(file) != 0) {
+		written = false;
+	}
+	if (!written) {
+		wlr_log_errno(WLR_ERROR, "%s: the picture was not written", path);
+	}
+	return written;
+}
+
+/* The extension names the format: what a screenshot is, and what a scenario
+ * asks for. Anything but `.png` is a PPM, so a test that wants to read the
+ * pixels needs no decoder. */
+bool write_capture(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
+		struct wlr_box box, const char *path) {
+	int width = 0, height = 0;
+	unsigned char *rgb = read_pixels(renderer, buffer, box, &width, &height);
+	if (rgb == NULL) {
+		return false;
+	}
+
+	bool png = false;
+	size_t length = strlen(path);
+	if (length >= 4) {
+		png = strcasecmp(path + length - 4, ".png") == 0;
+	}
+	bool written = png ? background_png_write(path, width, height, rgb)
+		: write_ppm(path, width, height, rgb);
+	free(rgb);
 	return written;
 }
 
@@ -210,15 +261,28 @@ void handle_output_commit(struct wl_listener *listener, void *data) {
 	if (dumping) {
 		wm->dump_pending = false;
 		wm->dump_output = NULL;
+		struct wlr_box box = wm->dump_box;
+		wm->dump_box = (struct wlr_box){0};
 		// The buffer of a commit is still valid here: wlroots unlocks it after
 		// the event
-		if (write_ppm(output->wlr_output->renderer, event->state->buffer,
-				wm->dump_path)) {
-			control_reply_ok(wm->control, wm->dump_command);
+		bool written = write_capture(output->wlr_output->renderer,
+			event->state->buffer, box, wm->dump_path);
+		if (written) {
+			wlr_log(WLR_INFO, "wet: shot written to %s", wm->dump_path);
 		} else {
-			control_reply_err(wm->control, wm->dump_command, "readback failed");
+			wlr_log(WLR_ERROR, "wet: cannot write the shot to %s",
+				wm->dump_path);
 		}
-		control_reply_send(wm->control);
+		// A binding has nobody to answer: the log line above is its answer
+		if (wm->dump_command[0] != '\0') {
+			if (written) {
+				control_reply_ok(wm->control, wm->dump_command);
+			} else {
+				control_reply_err(wm->control, wm->dump_command,
+					"readback failed");
+			}
+			control_reply_send(wm->control);
+		}
 	}
 
 	if (settling) {

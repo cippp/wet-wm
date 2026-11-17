@@ -110,6 +110,14 @@ bool background_png(const void *data, size_t len, struct background *background,
 bool background_jpeg(const void *data, size_t len, struct background *background,
 		char *err, size_t errlen);
 
+/* The encoder half of the same dependency: `width * height * 3` bytes of RGB,
+ * top row first, as a PNG at `path`. It is here because libpng already is — a
+ * hand-written writer would be a second implementation of the format's
+ * checksums and filters, and the one thing the compositor has to write is a
+ * screenshot. False in a build without the decoder too, with nothing written. */
+bool background_png_write(const char *path, int width, int height,
+		const unsigned char *rgb);
+
 /* Frees what the background owns. The scene nodes that referenced the pixels have
  * to be destroyed first. */
 void background_fini(struct background *background);

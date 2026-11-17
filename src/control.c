@@ -1454,6 +1454,40 @@ static bool commit_wait_arm(struct control *control, struct wm *wm, int id,
 }
 
 /*
+ * shoot <window|screen> <path>
+ *
+ * The screenshot key, over the channel: the same request, written where the
+ * scenario says instead of a timestamped name in `shot_dir`. The extension is
+ * the format — `.png` is a picture and anything else is a PPM — and the pixels
+ * are the next committed frame, cropped for a window, so what the file holds is
+ * what the compositor drew. Answered at that commit.
+ */
+void cmd_shoot(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 3) {
+		control_reply_err(control, argv[0], "usage: %s <window|screen> <path>",
+			argv[0]);
+		return;
+	}
+	enum shot_target target;
+	if (!shot_target_from_name(argv[1], &target)) {
+		control_reply_err(control, argv[0], "%s is not window or screen",
+			argv[1]);
+		return;
+	}
+	if (target == SHOT_WINDOW && find_client(wm, wm->focused) == NULL) {
+		control_reply_err(control, argv[0], "no window has the focus");
+		return;
+	}
+	if (!shot_request(wm, target, argv[2], argv[0])) {
+		control_reply_err(control, argv[0], "no shot was taken");
+		return;
+	}
+	// Answered at the commit, with the file written
+}
+
+/*
  * place <id>
  *
  * Where a window goes when nothing else decides: in a session that is the

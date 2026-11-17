@@ -613,8 +613,17 @@ struct wm {
 	struct wlr_output *dump_output;
 	char dump_path[4096];
 	// The name the request came in under, so the reply says "OK dump" to `dump`
-	// and "OK dump_framebuffer" to the harness' own name
+	// and "OK dump_framebuffer" to the harness' own name. Empty for a request no
+	// one is waiting on — the screenshot key, which has nobody to answer to
 	char dump_command[32];
+	// A part of the frame instead of all of it, in the frame's own pixels: what
+	// `shot window` asks for, where the box is the window and its ring. Empty is
+	// the whole output, which is what a scenario's `dump` has always meant
+	struct wlr_box dump_box;
+
+	// Where `shot` writes: `shot_dir` from the file with `~` and `$HOME`
+	// expanded, or the home directory when the file says nothing
+	char shot_dir[SHOT_DIR];
 
 	// How long a window's open animation runs when it maps, 0 for none
 	int animations_ms;
@@ -821,8 +830,10 @@ bool close_animation_start(struct wm *wm, struct client *client);
 /* output.c */
 void perf_timer_release(struct wm *wm, struct perf_timer *slot);
 void handle_output_frame(struct wl_listener *listener, void *data);
-bool write_ppm(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
-		const char *path);
+// The pixels of one committed frame, or of the `box` of it, written as the file
+// path's extension names: a PNG, or a PPM for the scenarios that read them
+bool write_capture(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
+		struct wlr_box box, const char *path);
 void handle_output_commit(struct wl_listener *listener, void *data);
 void handle_output_destroy(struct wl_listener *listener, void *data);
 // Replaces the backdrop of every output, and takes what `next` owns
@@ -842,6 +853,14 @@ void monitors_off_apply(struct wm *wm);
 // The first output that draws: what a command reaches for when nothing names
 // one, because an output that is off commits no frames
 struct output *first_output(struct wm *wm);
+
+/* shoot.c */
+// A screenshot of the screen the focused window is on, or of that window with
+// its frame, written when the next frame commits. `path` of NULL builds the name
+// from `shot_dir` and the second it was taken; `command` is what the control
+// channel answers under, and NULL is a binding, which has nobody waiting
+bool shot_request(struct wm *wm, enum shot_target target, const char *path,
+		const char *command);
 
 /* effects.c */
 void set_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
@@ -1037,6 +1056,7 @@ void cmd_add_output(struct control *control, int argc, char **argv,
 void cmd_dump_common(struct control *control, int argc, char **argv,
 		struct wm *wm, bool natural);
 void cmd_dump(struct control *control, int argc, char **argv, void *data);
+void cmd_shoot(struct control *control, int argc, char **argv, void *data);
 void cmd_dump_partial(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_set_effects(struct control *control, int argc, char **argv,

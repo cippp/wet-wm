@@ -421,6 +421,53 @@ bool background_png(const void *data, size_t len, struct background *background,
 #endif
 }
 
+bool background_png_write(const char *path, int width, int height,
+		const unsigned char *rgb) {
+#ifdef HAVE_LIBPNG
+	if (path == NULL || width <= 0 || height <= 0 || rgb == NULL) {
+		return false;
+	}
+	FILE *file = fopen(path, "wb");
+	if (file == NULL) {
+		wlr_log_errno(WLR_ERROR, "cannot write %s", path);
+		return false;
+	}
+	png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL,
+		NULL);
+	png_infop info = png != NULL ? png_create_info_struct(png) : NULL;
+	if (info == NULL) {
+		png_destroy_write_struct(png != NULL ? &png : NULL, NULL);
+		fclose(file);
+		return false;
+	}
+	// libpng's own error path is a longjmp: a write that fails half way is not
+	// something to unwind through, so it lands here and the file is left as it is
+	if (setjmp(png_jmpbuf(png)) != 0) {
+		png_destroy_write_struct(&png, &info);
+		fclose(file);
+		wlr_log(WLR_ERROR, "%s: libpng failed to write the picture", path);
+		return false;
+	}
+	png_init_io(png, file);
+	png_set_IHDR(png, info, (png_uint_32)width, (png_uint_32)height, 8,
+		PNG_COLOR_TYPE_RGB, PNG_INTERLACE_NONE,
+		PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+	png_write_info(png, info);
+	for (int y = 0; y < height; y++) {
+		png_write_row(png, (png_const_bytep)(rgb
+			+ (size_t)y * (size_t)width * 3));
+	}
+	png_write_end(png, NULL);
+	png_destroy_write_struct(&png, &info);
+	fclose(file);
+	return true;
+#else
+	wlr_log(WLR_ERROR, "%s: this build has no PNG support (libpng was not "
+		"found at build time)", path);
+	return false;
+#endif
+}
+
 bool background_jpeg(const void *data, size_t len, struct background *background,
 		char *err, size_t errlen) {
 #ifdef HAVE_LIBJPEG

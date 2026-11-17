@@ -57,6 +57,9 @@ enum key_type {
 	KEY_NEW_WINDOW,
 	// `extents` or `geometry`: what the ring around a window goes around
 	KEY_FRAME,
+	// A path, `~` and `$HOME` expanded by the reader: the rest of the line, so a
+	// directory with a space in it is a directory
+	KEY_PATH,
 	// A word or a name with no spaces in it: the cursor's theme
 	KEY_STRING,
 	KEY_BIND,
@@ -186,6 +189,12 @@ static const struct key keys[] = {
 	// spills outside it
 	{ "frame", KEY_FRAME, offsetof(struct config, frame), 0, 0, 0,
 			FRAME_EXTENTS, 0, "frame = <extents|geometry>", false, true },
+	// Where `shot` writes. Empty is $HOME, which is where a screenshot that no
+	// one configured lands without a home directory full of files: the name
+	// carries the second it was taken
+	{ "shot_dir", KEY_PATH, offsetof(struct config, shot_dir),
+			sizeof(((struct config *)0)->shot_dir), 0, 0, 0, 0,
+			"shot_dir = <path>", false, true },
 	// dwl's default for a tiled window but off here: it changes what the
 	// renderer samples, not what is drawn, and an effect that is on has to be
 	// one the person asked for
@@ -297,6 +306,7 @@ void config_defaults(struct config *config) {
 		case KEY_MONITOR:
 		case KEY_RULE:
 		case KEY_NAMES:
+		case KEY_PATH:
 			// Nothing to write: the array starts empty, or the row is a
 			// shorthand for a cell another row already set
 			break;
@@ -331,6 +341,17 @@ void config_defaults(struct config *config) {
 		.mods = mod, .sym = XKB_KEY_d, .action = BIND_INCNMASTER, .arg = -1 };
 	config->bindings[config->binding_count++] = (struct keybinding){
 		.mods = mod, .sym = XKB_KEY_Return, .action = BIND_ZOOM };
+	// The screenshot keys, on Print under `mod` like every other default: the
+	// screen, and the window in front of it with the shift. A file that wants
+	// them on other keys writes the lines — `bind shift+print = shot window` —
+	// which is why the target is part of the action's vocabulary and not baked
+	// into the keys
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_Print, .action = BIND_SHOT,
+		.arg = SHOT_SCREEN };
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod | WLR_MODIFIER_SHIFT, .sym = XKB_KEY_Print,
+		.action = BIND_SHOT, .arg = SHOT_WINDOW };
 	// dwl's three layouts on three keys, its own spelling where it has one
 	config->bindings[config->binding_count++] = (struct keybinding){
 		.mods = mod, .sym = XKB_KEY_t, .action = BIND_LAYOUT,
@@ -448,6 +469,7 @@ static const struct action actions[] = {
 		{ "setmfact", BIND_SETMFACT, 3 },
 		{ "incnmaster", BIND_INCNMASTER, 3 },
 		{ "layout", BIND_LAYOUT, 4 },
+	{ "shot", BIND_SHOT, 5 },
 };
 
 /* "workspace 2", "send 3", "quit": an action and its argument, if it has one. */
@@ -492,6 +514,16 @@ static bool action_parse(const char *text, struct keybinding *binding,
 			}
 			binding->action = actions[i].action;
 			binding->arg = (int)layout;
+			return true;
+		}
+		if (actions[i].argument == 5) {
+			enum shot_target target;
+			if (!shot_target_from_name(rest, &target)) {
+				snprintf(err, errlen, "a shot is 'window' or 'screen'");
+				return false;
+			}
+			binding->action = actions[i].action;
+			binding->arg = (int)target;
 			return true;
 		}
 		if (actions[i].argument == 3) {
@@ -549,6 +581,31 @@ static const char *const frame_names[] = {
 	[FRAME_EXTENTS] = "extents",
 	[FRAME_GEOMETRY] = "geometry",
 };
+
+static const char *const shot_target_names[] = {
+	[SHOT_SCREEN] = "screen",
+	[SHOT_WINDOW] = "window",
+};
+
+bool shot_target_from_name(const char *name, enum shot_target *target) {
+	for (size_t i = 0;
+			i < sizeof(shot_target_names) / sizeof(shot_target_names[0]); i++) {
+		if (strcmp(name, shot_target_names[i]) == 0) {
+			*target = (enum shot_target)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *shot_target_to_name(enum shot_target target) {
+	if (target < 0
+			|| (size_t)target >= sizeof(shot_target_names)
+				/ sizeof(shot_target_names[0])) {
+		return "?";
+	}
+	return shot_target_names[target];
+}
 
 bool frame_from_name(const char *name, enum frame_box *frame) {
 	for (size_t i = 0; i < sizeof(frame_names) / sizeof(frame_names[0]); i++) {
@@ -612,6 +669,10 @@ static void binding_describe(const struct keybinding *binding, char *out,
 		case 4:
 			snprintf(out, outlen, "%s %s", actions[i].name,
 				layout_to_name((enum layout)binding->arg));
+			return;
+		case 5:
+			snprintf(out, outlen, "%s %s", actions[i].name,
+				shot_target_to_name((enum shot_target)binding->arg));
 			return;
 		case 1:
 		case 3:
@@ -977,6 +1038,16 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		size_t length = strlen(value);
 		if (length == 0 || (size_t)key->offset2 <= length
 				|| strchr(value, ' ') != NULL) {
+			break;
+		}
+		snprintf((char *)(base + key->offset), key->offset2, "%s", value);
+		return true;
+	}
+	case KEY_PATH: {
+		// A path is the rest of the line, spaces and all: `~/Pictures/wet shots`
+		// is a directory, not a line written wrong
+		size_t length = strlen(value);
+		if (length == 0 || (size_t)key->offset2 <= length) {
 			break;
 		}
 		snprintf((char *)(base + key->offset), key->offset2, "%s", value);
@@ -1539,7 +1610,8 @@ void config_dump(const struct config *config,
 			fprintf(out, "%s = %s\n", key->name, frame_to_name(
 					*(const enum frame_box *)(base + key->offset)));
 			break;
-		case KEY_STRING: {
+		case KEY_STRING:
+		case KEY_PATH: {
 			// Only when the file named one: an empty name is "nothing", and a
 			// line that says nothing is not a line the dump has to write
 			const char *text = base + key->offset;
