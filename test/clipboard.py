@@ -67,7 +67,7 @@ def display_name(compositor):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         with open(compositor.log_path, "r", errors="replace") as log:
-            match = re.search(r"umbrella: wayland (\S+),", log.read())
+            match = re.search(r"wayland (\S+),", log.read())
         if match is not None:
             return match.group(1)
         time.sleep(0.05)
