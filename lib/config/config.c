@@ -172,6 +172,11 @@ static const struct key keys[] = {
 			0, 0, 0x005577, 0, "gradient_from = <#RRGGBB>", false, true },
 	{ "gradient_to", KEY_COLOR, offsetof(struct config, gradient_to), 0, 0,
 			0, 0x444444, 0, "gradient_to = <#RRGGBB>", false, true },
+	// The ring on a window that does not have the focus: the same grey the
+	// gradient's resting stop has, because it is the colour the border already
+	// had, and one colour is all this side of the focus needs
+	{ "border_unfocused", KEY_COLOR, offsetof(struct config, border_unfocused), 0,
+			0, 0, 0x444444, 0, "border_unfocused = <#RRGGBB>", false, true },
 	// dwl's default for a tiled window but off here: it changes what the
 	// renderer samples, not what is drawn, and an effect that is on has to be
 	// one the person asked for

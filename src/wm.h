@@ -646,12 +646,15 @@ struct wm {
 	enum new_window new_window;
 	// The focused window's border as a gradient: the angle in degrees (CSS's
 	// convention, 0 is bottom to top, 90 is left to right) and the two stops,
-	// 0xRRGGBB. An unfocused window keeps the solid grey: the gradient is what
+	// 0xRRGGBB. An unfocused window keeps a solid colour: the gradient is what
 	// says which window has the focus
 	bool gradient;
 	float gradient_angle;
 	uint32_t gradient_from;
 	uint32_t gradient_to;
+	// ...and that solid colour is `border_unfocused`, 0xRRGGBB: one colour and
+	// not a second gradient, because the focus is what the ring is for
+	uint32_t border_unfocused;
 	// The space between two tiles, dwl's `gaps`; 0 by default, and `gaps <px>`
 	// changes it
 	int gaps;

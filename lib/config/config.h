@@ -216,6 +216,11 @@ struct config {
 	float gradient_angle;
 	uint32_t gradient_from;
 	uint32_t gradient_to;
+	// The border of a window nobody is using, as one solid colour: the border is
+	// what says who has the focus, so the resting side is a colour and not a
+	// second gradient. Grey by default, which is the one this compositor has
+	// always drawn
+	uint32_t border_unfocused;
 	int animations_ms;
 	struct fx_corner_radii corner_radii;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)

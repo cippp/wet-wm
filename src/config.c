@@ -115,6 +115,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->gradient_angle = config->gradient_angle;
 	wm->gradient_from = config->gradient_from;
 	wm->gradient_to = config->gradient_to;
+	wm->border_unfocused = config->border_unfocused;
 	wm->blur_passes = config->blur_passes;
 	wm->blur_radius = config->blur_radius;
 	wm->shadow_sigma = config->shadow_sigma;

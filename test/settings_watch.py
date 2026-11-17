@@ -153,6 +153,21 @@ def main():
                "the settings file is rewritten every tick: %r, then %r"
                % (before, stamp(compositor)))
 
+        # The one half-written save that parses: an empty file. A shell redirect
+        # truncates before it writes, and "no lines" is a valid config — the
+        # defaults — so a session flipped to the float layout for a moment would
+        # be a script's edit costing a layout
+        with open(path(compositor), "w") as file:
+            file.write("")
+        time.sleep(1.5)
+        frame = compositor.dump()
+        expect(pixel(frame, 2, 2) == GREEN
+               and pixel(frame, WIDTH // 2, HEIGHT // 2) == RED,
+               "an empty settings file moved the session")
+        with open(compositor.log_path, errors="replace") as file:
+            expect("settings is empty" in file.read(),
+                   "an empty settings file was not reported")
+
         # `reload` is the config file, and it wins: the runtime file changes a
         # session, the file says where it starts from
         compositor.ok("reload")

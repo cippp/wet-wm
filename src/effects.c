@@ -8,9 +8,6 @@
 static const float BORDER_FOCUSED[4] = {0.0f, 0.33f, 0.47f, 1.0f};
 
    // #005577
-static const float BORDER_UNFOCUSED[4] = {0.27f, 0.27f, 0.27f, 1.0f};
-
- // #444444
 // The backdrop defaults to #00ff00 (see struct background for the pattern a
 // scenario can ask for instead). The shadow is blue by default, like dwl's test
 // configuration, for the reason it is blue there: over a green background only
@@ -67,9 +64,9 @@ static float color_channel(uint32_t color, int shift) {
 	return (float)((color >> shift) & 0xff) / 255.0f;
 }
 
-/* A config colour as the four floats the renderer takes, for a shadow: the one
- * thing the file may set that is not a border ramp */
-static void shadow_color_rgba(uint32_t color, float out[4]) {
+/* A config colour as the four floats the renderer takes: a shadow's, and the
+ * resting border's */
+static void color_rgba(uint32_t color, float out[4]) {
 	out[0] = color_channel(color, 16);
 	out[1] = color_channel(color, 8);
 	out[2] = color_channel(color, 0);
@@ -86,7 +83,7 @@ static void client_paint_shadow(struct client *client) {
 	uint32_t color = client->id == client->wm->focused
 		? client->wm->shadow_focus_color : client->wm->shadow_color;
 	float rgba[4];
-	shadow_color_rgba(color, rgba);
+	color_rgba(color, rgba);
 	wlr_scene_shadow_set_color(client->shadow, rgba);
 }
 
@@ -132,9 +129,11 @@ static void client_paint_border(struct client *client) {
 		}
 		return;
 	}
+	float resting[4];
+	color_rgba(wm->border_unfocused, resting);
 	for (int i = 0; i < client->border_count; i++) {
 		wlr_scene_rect_set_color(client->border[i],
-			focused ? BORDER_FOCUSED : BORDER_UNFOCUSED);
+			focused ? BORDER_FOCUSED : resting);
 	}
 }
 
@@ -293,7 +292,7 @@ void client_apply_effects(struct client *client) {
 		// one rounded corner has a shadow with one rounded corner
 		int sigma = (int)(wm->shadow_sigma + 0.5f);
 		float rgba[4];
-		shadow_color_rgba(client->id == wm->focused
+		color_rgba(client->id == wm->focused
 			? wm->shadow_focus_color : wm->shadow_color, rgba);
 		client->shadow = wlr_scene_shadow_create(&wm->scene->tree,
 			width + 2 * sigma, height + 2 * sigma, 0, wm->shadow_sigma,
@@ -348,7 +347,11 @@ void client_apply_effects(struct client *client) {
 	// below the window, which is raised last. No frame at all when fullscreen, or
 	// for the lone window `smart_border` leaves undecorated
 	int border = client_border(client);
-	const float *border_color = BORDER_UNFOCUSED;
+	// What the rects are made with; `client_apply_focus()` at the end of this
+	// function paints them with the colour the focus and the config ask for
+	float resting[4];
+	color_rgba(wm->border_unfocused, resting);
+	const float *border_color = resting;
 	if (border > 0 && !corner_radii_is_empty(radii)) {
 		// One rect the size of the window and its border, with the window's own
 		// rounded rect cut out of it: the interior is a hole, not a plate, so a
@@ -530,7 +533,7 @@ void layer_surface_apply_effects(struct layer_surface *layer_surface) {
 	} else {
 		if (layer_surface->shadow == NULL) {
 			float rgba[4];
-			shadow_color_rgba(wm->shadow_color, rgba);
+			color_rgba(wm->shadow_color, rgba);
 			layer_surface->shadow = wlr_scene_shadow_create(
 				layer_surface->scene_layer->tree, 0, 0, 0,
 				wm->shadow_sigma, rgba);

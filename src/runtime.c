@@ -222,6 +222,7 @@ static void settings_effective(struct wm *wm, struct config *effective) {
 	effective->gradient_angle = wm->gradient_angle;
 	effective->gradient_from = wm->gradient_from;
 	effective->gradient_to = wm->gradient_to;
+	effective->border_unfocused = wm->border_unfocused;
 	effective->blur_passes = wm->blur_passes;
 	effective->blur_radius = wm->blur_radius;
 	effective->shadow_sigma = wm->shadow_sigma;
@@ -325,6 +326,15 @@ static int settings_watch_tick(void *data) {
 	// Taken before the read, so a file caught half-written is reported once and
 	// not once per tick until the next save
 	wm->settings_stamp = now;
+	// An empty file is the one half-written file that parses: no lines is a valid
+	// config, and it is the defaults — a session that a shell redirect emptied
+	// for a moment would jump to the float layout. A save that is one is seen
+	// again at the next tick, with something in it
+	if (now.size == 0) {
+		wlr_log(WLR_INFO, "wet: settings is empty, keeping what is on "
+			"screen");
+		return 0;
+	}
 	char err[256] = "";
 	if (!config_apply_settings(wm, wm->settings_path, err, sizeof(err))) {
 		wlr_log(WLR_ERROR, "wet: settings changed, keeping what is on "

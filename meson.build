@@ -181,8 +181,8 @@ if test_client != ''
 		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
 		'wallpaper_cache', 'blur_resample',
 		'background_gradient', 'background_fit', 'config_dump',
-		'runtime_files', 'ls', 'settings_watch', 'popup_unconstrain',
-		'popup_submenu',
+		'runtime_files', 'ls', 'settings_watch', 'border_unfocused',
+		'popup_unconstrain', 'popup_submenu',
 		'layer_input', 'popup_panel', 'text_input_focus',
 		'layer_notification', 'maximize_early', 'float_ontop',
 		'default_binds', 'shadow_options', 'send_follow', 'new_window']
