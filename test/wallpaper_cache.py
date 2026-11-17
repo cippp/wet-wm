@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The optimized blur cache follows the backdrop both ways.
 
-Ported from dwl's `wallpaper_cache_invalidation`, through fx-test's
+Ported from dwl's `wallpaper_cache_invalidation`, through umbrella's
 `wallpaper_cache.py`. The window's blur is the cached one (`blur_cache = 1`,
 dwl's `blur_layer`): the compositor keeps one blurred picture of the backdrop per
 output and every window samples that, instead of blurring the scene again every
@@ -37,7 +37,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import (check_region_differs, check_region_stats,
                         check_region_within)
@@ -79,7 +79,7 @@ def capture(compositor):
 
 def main():
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = write_config(directory)
+    os.environ["WET_CONFIG"] = write_config(directory)
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok(CHECKER)

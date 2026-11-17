@@ -14,7 +14,7 @@ requests a bar sends back.
 
 The client here is the bar (`--list-toplevels`): it binds
 zwlr_foreign_toplevel_manager_v1 and prints every event of every handle as
-`fx-test: toplevel <n> <what> ...`, which is what a scenario can read. What this
+`umbrella: toplevel <n> <what> ...`, which is what a scenario can read. What this
 asserts, one property each:
 
 * two windows are two entries, each with its own title and app_id — the pair a
@@ -38,7 +38,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel
 
@@ -62,7 +62,7 @@ def lines(compositor):
     output is the compositor's log."""
     with open(compositor.log_path, "r", errors="replace") as log:
         return [line for line in log.read().splitlines()
-                if line.startswith("fx-test: toplevel ")]
+                if line.startswith("umbrella: toplevel ")]
 
 
 def expect(compositor, *want):
@@ -99,7 +99,7 @@ def main():
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write(CONFIG % CLIENT)
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         # The bar started with the compositor (see CONFIG), so the windows
@@ -113,8 +113,8 @@ def main():
         compositor.ok("settle")
 
         # One window, named, and it is the one in use
-        seen = expect(compositor, "fx-test: toplevel 1 title first window")
-        if "fx-test: toplevel 1 app_id first" not in seen:
+        seen = expect(compositor, "umbrella: toplevel 1 title first window")
+        if "umbrella: toplevel 1 app_id first" not in seen:
             raise fx.ScenarioError("the app_id is not in the list: %r" % seen)
 
         # A second window: another entry, and it takes the focus with it
@@ -123,18 +123,18 @@ def main():
             " --title \"second window\"" % CLIENT)
         compositor.ok("wait_mapped 2")
         compositor.ok("settle")
-        contains(compositor, "fx-test: toplevel 2 title second window",
+        contains(compositor, "umbrella: toplevel 2 title second window",
                  "the second window")
-        contains(compositor, "fx-test: toplevel 2 state activated",
+        contains(compositor, "umbrella: toplevel 2 state activated",
                  "the window in use")
-        contains(compositor, "fx-test: toplevel 1 state none",
+        contains(compositor, "umbrella: toplevel 1 state none",
                  "the window the focus left")
 
         # And back: the pair moves again, so it is the focus and not the order of
         # the windows
         compositor.ok("focus 1")
         compositor.ok("settle")
-        contains(compositor, "fx-test: toplevel 1 state activated",
+        contains(compositor, "umbrella: toplevel 1 state activated",
                  "the first window again")
 
         # A window that goes away is `closed`: the event a taskbar removes a
@@ -148,7 +148,7 @@ def main():
             time.sleep(0.01)
         else:
             raise fx.ScenarioError("the second window is still drawn")
-        contains(compositor, "fx-test: toplevel 2 closed", "the window that left")
+        contains(compositor, "umbrella: toplevel 2 closed", "the window that left")
 
         # The first window is still there, and still the one in use
         check_pixel(compositor.dump("-"), 10, 10, "the window that stayed",

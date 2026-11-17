@@ -2,7 +2,7 @@ option(
 	'test_client',
 	type: 'string',
 	value: '',
-	description: 'Path to the test-toplevel binary, to run new-wm scenarios',
+	description: 'Path to the test-toplevel binary, to run wet scenarios',
 )
 
 option(

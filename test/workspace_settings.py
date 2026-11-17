@@ -35,7 +35,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel
 
@@ -64,7 +64,7 @@ def frame(compositor):
 
 def main():
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = write_config(directory, ["# the defaults"])
+    os.environ["WET_CONFIG"] = write_config(directory, ["# the defaults"])
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         for colour in ("ff0000", "0000ff"):
@@ -108,7 +108,7 @@ def main():
         check_pixel(picture, 600, 400, "on both halves", want=RED)
 
     # The file's layout is every workspace's starting one
-    os.environ["NEW_WM_CONFIG"] = write_config(directory, ["layout = monocle"])
+    os.environ["WET_CONFIG"] = write_config(directory, ["layout = monocle"])
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok("key 2")
         for colour in ("ff0000", "0000ff"):
@@ -124,7 +124,7 @@ def main():
                                    % compositor.log_tail())
 
     # A line can name one workspace, and the rest take the file's layout
-    os.environ["NEW_WM_CONFIG"] = write_config(
+    os.environ["WET_CONFIG"] = write_config(
         directory, ["layout = tile", "layout 2 = monocle"])
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         for colour in ("ff0000", "0000ff"):

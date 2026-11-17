@@ -39,7 +39,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel, pixel
 
@@ -102,7 +102,7 @@ def main():
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write(CONFIG)
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     foot_ini = os.path.join(directory, "foot.ini")
     with open(foot_ini, "w") as file:

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""dwl's `damage_on_move`, run against new-wm.
+"""dwl's `damage_on_move`, run against wet.
 
 The scenario is `dwl/tests/scenarios/damage_on_move.yaml`, ported with the
-mapping in `docs/new-wm.md` ("dwl's scenarios on new-wm"): a 16 px checkerboard,
+mapping in `docs/wet-wm.md` ("dwl's scenarios on wet"): a 16 px checkerboard,
 a translucent 400x300 window moved across it and back, and the two ends compared
 pixel for pixel. What it catches is a move that leaves a remnant where the window
 was or a hole where it went — the damage of a move, not the placement.
 
 Three mappings, and each is a difference the port documents:
 
-* `float: "0 1"` has no command here: every client new-wm maps is floating and
+* `float: "0 1"` has no command here: every client wet maps is floating and
   cascaded, and only `layout tile` puts it in the layout;
 * `resize: "0 400 300"` has no command here either, so the size is asked for at
   spawn (`--size 400x300`) — the same client, the same size, one step earlier;
@@ -31,7 +31,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import (check_differs, check_region_equals, check_region_stats,
                         pixel)
@@ -78,7 +78,7 @@ def main():
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write("background = %s\n" % image)
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         wall = compositor.dump("-")

@@ -23,7 +23,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_equal, check_pixel
 
@@ -64,7 +64,7 @@ def whole(frame, colour, what):
 
 def main():
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = write_config(directory, ["# the defaults"])
+    os.environ["WET_CONFIG"] = write_config(directory, ["# the defaults"])
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         for colour in ("ff0000", "00ff00", "0000ff"):
@@ -108,7 +108,7 @@ def main():
             raise fx.ScenarioError("`layout nosuch` was accepted")
 
     # The file's layout is the one the compositor starts in
-    os.environ["NEW_WM_CONFIG"] = write_config(directory,
+    os.environ["WET_CONFIG"] = write_config(directory,
                                                ["layout = monocle"])
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.spawn_client("%s --size %dx%d --color ff0000"

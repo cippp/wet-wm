@@ -27,7 +27,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 
 EXE = os.path.abspath(sys.argv[1])
@@ -38,7 +38,7 @@ WIDTH, HEIGHT = 800, 600
 
 def order(compositor):
     """The ids of the windows on the workspace, in the layout's order."""
-    path = os.path.join(compositor.runtime, "new-wm", "state")
+    path = os.path.join(compositor.runtime, "wet", "state")
     with open(path) as file:
         lines = file.read().splitlines()
     return [int(line.split()[1]) for line in lines
@@ -50,7 +50,7 @@ def run(place, want):
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write("layout = tile\nnew_window = %s\n" % place)
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         for _ in range(3):

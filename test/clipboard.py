@@ -38,7 +38,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 
 EXE = os.path.abspath(sys.argv[1])
@@ -67,7 +67,7 @@ def display_name(compositor):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         with open(compositor.log_path, "r", errors="replace") as log:
-            match = re.search(r"fx-test: wayland (\S+),", log.read())
+            match = re.search(r"umbrella: wayland (\S+),", log.read())
         if match is not None:
             return match.group(1)
         time.sleep(0.05)
@@ -121,7 +121,7 @@ class Clipboard:
 
 def main():
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = write_config(directory)
+    os.environ["WET_CONFIG"] = write_config(directory)
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         clipboard = Clipboard(compositor, directory)

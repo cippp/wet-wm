@@ -20,7 +20,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel
 
@@ -42,8 +42,8 @@ WHITE = (255, 255, 255)
 def main():
     # The defaults: a floating window, so `move` is where it stays
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = os.path.join(directory, "config")
-    with open(os.environ["NEW_WM_CONFIG"], "w") as file:
+    os.environ["WET_CONFIG"] = os.path.join(directory, "config")
+    with open(os.environ["WET_CONFIG"], "w") as file:
         file.write("# the defaults: floating windows\n")
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:

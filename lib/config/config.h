@@ -14,8 +14,8 @@
  * not name is the compositor.
  */
 
-#ifndef NEW_WM_CONFIG_H
-#define NEW_WM_CONFIG_H
+#ifndef WET_CONFIG_H
+#define WET_CONFIG_H
 
 #include <limits.h>
 #include <stdbool.h>
@@ -265,7 +265,7 @@ void config_defaults(struct config *config);
 bool config_parse(const char *path, struct config *config, char *err,
 		size_t errlen, struct warnings *warnings);
 
-/* Where the runtime config comes from: `$NEW_WM_CONFIG` when it is set — the
+/* Where the runtime config comes from: `$WET_CONFIG` when it is set — the
  * entries themselves, or the path they are in — else the XDG location. One
  * source at a time, so a test cannot inherit the user's file. */
 #define CONFIG_TEXT 4096

@@ -34,7 +34,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel, pixel
 
@@ -86,7 +86,7 @@ def workspace(compositor):
 
 def main():
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = write_config(directory, [
+    os.environ["WET_CONFIG"] = write_config(directory, [
         "mod = alt",
         # The spawned window is found by its border, and it is the only one
         "smart_border = 0",
@@ -152,7 +152,7 @@ def main():
 
     # A file that names a modifier no keyboard has: refused, and the compositor
     # keeps its defaults (Super+Escape is still a key, Alt+Escape is not)
-    os.environ["NEW_WM_CONFIG"] = write_config(directory, [
+    os.environ["WET_CONFIG"] = write_config(directory, [
         "mod = hyper",
         "bind hyper+q = quit",
     ])

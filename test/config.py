@@ -31,10 +31,10 @@ import tempfile
 import time
 
 # The harness is the fixture's: the scenarios, the control channel and the pixel
-# checks live in fx-test and drive either compositor. This one needs the WM, so
+# checks live in umbrella and drive either compositor. This one needs the WM, so
 # it lives with the WM and imports what it shares.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel, pixel
 
@@ -98,9 +98,9 @@ def main():
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write(FIRST)
-    # The compositor reads $NEW_WM_CONFIG instead of the XDG path, which is how a
+    # The compositor reads $WET_CONFIG instead of the XDG path, which is how a
     # scenario runs one without touching the user's own config
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok("spawn_client %s --size %dx%d --color ffffff"

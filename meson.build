@@ -1,5 +1,5 @@
 project(
-	'new-wm',
+	'wet-wm',
 	'c',
 	version: '0.1.0',
 	license: 'MIT',
@@ -51,11 +51,11 @@ if jpeg_dep.found() and not wallpaper_opt.disabled()
 	add_project_arguments('-DHAVE_LIBJPEG', language: 'c')
 endif
 
-# The control channel, shared with fx-test: one library, two compositors. It
-# lives in fx-test because that is where it was written and where its own tests
+# The control channel, shared with umbrella: one library, two compositors. It
+# lives in umbrella because that is where it was written and where its own tests
 # are; the sources are compiled here directly rather than through a subproject,
 # so the two builds cannot drift into two versions of the protocol.
-control_dir = '../fx-test/lib/control'
+control_dir = '../umbrella/lib/control'
 control_sources = files(
 	control_dir / 'control.c',
 )
@@ -71,7 +71,7 @@ wayland_scanner = find_program(
 	wayland_scanner_dep.get_variable('wayland_scanner'),
 	native: true,
 )
-layer_shell_xml = files('../fx-test/protocols/wlr-layer-shell-unstable-v1.xml')
+layer_shell_xml = files('../umbrella/protocols/wlr-layer-shell-unstable-v1.xml')
 layer_shell_server_header = custom_target(
 	'wlr-layer-shell-server-header',
 	input: layer_shell_xml,
@@ -109,8 +109,8 @@ python3 = find_program('python3')
 
 subdir('lib')
 
-new_wm_exe = executable(
-	'new-wm',
+wet_exe = executable(
+	'wet',
 	sources,
 	layer_shell_server_header,
 	control_sources,
@@ -152,14 +152,14 @@ background_unit = executable(
 test('background_unit', background_unit, suite: 'unit')
 
 # The scenarios that need this compositor and not the fixture: the fixture has no
-# config file, so none of these can run there. The test client is fx-test's,
+# config file, so none of these can run there. The test client is umbrella's,
 # taken as a path at configure time
-# (`-Dtest_client=.../fx-test/build/test-toplevel`) rather than built twice.
+# (`-Dtest_client=.../umbrella/build/test-toplevel`) rather than built twice.
 fs = import('fs')
 test_client = get_option('test_client')
 if test_client != ''
 	# A relative path is used exactly as given, and a scenario runs from the build
-	# directory: `-Dtest_client=../fx-test/build/test-toplevel` reads right from
+	# directory: `-Dtest_client=../umbrella/build/test-toplevel` reads right from
 	# the source directory and points at nothing when a test starts, which is 41
 	# failing scenarios that all say the client is missing
 	if not fs.is_absolute(test_client)
@@ -188,7 +188,7 @@ if test_client != ''
 			python3,
 			args: [
 				files('test' / (scenario + '.py')),
-				new_wm_exe.full_path(),
+				wet_exe.full_path(),
 				test_client,
 			],
 			suite: 'gpu',
@@ -207,7 +207,7 @@ if test_client != ''
 			python3,
 			args: [
 				files('test/clipboard.py'),
-				new_wm_exe.full_path(),
+				wet_exe.full_path(),
 				wl_copy,
 				wl_paste,
 			],
@@ -221,7 +221,7 @@ if test_client != ''
 			python3,
 			args: [
 				files('test/clipboard_key.py'),
-				new_wm_exe.full_path(),
+				wet_exe.full_path(),
 				test_client,
 				wl_paste,
 			],
@@ -240,7 +240,7 @@ if test_client != ''
 			python3,
 			args: [
 				files('test/foot_tiled.py'),
-				new_wm_exe.full_path(),
+				wet_exe.full_path(),
 				foot,
 			],
 			suite: 'gpu',

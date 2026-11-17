@@ -19,7 +19,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel, pixel
 
@@ -60,7 +60,7 @@ def main():
         # The window a key spawns is checked by its border, and it is the only
         # tiled one on its workspace
         file.write("smart_border = 0\n")
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         # Nothing is on screen: neither key has a default binding

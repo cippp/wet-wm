@@ -3,7 +3,7 @@
 
 A session has a state and a set of settings, and both were only visible through
 the control channel — one command at a time, and only while the session is
-running. `$XDG_RUNTIME_DIR/new-wm/state` says what is happening now and
+running. `$XDG_RUNTIME_DIR/wet/state` says what is happening now and
 `.../settings` says what the compositor is configured with, so a bar, a script
 or `cat` sees the whole of it. The properties this checks are the ones that make
 the files worth having:
@@ -31,7 +31,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 
 EXE = os.path.abspath(sys.argv[1])
@@ -49,7 +49,7 @@ def write_config(directory, lines):
 
 
 def read(compositor, name):
-    path = os.path.join(compositor.runtime, "new-wm", name)
+    path = os.path.join(compositor.runtime, "wet", name)
     with open(path) as file:
         return file.read()
 
@@ -71,7 +71,7 @@ def main():
         "workspace 2 = code",
         "blur = 2 4",
     ])
-    os.environ["NEW_WM_CONFIG"] = config
+    os.environ["WET_CONFIG"] = config
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         for colour in ("ff0000", "0000ff"):
@@ -86,7 +86,7 @@ def main():
         # The newest window is first because that is the order the layout walks
         # them — the master column is the head of this list
         want = [
-            "new-wm state 1",
+            "wet state 1",
             "current workspace 1",
             "output HEADLESS-1 %dx%d at 0,0 enabled" % (WIDTH, HEIGHT),
         ]
@@ -97,7 +97,7 @@ def main():
                         % (workspace, name, windows))
         for client, focus in ((2, "focused"), (1, "unfocused")):
             want.append("client %d workspace 1 tile %s normal "
-                        "app_id fx-test-toplevel title test window"
+                        "app_id umbrella-toplevel title test window"
                         % (client, focus))
 
         state = read(compositor, "state").splitlines()
@@ -130,7 +130,7 @@ def main():
         compositor.ok("settle")
         state = read(compositor, "state").splitlines()
         expect("client 2 workspace 1 float focused normal "
-               "app_id fx-test-toplevel title test window" in state,
+               "app_id umbrella-toplevel title test window" in state,
                "the window that was floated: %s"
                % "; ".join(line for line in state if line.startswith("client ")))
 
@@ -159,8 +159,8 @@ def main():
 
         # A config, not a log: the dump of the dump is the same file
         environment = dict(os.environ)
-        environment["NEW_WM_CONFIG"] = os.path.join(compositor.runtime,
-                                                    "new-wm", "settings")
+        environment["WET_CONFIG"] = os.path.join(compositor.runtime,
+                                                    "wet", "settings")
         result = subprocess.run([EXE, "--dump-config"], capture_output=True,
                                 text=True, env=environment, timeout=30)
         expect(result.returncode == 0, "the settings do not parse: %s"
@@ -171,7 +171,7 @@ def main():
         # Not input: a valid config written into `settings` is ignored, and the
         # next change puts the real one back. The watcher ticks once a second, so
         # waiting longer than that is what would let a read-back happen
-        path = os.path.join(compositor.runtime, "new-wm", "settings")
+        path = os.path.join(compositor.runtime, "wet", "settings")
         with open(path, "w") as file:
             file.write("gaps = 99\n")
         time.sleep(1.5)

@@ -30,7 +30,7 @@ static void handle_request_set_shape(struct wl_listener *listener, void *data) {
 		return;
 	}
 	if (event->seat_client != wm->seat->pointer_state.focused_client) {
-		wlr_log(WLR_DEBUG, "fx-test: cursor shape from a client with no "
+		wlr_log(WLR_DEBUG, "umbrella: cursor shape from a client with no "
 			"pointer focus");
 		return;
 	}
@@ -38,7 +38,7 @@ static void handle_request_set_shape(struct wl_listener *listener, void *data) {
 	if (name == NULL) {
 		return;
 	}
-	wlr_log(WLR_DEBUG, "fx-test: cursor shape %s", name);
+	wlr_log(WLR_DEBUG, "umbrella: cursor shape %s", name);
 	wlr_cursor_set_xcursor(wm->cursor, wm->cursor_mgr, name);
 }
 
@@ -46,7 +46,7 @@ bool cursor_shape_init(struct wm *wm) {
 	wm->cursor_shape.manager = wlr_cursor_shape_manager_v1_create(wm->display,
 		1);
 	if (wm->cursor_shape.manager == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create cursor-shape");
+		wlr_log(WLR_ERROR, "umbrella: cannot create cursor-shape");
 		return false;
 	}
 	wm->cursor_shape.wm = wm;

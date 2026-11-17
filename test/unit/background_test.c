@@ -328,7 +328,7 @@ static void test_fit(void) {
 /* The path's extension picks the decoder, and a format this build cannot read is
  * refused before the file is opened. */
 static void test_format_dispatch(void) {
-	char path[] = "/tmp/new-wm-background-XXXXXX.jpg";
+	char path[] = "/tmp/wet-background-XXXXXX.jpg";
 	int fd = mkstemps(path, 4);
 	CHECK("a temp file for the picture", fd >= 0);
 	if (fd < 0) {
@@ -360,7 +360,7 @@ static void test_format_dispatch(void) {
 
 	/* The same bytes under another extension are not that format: the
 	 * extension decides, so a PNG decoder sees a JPEG and says no */
-	char png_path[] = "/tmp/new-wm-background-XXXXXX.png";
+	char png_path[] = "/tmp/wet-background-XXXXXX.png";
 	fd = mkstemps(png_path, 4);
 	if (fd >= 0) {
 		CHECK("the JPEG is written under a .png name",

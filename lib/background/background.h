@@ -19,8 +19,8 @@
  *   once.
  */
 
-#ifndef NEW_WM_BACKGROUND_H
-#define NEW_WM_BACKGROUND_H
+#ifndef WET_BACKGROUND_H
+#define WET_BACKGROUND_H
 
 #include <limits.h>
 #include <stdbool.h>

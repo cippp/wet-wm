@@ -1,10 +1,10 @@
 /*
- * What every file of new-wm shares: the types, the constants, and what each
+ * What every file of wet shares: the types, the constants, and what each
  * file offers the others. One header because a window, an output and the WM
  * point at each other in a cycle; the files are split by what they do.
  */
-#ifndef NEW_WM_H
-#define NEW_WM_H
+#ifndef WET_H
+#define WET_H
 
 #include <errno.h>
 #include <inttypes.h>
@@ -65,7 +65,7 @@
 
 #define DEFAULT_HEIGHT 720
 
-#define DEFAULT_CONTROL "/tmp/fx-test-control.sock"
+#define DEFAULT_CONTROL "/tmp/umbrella-control.sock"
 
 // The open animation's length, in milliseconds
 #define DEFAULT_ANIMATION_MS 200
@@ -444,7 +444,7 @@ struct wm {
 	struct keybinding bindings[MAX_BINDINGS];
 	int binding_count;
 	// The config file this compositor read, and the one `reload` reads again;
-	// `$NEW_WM_CONFIG` when the config is the env string itself, which has no
+	// `$WET_CONFIG` when the config is the env string itself, which has no
 	// file to watch and no stamp
 	char config_path[PATH_MAX];
 	bool config_inline;
@@ -456,7 +456,7 @@ struct wm {
 	// `settings` file writes this with the numbers a channel command has moved
 	// since, which is why a knob set at runtime is one field, not two
 	struct config config;
-	// $XDG_RUNTIME_DIR/new-wm/state (what is happening now) and .../settings
+	// $XDG_RUNTIME_DIR/wet/state (what is happening now) and .../settings
 	// (the config in effect), empty when there is no runtime directory to write
 	// in. Both are output only — nothing reads them back
 	char state_path[PATH_MAX];

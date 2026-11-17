@@ -34,7 +34,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel
 
@@ -65,8 +65,8 @@ def frame(compositor):
 
 def main():
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = os.path.join(directory, "config")
-    with open(os.environ["NEW_WM_CONFIG"], "w") as file:
+    os.environ["WET_CONFIG"] = os.path.join(directory, "config")
+    with open(os.environ["WET_CONFIG"], "w") as file:
         file.write("radius = %d\n" % RADIUS)
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:

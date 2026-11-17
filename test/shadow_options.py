@@ -26,7 +26,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import pixel
 
@@ -89,7 +89,7 @@ def main():
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
     write(path, CONFIG)
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.spawn_client("%s --size 300x200 --color ff00ff" % CLIENT,

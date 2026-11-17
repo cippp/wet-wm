@@ -705,7 +705,7 @@ bool blur_cache_set(struct wm *wm, bool enable) {
 		output->blur_cache = wlr_scene_optimized_blur_create(&wm->scene->tree,
 			box.width, box.height);
 		if (output->blur_cache == NULL) {
-			wlr_log(WLR_ERROR, "new-wm: %s: no cached backdrop",
+			wlr_log(WLR_ERROR, "wet: %s: no cached backdrop",
 				output->wlr_output->name);
 			return false;
 		}
@@ -774,7 +774,7 @@ void output_effects_resized(struct wm *wm, struct output *output) {
 	output->blur_cache = wlr_scene_optimized_blur_create(&wm->scene->tree,
 		box.width, box.height);
 	if (output->blur_cache == NULL) {
-		wlr_log(WLR_ERROR, "new-wm: %s: no cached backdrop",
+		wlr_log(WLR_ERROR, "wet: %s: no cached backdrop",
 			output->wlr_output->name);
 		return;
 	}

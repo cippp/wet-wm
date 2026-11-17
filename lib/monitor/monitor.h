@@ -15,8 +15,8 @@
  * they change — not "a library someone else links".
  */
 
-#ifndef NEW_WM_MONITOR_H
-#define NEW_WM_MONITOR_H
+#ifndef WET_MONITOR_H
+#define WET_MONITOR_H
 
 #include <stdbool.h>
 

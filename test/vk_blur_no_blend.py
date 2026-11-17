@@ -31,7 +31,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import pixel
 
@@ -65,8 +65,8 @@ def stats(compositor):
 
 def main():
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = os.path.join(directory, "config")
-    with open(os.environ["NEW_WM_CONFIG"], "w") as file:
+    os.environ["WET_CONFIG"] = os.path.join(directory, "config")
+    with open(os.environ["WET_CONFIG"], "w") as file:
         file.write("layout = tile\nborder = 0\ngaps = 0\nout_gaps = 0\n"
                    "blur = 2 6\n")
 

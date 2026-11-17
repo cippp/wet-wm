@@ -44,7 +44,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import pixel
 
@@ -131,7 +131,7 @@ def one_window(compositor, line):
 
 def main():
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = write_config(directory)
+    os.environ["WET_CONFIG"] = write_config(directory)
     first = "HEADLESS-1"
 
     # One window on each screen, both drawing, then the panel on the right goes
@@ -224,7 +224,7 @@ def main():
     # the dock, not about blinding the compositor — the panel goes dark the
     # moment another one is added, which is what the line said all along
     lonely = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = write_config(lonely,
+    os.environ["WET_CONFIG"] = write_config(lonely,
                                                "monitor = HEADLESS-1 off\n")
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.spawn_client("%s --size 300x200 --color ff00ff" % CLIENT)
@@ -262,7 +262,7 @@ def main():
     # while the first one is the only one drawing, and it stays dark until it is
     # asked for — the same path a panel that comes back on a cable takes
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = write_config(directory,
+    os.environ["WET_CONFIG"] = write_config(directory,
                                                "monitor = HEADLESS-2 off\n")
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.spawn_client("%s --size 300x200 --color ff00ff" % CLIENT)

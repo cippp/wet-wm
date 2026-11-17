@@ -1,5 +1,5 @@
 /*
- * The two files the compositor leaves in $XDG_RUNTIME_DIR/new-wm.
+ * The two files the compositor leaves in $XDG_RUNTIME_DIR/wet.
  *
  * `state` says what is happening now — the outputs, the workspaces and the
  * windows — one record per line, with the first word saying what the line is and
@@ -85,17 +85,17 @@ static void file_write(const char *path, const struct text *text) {
 	size_t size = strlen(path) + sizeof(".new");
 	char *temporary = malloc(size);
 	if (temporary == NULL) {
-		wlr_log(WLR_ERROR, "new-wm: %s: out of memory", path);
+		wlr_log(WLR_ERROR, "wet: %s: out of memory", path);
 		return;
 	}
 	snprintf(temporary, size, "%s.new", path);
 	if (text->failed) {
-		wlr_log(WLR_ERROR, "new-wm: %s: out of memory, not written", path);
+		wlr_log(WLR_ERROR, "wet: %s: out of memory, not written", path);
 		return;
 	}
 	FILE *file = fopen(temporary, "w");
 	if (file == NULL) {
-		wlr_log(WLR_ERROR, "new-wm: %s: %s", temporary, strerror(errno));
+		wlr_log(WLR_ERROR, "wet: %s: %s", temporary, strerror(errno));
 		free(temporary);
 		return;
 	}
@@ -105,13 +105,13 @@ static void file_write(const char *path, const struct text *text) {
 		ok = false;
 	}
 	if (!ok) {
-		wlr_log(WLR_ERROR, "new-wm: %s: not written", temporary);
+		wlr_log(WLR_ERROR, "wet: %s: not written", temporary);
 		remove(temporary);
 		free(temporary);
 		return;
 	}
 	if (rename(temporary, path) != 0) {
-		wlr_log(WLR_ERROR, "new-wm: %s: %s", path, strerror(errno));
+		wlr_log(WLR_ERROR, "wet: %s: %s", path, strerror(errno));
 		remove(temporary);
 	}
 	free(temporary);
@@ -149,7 +149,7 @@ static const char *window_state_name(enum window_state state) {
 static void state_write(struct wm *wm) {
 	struct text text = {0};
 
-	text_add(&text, "new-wm state 1\n");
+	text_add(&text, "wet state 1\n");
 	text_add(&text, "current workspace %d\n", wm->workspace);
 
 	struct output *output;
@@ -249,12 +249,12 @@ static void settings_write(struct wm *wm) {
 
 	FILE *stream = open_memstream(&dump, &dump_length);
 	if (stream == NULL) {
-		wlr_log(WLR_ERROR, "new-wm: settings: %s", strerror(errno));
+		wlr_log(WLR_ERROR, "wet: settings: %s", strerror(errno));
 		return;
 	}
 	config_dump(&effective, &location, stream);
 	if (fclose(stream) != 0) {
-		wlr_log(WLR_ERROR, "new-wm: settings: %s", strerror(errno));
+		wlr_log(WLR_ERROR, "wet: settings: %s", strerror(errno));
 		free(dump);
 		return;
 	}
@@ -280,20 +280,20 @@ void runtime_start(struct wm *wm) {
 	// a state file. A compositor that got this far has one — the socket is in it
 	// — so this is the odd case, said once and not retried
 	if (runtime == NULL || runtime[0] != '/') {
-		wlr_log(WLR_INFO, "new-wm: no $XDG_RUNTIME_DIR, no state or settings "
+		wlr_log(WLR_INFO, "wet: no $XDG_RUNTIME_DIR, no state or settings "
 			"file");
 		return;
 	}
-	snprintf(directory, sizeof(directory), "%s/new-wm", runtime);
+	snprintf(directory, sizeof(directory), "%s/wet", runtime);
 	if (mkdir(directory, 0700) != 0 && errno != EEXIST) {
-		wlr_log(WLR_ERROR, "new-wm: %s: %s", directory, strerror(errno));
+		wlr_log(WLR_ERROR, "wet: %s: %s", directory, strerror(errno));
 		return;
 	}
 	// Only now: an empty path is what says there is no file to write, so a
 	// directory that could not be made does not leave a path that half works
-	snprintf(wm->state_path, sizeof(wm->state_path), "%s/new-wm/state",
+	snprintf(wm->state_path, sizeof(wm->state_path), "%s/wet/state",
 		runtime);
-	snprintf(wm->settings_path, sizeof(wm->settings_path), "%s/new-wm/settings",
+	snprintf(wm->settings_path, sizeof(wm->settings_path), "%s/wet/settings",
 		runtime);
 	runtime_changed(wm);
 }

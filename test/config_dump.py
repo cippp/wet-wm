@@ -44,8 +44,8 @@ WANT = [
 
 def run(source):
     environment = dict(os.environ)
-    environment.pop("NEW_WM_CONFIG", None)
-    environment["NEW_WM_CONFIG"] = source
+    environment.pop("WET_CONFIG", None)
+    environment["WET_CONFIG"] = source
     return subprocess.run([EXE, "--dump-config"], capture_output=True,
                           text=True, env=environment, timeout=30)
 
@@ -59,7 +59,7 @@ def main():
     if result.returncode != 0:
         raise SystemExit("config_dump: the dump failed: %s"
                          % result.stderr.strip())
-    if "# source: $NEW_WM_CONFIG" not in result.stdout:
+    if "# source: $WET_CONFIG" not in result.stdout:
         raise SystemExit("config_dump: the dump does not name its source")
 
     lines = settings(result.stdout)

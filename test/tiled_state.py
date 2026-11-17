@@ -25,7 +25,7 @@ that is never sent is a failure and not a stale pass:
   floats the window, so the same configure says none — the drag moves it and
   never resizes it, so nothing else would say it.
 
-The client prints what it was told (`--log-states`, fx-test's test client) into
+The client prints what it was told (`--log-states`, umbrella's test client) into
 the compositor's log, so the assertions read the protocol and not the pixels.
 
 The mutation is any of the five senders: with `place()` not sending the state the
@@ -42,7 +42,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 
 EXE = os.path.abspath(sys.argv[1])
@@ -86,7 +86,7 @@ def main():
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write(CONFIG)
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok("spawn_client %s --size 300x200 --color ff0000 "

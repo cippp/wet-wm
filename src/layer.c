@@ -184,7 +184,7 @@ void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, layer_surface, map);
 
 	layer_surface->mapped = true;
-	wlr_log(WLR_DEBUG, "fx-test: layer surface %d mapped (%dx%d)",
+	wlr_log(WLR_DEBUG, "umbrella: layer surface %d mapped (%dx%d)",
 		layer_surface->id,
 		layer_surface->layer_surface->surface->current.width,
 		layer_surface->layer_surface->surface->current.height);

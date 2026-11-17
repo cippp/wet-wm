@@ -120,11 +120,11 @@ static int config_dump_main(void) {
 	char err[256] = "";
 	if (!config_parse_location(&location, &config, err, sizeof(err),
 			&warnings)) {
-		fprintf(stderr, "new-wm: %s\n", err);
+		fprintf(stderr, "wet: %s\n", err);
 		return 1;
 	}
 	for (int i = 0; i < warnings.count; i++) {
-		fprintf(stderr, "new-wm: config: %s\n", warnings.text[i]);
+		fprintf(stderr, "wet: config: %s\n", warnings.text[i]);
 	}
 	config_dump(&config, &location, stdout);
 	return 0;
@@ -145,9 +145,9 @@ int main(int argc, char **argv) {
 			fprintf(stderr, "usage: %s [-d] [--test] [--dump-config]\n\n"
 				"No arguments is a session: the backend WLR_BACKENDS "
 				"names, the seat's input, a control channel at\n"
-				"$XDG_RUNTIME_DIR/fx-test-wm.sock. `--test` is the "
+				"$XDG_RUNTIME_DIR/umbrella-wm.sock. `--test` is the "
 				"headless fixture a scenario drives: an output of its own,\n"
-				"no input, nothing a person can see, and `$FX_TEST_CONTROL` "
+				"no input, nothing a person can see, and `$UMBRELLA_CONTROL` "
 				"as the channel. `--dump-config` prints the config that "
 				"would be read, and exits.\n", argv[0]);
 			return 1;
@@ -164,9 +164,9 @@ int main(int argc, char **argv) {
 	// Someone who asked for the fixture is told what it is, and what the
 	// compositor they want is called: the harness always names its channel, so
 	// this line only ever reaches a person
-	if (test_mode && getenv("FX_TEST_CONTROL") == NULL) {
-		wlr_log(WLR_INFO, "new-wm: headless fixture, no window and no input; "
-			"run `new-wm` for a session (WLR_BACKENDS=wayland, x11 or "
+	if (test_mode && getenv("UMBRELLA_CONTROL") == NULL) {
+		wlr_log(WLR_INFO, "wet: headless fixture, no window and no input; "
+			"run `wet` for a session (WLR_BACKENDS=wayland, x11 or "
 			"drm)");
 	}
 
@@ -202,7 +202,7 @@ int main(int argc, char **argv) {
 
 	wm.display = wl_display_create();
 	if (wm.display == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create a display");
+		wlr_log(WLR_ERROR, "umbrella: cannot create a display");
 		return 1;
 	}
 
@@ -217,17 +217,17 @@ int main(int argc, char **argv) {
 	}
 	if (wm.backend == NULL) {
 		if (wm_mode) {
-			wlr_log(WLR_ERROR, "fx-test: cannot create a backend (see "
+			wlr_log(WLR_ERROR, "umbrella: cannot create a backend (see "
 				"WLR_BACKENDS)");
 		} else {
-			wlr_log(WLR_ERROR, "fx-test: cannot create the headless backend");
+			wlr_log(WLR_ERROR, "umbrella: cannot create the headless backend");
 		}
 		goto error_display;
 	}
 
 	wm.renderer = wlr_renderer_autocreate(wm.backend);
 	if (wm.renderer == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: no renderer (is a DRM node available?)");
+		wlr_log(WLR_ERROR, "umbrella: no renderer (is a DRM node available?)");
 		goto error_backend;
 	}
 	wlr_renderer_init_wl_display(wm.renderer, wm.display);
@@ -238,11 +238,11 @@ int main(int argc, char **argv) {
 	// `animate` refuses instead of drawing nothing.
 	if (wlr_renderer_is_gles2(wm.renderer)) {
 		wm.animation_shader = wlr_fx_effect_shader_create(wm.renderer,
-			FX_EFFECT_WINDOW, animation_source, "fx-test: open");
+			FX_EFFECT_WINDOW, animation_source, "umbrella: open");
 		wm.animation_close_shader = wlr_fx_effect_shader_create(wm.renderer,
-			FX_EFFECT_WINDOW, animation_close_source, "fx-test: close");
+			FX_EFFECT_WINDOW, animation_close_source, "umbrella: close");
 		if (wm.animation_shader == NULL || wm.animation_close_shader == NULL) {
-			wlr_log(WLR_ERROR, "fx-test: the animations' programs did not "
+			wlr_log(WLR_ERROR, "umbrella: the animations' programs did not "
 				"build");
 			goto error_renderer;
 		}
@@ -253,7 +253,7 @@ int main(int argc, char **argv) {
 
 	wm.allocator = wlr_allocator_autocreate(wm.backend, wm.renderer);
 	if (wm.allocator == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create the allocator");
+		wlr_log(WLR_ERROR, "umbrella: cannot create the allocator");
 		goto error_renderer;
 	}
 
@@ -262,7 +262,7 @@ int main(int argc, char **argv) {
 	struct wlr_compositor *compositor = wlr_compositor_create(wm.display, 6,
 		wm.renderer);
 	if (compositor == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create wl_compositor");
+		wlr_log(WLR_ERROR, "umbrella: cannot create wl_compositor");
 		goto error_allocator;
 	}
 
@@ -270,7 +270,7 @@ int main(int argc, char **argv) {
 	// make a subsurface, and the scene's subsurface trees never have anything to
 	// draw (`--subsurface` on the test client, and a card has to cover them)
 	if (wlr_subcompositor_create(wm.display) == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create wl_subcompositor");
+		wlr_log(WLR_ERROR, "umbrella: cannot create wl_subcompositor");
 		goto error_allocator;
 	}
 
@@ -286,7 +286,7 @@ int main(int argc, char **argv) {
 	wm.output_layout = wlr_output_layout_create(wm.display);
 	wm.scene = wlr_scene_create();
 	if (wm.output_layout == NULL || wm.scene == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create the scene");
+		wlr_log(WLR_ERROR, "umbrella: cannot create the scene");
 		goto error_allocator;
 	}
 	wm.scene_layout = wlr_scene_attach_output_layout(wm.scene, wm.output_layout);
@@ -297,14 +297,14 @@ int main(int argc, char **argv) {
 	for (int i = 0; i <= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; i++) {
 		wm.layer_trees[i] = wlr_scene_tree_create(&wm.scene->tree);
 		if (wm.layer_trees[i] == NULL) {
-			wlr_log(WLR_ERROR, "fx-test: cannot create the layer trees");
+			wlr_log(WLR_ERROR, "umbrella: cannot create the layer trees");
 			goto error_allocator;
 		}
 	}
 
 	wm.seat = wlr_seat_create(wm.display, "seat0");
 	if (wm.seat == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create the seat");
+		wlr_log(WLR_ERROR, "umbrella: cannot create the seat");
 		goto error_allocator;
 	}
 	if (!wm_mode) {
@@ -339,7 +339,7 @@ int main(int argc, char **argv) {
 
 	struct wlr_xdg_shell *xdg_shell = wlr_xdg_shell_create(wm.display, 6);
 	if (xdg_shell == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create xdg-shell");
+		wlr_log(WLR_ERROR, "umbrella: cannot create xdg-shell");
 		goto error_allocator;
 	}
 	wm.new_toplevel.notify = handle_new_toplevel;
@@ -348,13 +348,13 @@ int main(int argc, char **argv) {
 
 	// Server-side decorations, both protocols. xdg-decoration is the one foot
 	// and alacritty speak; GTK never adopted it and asks through the obsolete
-	// KDE protocol instead, which is why both are here (see docs/new-wm.md). The
+	// KDE protocol instead, which is why both are here (see docs/wet-wm.md). The
 	// KDE one has no answer to give: its default mode is what a client is told
 	// when it creates the object, and a later request from the client is what
 	// the client gets.
 	wm.decoration_manager = wlr_xdg_decoration_manager_v1_create(wm.display, 1);
 	if (wm.decoration_manager == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create the decoration manager");
+		wlr_log(WLR_ERROR, "umbrella: cannot create the decoration manager");
 		goto error_allocator;
 	}
 	wm.new_decoration.notify = handle_new_decoration;
@@ -362,7 +362,7 @@ int main(int argc, char **argv) {
 		&wm.new_decoration);
 	wm.kde_decoration_manager = wlr_server_decoration_manager_create(wm.display);
 	if (wm.kde_decoration_manager == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create the KDE decoration manager");
+		wlr_log(WLR_ERROR, "umbrella: cannot create the KDE decoration manager");
 		goto error_allocator;
 	}
 	wlr_server_decoration_manager_set_default_mode(wm.kde_decoration_manager,
@@ -373,7 +373,7 @@ int main(int argc, char **argv) {
 	struct wlr_layer_shell_v1 *layer_shell = wlr_layer_shell_v1_create(wm.display,
 		4);
 	if (layer_shell == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create the layer shell");
+		wlr_log(WLR_ERROR, "umbrella: cannot create the layer shell");
 		goto error_allocator;
 	}
 	wm.new_layer_surface.notify = handle_new_layer_surface;
@@ -385,7 +385,7 @@ int main(int argc, char **argv) {
 	// (surface_blur_region()); F3 is wlroots doing it for the common case.
 	if (wlr_ext_background_effect_manager_v1_create(wm.display, 1,
 			EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create the background-effect manager");
+		wlr_log(WLR_ERROR, "umbrella: cannot create the background-effect manager");
 		goto error_allocator;
 	}
 
@@ -398,7 +398,7 @@ int main(int argc, char **argv) {
 	// checks for the two together ("compositor does not implement fractional
 	// scaling" when either is missing)
 	if (wlr_viewporter_create(wm.display) == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create the viewporter");
+		wlr_log(WLR_ERROR, "umbrella: cannot create the viewporter");
 		goto error_allocator;
 	}
 
@@ -409,19 +409,19 @@ int main(int argc, char **argv) {
 	// The keys, the gaps and the effects: defaults, then whatever the config
 	// file says. Here rather than earlier because applying them touches the
 	// scene and asks the renderer what it can animate, and rather than by a
-	// caller so that `new-wm` with no arguments is the compositor the file
+	// caller so that `wet` with no arguments is the compositor the file
 	// describes
 	config_start(&wm);
 	// After it: the stamp the watcher compares against is the one this read left
 	config_watch_start(&wm);
 
 	if (wm_mode && !wm_input_init(&wm)) {
-		wlr_log(WLR_ERROR, "fx-test: cannot set up the input");
+		wlr_log(WLR_ERROR, "umbrella: cannot set up the input");
 		goto error_allocator;
 	}
 
 	if (!wlr_backend_start(wm.backend)) {
-		wlr_log(WLR_ERROR, "fx-test: the backend did not start");
+		wlr_log(WLR_ERROR, "umbrella: the backend did not start");
 		goto error_allocator;
 	}
 
@@ -430,25 +430,25 @@ int main(int argc, char **argv) {
 	// looks broken on a compositor that is working. The devices are announced
 	// during `wlr_backend_start()`, so this is the first moment it is known.
 	if (wm_mode && wl_list_empty(&wm.keyboards)) {
-		wlr_log(WLR_ERROR, "fx-test: no keyboard: WLR_BACKENDS names the "
+		wlr_log(WLR_ERROR, "umbrella: no keyboard: WLR_BACKENDS names the "
 			"backends to create, so it needs libinput as well "
 			"(WLR_BACKENDS=drm,libinput)");
 	}
 
 	// A session: the channel is not the one the tests drive, so a compositor a
 	// scenario runs and one you use do not fight over the same socket
-	const char *control_path = getenv("FX_TEST_CONTROL");
+	const char *control_path = getenv("UMBRELLA_CONTROL");
 	char wm_control_path[256];
 	if (control_path == NULL && wm_mode) {
 		const char *runtime = getenv("XDG_RUNTIME_DIR");
-		snprintf(wm_control_path, sizeof(wm_control_path), "%s/fx-test-wm.sock",
+		snprintf(wm_control_path, sizeof(wm_control_path), "%s/umbrella-wm.sock",
 			runtime != NULL ? runtime : "/tmp");
 		control_path = wm_control_path;
 	}
 	wm.control = control_create(wm.display,
 		control_path != NULL ? control_path : DEFAULT_CONTROL);
 	if (wm.control == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot start the control channel");
+		wlr_log(WLR_ERROR, "umbrella: cannot start the control channel");
 		goto error_allocator;
 	}
 	control_add_command(wm.control, "outputs", cmd_outputs, &wm);
@@ -513,27 +513,27 @@ int main(int argc, char **argv) {
 	// A session's backend brings its own, drawn in a window or on a connector
 	if (!wm_mode) {
 		struct wlr_output *wlr_output = wlr_headless_add_output(wm.backend,
-			env_int("FX_TEST_WIDTH", DEFAULT_WIDTH),
-			env_int("FX_TEST_HEIGHT", DEFAULT_HEIGHT));
+			env_int("UMBRELLA_WIDTH", DEFAULT_WIDTH),
+			env_int("UMBRELLA_HEIGHT", DEFAULT_HEIGHT));
 		if (wlr_output == NULL) {
-			wlr_log(WLR_ERROR, "fx-test: cannot create the headless output");
+			wlr_log(WLR_ERROR, "umbrella: cannot create the headless output");
 			goto error_allocator;
 		}
 	}
 
 	const char *socket = wl_display_add_socket_auto(wm.display);
 	if (socket == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create the wayland socket");
+		wlr_log(WLR_ERROR, "umbrella: cannot create the wayland socket");
 		goto error_allocator;
 	}
 	// A client started from here connects to this compositor, also when it was
 	// started inside another session and inherited that one's socket name
 	if (setenv("WAYLAND_DISPLAY", socket, 1) != 0) {
-		wlr_log(WLR_ERROR, "fx-test: cannot set WAYLAND_DISPLAY");
+		wlr_log(WLR_ERROR, "umbrella: cannot set WAYLAND_DISPLAY");
 		goto error_allocator;
 	}
 	// The harness reads this line to know where to connect
-	printf("fx-test: wayland %s, control %s\n", socket,
+	printf("umbrella: wayland %s, control %s\n", socket,
 		control_get_socket_path(wm.control));
 	fflush(stdout);
 

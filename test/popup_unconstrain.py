@@ -21,7 +21,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel, region_pixels
 
@@ -51,8 +51,8 @@ def main():
     # The defaults, and the session's own file kept out of the run: the layout
     # is float, so `move` is where the window stays
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = os.path.join(directory, "config")
-    with open(os.environ["NEW_WM_CONFIG"], "w") as file:
+    os.environ["WET_CONFIG"] = os.path.join(directory, "config")
+    with open(os.environ["WET_CONFIG"], "w") as file:
         file.write("# the defaults: floating windows\n")
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:

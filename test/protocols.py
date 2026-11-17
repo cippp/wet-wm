@@ -48,7 +48,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 
 EXE = os.path.abspath(sys.argv[1])
@@ -74,8 +74,8 @@ def globals_seen(compositor):
     """The interface names the test client was offered, in registry order."""
     with open(compositor.log_path, "r", errors="replace") as log:
         lines = [line for line in log.read().splitlines()
-                 if "fx-test: global " in line]
-    return [line.split("fx-test: global ", 1)[1].split()[0] for line in lines]
+                 if "umbrella: global " in line]
+    return [line.split("umbrella: global ", 1)[1].split()[0] for line in lines]
 
 
 def focused(compositor):
@@ -104,7 +104,7 @@ def main():
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write(CONFIG)
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         # Red first: it is the window that will be activated *from*, and the one

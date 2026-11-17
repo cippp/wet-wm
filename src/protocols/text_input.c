@@ -72,7 +72,7 @@ void text_input_set_focus(struct wm *wm, struct wlr_surface *surface) {
 bool text_input_init(struct wm *wm) {
 	wm->text_input.manager = wlr_text_input_manager_v3_create(wm->display);
 	if (wm->text_input.manager == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create text-input-v3");
+		wlr_log(WLR_ERROR, "umbrella: cannot create text-input-v3");
 		return false;
 	}
 	return true;

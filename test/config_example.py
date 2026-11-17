@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`config.example` is every key with its default, and it has to stay readable.
 
-The file is what a person copies to `~/.config/new-wm/config`, so a key that was
+The file is what a person copies to `~/.config/wet/config`, so a key that was
 renamed, a duplicate binding, or a value the parser refuses would be the first
 thing every new session reports. This scenario reads the shipped file, takes out
 the two kinds of line that would act on the machine it runs on (`exec`, which
@@ -22,7 +22,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 
 EXE = os.path.abspath(sys.argv[1])
@@ -55,7 +55,7 @@ def main():
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write(example_lines(EXAMPLE))
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     # The log is read as it is written, so the compositor's start-up lines are
     # already there when the first frame is drawn
@@ -66,7 +66,7 @@ def main():
             compositor.ok("settle")
             with open(compositor.log_path, "r", errors="replace") as file:
                 log = file.read()
-            if "new-wm: config" in log:
+            if "wet: config" in log:
                 break
         else:
             raise fx.ScenarioError("the config was never read")
@@ -74,7 +74,7 @@ def main():
         if "config from" not in log:
             raise fx.ScenarioError("the example was not taken: %s"
                                    % [line for line in log.splitlines()
-                                      if "new-wm: config" in line])
+                                      if "wet: config" in line])
         for line in log.splitlines():
             if "was already bound" in line or "keeping the defaults" in line:
                 raise fx.ScenarioError("the example has a line the parser "

@@ -4,7 +4,7 @@
 Every other scenario drives the fixture, which is the headless backend and the
 control channel — no input, no output of its own, no session code path. This one
 starts the compositor the way a session does and puts it inside another one: a
-headless `new-wm` is the parent, and the compositor under test is a window in it,
+headless `wet` is the parent, and the compositor under test is a window in it,
 with `WLR_BACKENDS=wayland`.
 
 That checks the parts the fixture never reaches: the backend autocreate taking a
@@ -32,7 +32,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel, pixel, read_ppm
 
@@ -85,7 +85,7 @@ def main():
     parent_config = os.path.join(directory, "parent-config")
     with open(parent_config, "w") as file:
         file.write("# the defaults: one floating window, no exec\n")
-    os.environ["NEW_WM_CONFIG"] = parent_config
+    os.environ["WET_CONFIG"] = parent_config
 
     # The parent is the fixture: headless, so this can run on a machine with no
     # seat and nothing appears on a person's screen
@@ -96,8 +96,8 @@ def main():
             "XDG_RUNTIME_DIR": parent.runtime,
             "WAYLAND_DISPLAY": wayland_socket(parent),
             "WLR_BACKENDS": "wayland",
-            "FX_TEST_CONTROL": nested_control,
-            "NEW_WM_CONFIG": config,
+            "UMBRELLA_CONTROL": nested_control,
+            "WET_CONFIG": config,
         })
         nested_log = open(os.path.join(directory, "nested.log"), "wb")
         nested = subprocess.Popen([EXE], env=env, stdout=nested_log,

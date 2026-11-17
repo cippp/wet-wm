@@ -1,15 +1,15 @@
-# new-wm's config file: everything the compositor can be told without a
+# wet's config file: everything the compositor can be told without a
 # recompile. Every value here is a default or an example; a file only has to
 # name what it changes. Saving the file is enough: it is read again a second
 # later (and `reload`, or `bind super+r = reload`, reads it at once).
 #
 # Where it goes (the first one that exists is used):
-#   $NEW_WM_CONFIG
-#   $XDG_CONFIG_HOME/new-wm/config
-#   $HOME/.config/new-wm/config
+#   $WET_CONFIG
+#   $XDG_CONFIG_HOME/wet/config
+#   $HOME/.config/wet/config
 #
-#   mkdir -p ~/.config/new-wm
-#   cp config.example ~/.config/new-wm/config
+#   mkdir -p ~/.config/wet
+#   cp config.example ~/.config/wet/config
 #
 # The format is `key = value`, one per line, `#` for a comment. An unknown key
 # or a value of the wrong shape is an error naming the line, and a file that

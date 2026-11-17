@@ -11,8 +11,8 @@
  * it is: a half-applied config is a state nobody can reason about, and `reload`
  * is exactly when a person is editing it.
  *
- * Path: $NEW_WM_CONFIG if it is set, else $XDG_CONFIG_HOME/new-wm/config, else
- * $HOME/.config/new-wm/config. A missing file is not an error — the defaults are
+ * Path: $WET_CONFIG if it is set, else $XDG_CONFIG_HOME/wet/config, else
+ * $HOME/.config/wet/config. A missing file is not an error — the defaults are
  * a working compositor — and it is not created either.
  */
 
@@ -49,10 +49,10 @@ static void warnings_log(const struct warnings *warnings) {
 		return;
 	}
 	for (int i = 0; i < warnings->count; i++) {
-		wlr_log(WLR_ERROR, "new-wm: config: %s", warnings->text[i]);
+		wlr_log(WLR_ERROR, "wet: config: %s", warnings->text[i]);
 	}
 	if (warnings->dropped > 0) {
-		wlr_log(WLR_ERROR, "new-wm: config: and %d more like it",
+		wlr_log(WLR_ERROR, "wet: config: and %d more like it",
 			warnings->dropped);
 	}
 }
@@ -124,7 +124,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// a config that asks for one where there is none keeps the compositor
 	// working and says so, instead of refusing the whole file
 	if (config->animations_ms > 0 && !wm->animation_supported) {
-		wlr_log(WLR_INFO, "new-wm: animations = %d ignored, the renderer has "
+		wlr_log(WLR_INFO, "wet: animations = %d ignored, the renderer has "
 			"no animation pass", config->animations_ms);
 		wm->animations_ms = 0;
 	} else {
@@ -219,7 +219,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 		// A failed decode leaves the colour it started from: the picture is
 		// reported, the screen is not left black
 		if (!background_image(&next, setting->path, detail, sizeof(detail))) {
-			wlr_log(WLR_ERROR, "new-wm: background: %s", detail);
+			wlr_log(WLR_ERROR, "wet: background: %s", detail);
 		}
 		break;
 	}
@@ -248,7 +248,7 @@ void config_start(struct wm *wm) {
 	// The env string has no path: the log says where the settings came from,
 	// and the watcher and the stamp stay out of it
 	snprintf(wm->config_path, sizeof(wm->config_path), "%s",
-			location.inline_text ? "$NEW_WM_CONFIG" : location.text);
+			location.inline_text ? "$WET_CONFIG" : location.text);
 
 	struct config config;
 	config_defaults(&config);
@@ -257,14 +257,14 @@ void config_start(struct wm *wm) {
 		char err[256];
 		if (config_parse_location(&location, &config, err, sizeof(err),
 				&warnings)) {
-			wlr_log(WLR_INFO, "new-wm: config from %s", wm->config_path);
+			wlr_log(WLR_INFO, "wet: config from %s", wm->config_path);
 			// Only a source that is taken, so that a rejected one does not
 			// report warnings about a config nobody has
 			warnings_log(&warnings);
 		} else if (strstr(err, "cannot open") == NULL) {
 			// Missing is the normal case; unreadable is worth saying out loud
-			wlr_log(WLR_ERROR, "new-wm: %s", err);
-			wlr_log(WLR_ERROR, "new-wm: keeping the defaults");
+			wlr_log(WLR_ERROR, "wet: %s", err);
+			wlr_log(WLR_ERROR, "wet: keeping the defaults");
 			config_defaults(&config);
 		}
 	}
@@ -318,7 +318,7 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
 	struct config_location location;
 	config_location_get(&location);
 	if (location.text[0] == '\0') {
-		snprintf(err, errlen, "no config: $NEW_WM_CONFIG and "
+		snprintf(err, errlen, "no config: $WET_CONFIG and "
 			"$XDG_CONFIG_HOME are empty");
 		return false;
 	}
@@ -357,7 +357,7 @@ static int config_watch_tick(void *data) {
 	}
 	char err[256] = "";
 	if (!config_reload(wm, err, sizeof(err))) {
-		wlr_log(WLR_ERROR, "new-wm: config changed, keeping what is on "
+		wlr_log(WLR_ERROR, "wet: config changed, keeping what is on "
 			"screen: %s", err);
 	}
 	return 0;
@@ -373,7 +373,7 @@ void config_watch_start(struct wm *wm) {
 	struct wl_event_loop *loop = wl_display_get_event_loop(wm->display);
 	wm->config_watch = wl_event_loop_add_timer(loop, config_watch_tick, wm);
 	if (wm->config_watch == NULL) {
-		wlr_log(WLR_ERROR, "new-wm: cannot watch %s, `reload` still works",
+		wlr_log(WLR_ERROR, "wet: cannot watch %s, `reload` still works",
 			wm->config_path);
 		return;
 	}

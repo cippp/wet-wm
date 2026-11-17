@@ -30,14 +30,14 @@ static void handle_ring(struct wl_listener *listener, void *data) {
 	struct client *client = toplevel != NULL
 		? client_for_toplevel(system_bell->wm, toplevel) : NULL;
 
-	wlr_log(WLR_DEBUG, "fx-test: bell rung by client %d",
+	wlr_log(WLR_DEBUG, "umbrella: bell rung by client %d",
 		client != NULL ? client->id : 0);
 }
 
 bool system_bell_init(struct wm *wm) {
 	wm->system_bell.manager = wlr_xdg_system_bell_v1_create(wm->display, 1);
 	if (wm->system_bell.manager == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: cannot create xdg-system-bell");
+		wlr_log(WLR_ERROR, "umbrella: cannot create xdg-system-bell");
 		return false;
 	}
 	wm->system_bell.wm = wm;

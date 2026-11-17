@@ -25,7 +25,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel
 
@@ -67,7 +67,7 @@ def settle(compositor, frames=1):
 
 def main():
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = write_config(directory, [
+    os.environ["WET_CONFIG"] = write_config(directory, [
         "# the defaults, and the blur the file cannot say",
         "blur = 2 4",
     ])

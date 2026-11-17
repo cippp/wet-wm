@@ -1248,7 +1248,7 @@ static bool line_parse(char *line, int number, struct config *config,
 }
 
 /* The entries as text: a line each, and with `semicolons` a `;` ends one too,
- * which is the form `NEW_WM_CONFIG` takes on one line. A value cannot contain a
+ * which is the form `WET_CONFIG` takes on one line. A value cannot contain a
  * `;` in that form, which is what the docs say and why a command belongs in the
  * file. */
 static bool text_parse(const char *text, bool semicolons, struct config *config,
@@ -1313,14 +1313,14 @@ bool config_parse_text(const char *text, struct config *config, char *err,
 	return text_parse(text, false, config, err, errlen, warnings);
 }
 
-/* Where the runtime config comes from. `NEW_WM_CONFIG`, when it is set, is the
+/* Where the runtime config comes from. `WET_CONFIG`, when it is set, is the
  * whole runtime layer — the entries themselves, or the path they are in, decided
  * by the first character and by whether there is anything to assign — so a test
  * cannot inherit the user's file. Without it, the XDG location. */
 void config_location_get(struct config_location *location) {
 	location->inline_text = false;
 	location->text[0] = '\0';
-	const char *env = getenv("NEW_WM_CONFIG");
+	const char *env = getenv("WET_CONFIG");
 	if (env != NULL) {
 		bool path = env[0] == '/' || env[0] == '.' || env[0] == '~'
 			|| strchr(env, '=') == NULL;
@@ -1331,11 +1331,11 @@ void config_location_get(struct config_location *location) {
 	const char *xdg = getenv("XDG_CONFIG_HOME");
 	const char *home = getenv("HOME");
 	if (xdg != NULL && *xdg != '\0') {
-		snprintf(location->text, sizeof(location->text), "%s/new-wm/config",
+		snprintf(location->text, sizeof(location->text), "%s/wet/config",
 				xdg);
 	} else if (home != NULL && *home != '\0') {
 		snprintf(location->text, sizeof(location->text),
-				"%s/.config/new-wm/config", home);
+				"%s/.config/wet/config", home);
 	}
 }
 
@@ -1424,9 +1424,9 @@ static void dump_origin(FILE *out, const struct config *config,
 
 void config_dump(const struct config *config,
 		const struct config_location *location, FILE *out) {
-	fprintf(out, "# new-wm: the config as it is in effect\n");
+	fprintf(out, "# wet: the config as it is in effect\n");
 	if (location != NULL) {
-		const char *source = location->inline_text ? "$NEW_WM_CONFIG"
+		const char *source = location->inline_text ? "$WET_CONFIG"
 			: (location->text[0] != '\0' ? location->text
 				: "none, the compiled defaults");
 		fprintf(out, "# source: %s\n", source);

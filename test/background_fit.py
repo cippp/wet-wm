@@ -29,7 +29,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel
 
@@ -91,7 +91,7 @@ def main():
     small = os.path.join(directory, "small.png")
     bands(wide, 400, 100)
     bands(small, 32, 8)
-    os.environ["NEW_WM_CONFIG"] = config
+    os.environ["WET_CONFIG"] = config
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         # contain: 800x200 in the middle of a 600 px tall screen

@@ -29,7 +29,7 @@ static const char *write_file(const char *name, const char *text) {
 	static char paths[8][256];
 	static int index;
 	char *path = paths[index++ % 8];
-	snprintf(path, 256, "/tmp/new-wm-config-test-%d-%s", getpid(), name);
+	snprintf(path, 256, "/tmp/wet-config-test-%d-%s", getpid(), name);
 	FILE *file = fopen(path, "w");
 	if (file == NULL) {
 		fprintf(stderr, "config: cannot write %s\n", path);
@@ -487,13 +487,13 @@ static void test_dump_round_trip(void) {
 	}
 	struct config_location location = {
 		.inline_text = true,
-		.text = "$NEW_WM_CONFIG",
+		.text = "$WET_CONFIG",
 	};
 	config_dump(&parsed, &location, stream);
 	fclose(stream);
 
 	CHECK("the dump names its source", dumped != NULL
-			&& strstr(dumped, "# source: $NEW_WM_CONFIG") != NULL);
+			&& strstr(dumped, "# source: $WET_CONFIG") != NULL);
 	CHECK("the dump says which line a key came from", dumped != NULL
 			&& strstr(dumped, "# line 1") != NULL);
 
@@ -533,34 +533,34 @@ static void test_dump_round_trip(void) {
 static void test_location(void) {
 	struct config_location location;
 
-	setenv("NEW_WM_CONFIG", "gaps = 4;WM[snap] = 8", 1);
+	setenv("WET_CONFIG", "gaps = 4;WM[snap] = 8", 1);
 	config_location_get(&location);
 	CHECK("an env with an `=` is the inline form", location.inline_text);
 	CHECK("the inline form keeps the entries", strcmp(location.text,
 			"gaps = 4;WM[snap] = 8") == 0);
 
-	setenv("NEW_WM_CONFIG", "/tmp/some/config", 1);
+	setenv("WET_CONFIG", "/tmp/some/config", 1);
 	config_location_get(&location);
 	CHECK("a path is a path", !location.inline_text
 			&& strcmp(location.text, "/tmp/some/config") == 0);
 
-	setenv("NEW_WM_CONFIG", "./config", 1);
+	setenv("WET_CONFIG", "./config", 1);
 	config_location_get(&location);
 	CHECK("a relative path is a path", !location.inline_text);
 
-	setenv("NEW_WM_CONFIG", "~/config", 1);
+	setenv("WET_CONFIG", "~/config", 1);
 	config_location_get(&location);
 	CHECK("a tilde path is a path", !location.inline_text);
 
-	setenv("NEW_WM_CONFIG", "/tmp/new-wm-no-such-file", 1);
+	setenv("WET_CONFIG", "/tmp/wet-no-such-file", 1);
 	config_location_get(&location);
 	CHECK("a path with no `=` is a path", !location.inline_text);
 
-	unsetenv("NEW_WM_CONFIG");
+	unsetenv("WET_CONFIG");
 	setenv("XDG_CONFIG_HOME", "/tmp/xdg", 1);
 	config_location_get(&location);
 	CHECK("without the env, the XDG location", !location.inline_text
-			&& strcmp(location.text, "/tmp/xdg/new-wm/config") == 0);
+			&& strcmp(location.text, "/tmp/xdg/wet/config") == 0);
 }
 
 /* The inline form from the browser of a test: `;` or a newline between entries,

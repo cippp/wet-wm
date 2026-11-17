@@ -507,7 +507,7 @@ static void output_enable(struct wm *wm, struct output *output) {
 	// rate is set here rather than trusted from it — 60 Hz is wlroots' own
 	// fallback, and clients see a mode they can use.
 	if (!wlr_output_commit_state(wlr_output, &state)) {
-		wlr_log(WLR_ERROR, "fx-test: cannot enable the output %s",
+		wlr_log(WLR_ERROR, "umbrella: cannot enable the output %s",
 			wlr_output->name);
 		if (wm->wm_mode) {
 			// The one thing that fails here on a real panel and is not a mode
@@ -515,7 +515,7 @@ static void output_enable(struct wm *wm, struct output *output) {
 			// master, which is EACCES behind wlroots' `Swapchain ... failed
 			// test`. Worth naming, because the compositor looks like it cannot
 			// modeset when the card is simply held by a console on the VT.
-			wlr_log(WLR_ERROR, "fx-test: if the log says `Atomic commit "
+			wlr_log(WLR_ERROR, "umbrella: if the log says `Atomic commit "
 				"failed: Permission denied`, another process holds the "
 				"card (a console on this VT, or another compositor): "
 				"`fuser -v /dev/dri/card*` says who");
@@ -530,7 +530,7 @@ bool output_set_off(struct wm *wm, struct output *output, bool off) {
 	}
 	if (off) {
 		if (monitor_off_refused(outputs_active(wm))) {
-			wlr_log(WLR_INFO, "new-wm: %s stays on: it is the only screen",
+			wlr_log(WLR_INFO, "wet: %s stays on: it is the only screen",
 				output->wlr_output->name);
 			return false;
 		}
@@ -546,7 +546,7 @@ bool output_set_off(struct wm *wm, struct output *output, bool off) {
 		wlr_output_state_init(&state);
 		wlr_output_state_set_enabled(&state, false);
 		if (!wlr_output_commit_state(output->wlr_output, &state)) {
-			wlr_log(WLR_ERROR, "new-wm: cannot switch off the output %s",
+			wlr_log(WLR_ERROR, "wet: cannot switch off the output %s",
 				output->wlr_output->name);
 		}
 		wlr_output_state_finish(&state);
@@ -560,7 +560,7 @@ bool output_set_off(struct wm *wm, struct output *output, bool off) {
 	output->off = false;
 	if (!output_attach(wm, output)) {
 		output->off = true;
-		wlr_log(WLR_ERROR, "new-wm: cannot bring the output %s back",
+		wlr_log(WLR_ERROR, "wet: cannot bring the output %s back",
 			output->wlr_output->name);
 		return false;
 	}
@@ -600,7 +600,7 @@ static void outputs_revive(struct wm *wm) {
 		if (!output->off) {
 			continue;
 		}
-		wlr_log(WLR_INFO, "new-wm: %s comes back: nothing else is drawing",
+		wlr_log(WLR_INFO, "wet: %s comes back: nothing else is drawing",
 			output->wlr_output->name);
 		output_set_off(wm, output, false);
 		return;
@@ -671,7 +671,7 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	// panel goes dark when another one is added (monitors_off_apply below)
 	if (monitor_off_named(wm, wlr_output->name) && outputs_active_other(wm, output) > 0) {
 		output->off = true;
-		wlr_log(WLR_INFO, "new-wm: %s starts off: the config or `monitor off` "
+		wlr_log(WLR_INFO, "wet: %s starts off: the config or `monitor off` "
 			"said so", wlr_output->name);
 		// The panel has to go dark here too, and not only leave the layout: an
 		// output that was never enabled by this session is still scanning out
@@ -683,7 +683,7 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 		wlr_output_state_init(&state);
 		wlr_output_state_set_enabled(&state, false);
 		if (!wlr_output_commit_state(wlr_output, &state)) {
-			wlr_log(WLR_ERROR, "new-wm: cannot switch off the output %s",
+			wlr_log(WLR_ERROR, "wet: cannot switch off the output %s",
 				wlr_output->name);
 		}
 		wlr_output_state_finish(&state);

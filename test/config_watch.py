@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The config file, read again when it is edited — without `reload`.
 
-A person edits `~/.config/new-wm/config` in one window and watches the
+A person edits `~/.config/wet/config` in one window and watches the
 compositor in another; asking them to remember a key as well is the kind of thing
 a config file exists to avoid. Nothing here sends `reload`: every change below is
 a write to the file, and the screen has to follow.
@@ -26,7 +26,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import check_pixel, pixel
 
@@ -72,7 +72,7 @@ def main():
     path = os.path.join(directory, "config")
 
     write(path, "background = ff0000\n")
-    os.environ["NEW_WM_CONFIG"] = path
+    os.environ["WET_CONFIG"] = path
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         frame = pump(compositor, "the colour the compositor started with", RED)

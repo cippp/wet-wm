@@ -204,7 +204,7 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	// tiling order where the file asks for it
 	client_attach(client->wm, client);
 	// A buffer is what gives the surface a size, and the effects are sized from it
-	wlr_log(WLR_DEBUG, "fx-test: client %d mapped (%dx%d)", client->id,
+	wlr_log(WLR_DEBUG, "umbrella: client %d mapped (%dx%d)", client->id,
 		client->toplevel->base->surface->current.width,
 		client->toplevel->base->surface->current.height);
 	client->mapped = true;
@@ -374,7 +374,7 @@ struct client *client_for_toplevel(struct wm *wm,
  * side, so the window gives up its title bar and the border around the box is the
  * only frame. What the client paints then is the window itself, which is what
  * makes a border at the box edge visible instead of buried under the client's own
- * frame (docs/new-wm.md).
+ * frame (docs/wet-wm.md).
  *
  * The answer cannot be given when the decoration is created. foot and alacritty
  * ask before their first commit, the surface is not initialized then, and
@@ -388,7 +388,7 @@ void client_apply_decoration_mode(struct client *client) {
 	}
 	client->decoration_mode = wlr_xdg_toplevel_decoration_v1_set_mode(
 		client->decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
-	wlr_log(WLR_DEBUG, "fx-test: client %d: decorations server side", client->id);
+	wlr_log(WLR_DEBUG, "umbrella: client %d: decorations server side", client->id);
 }
 
 /* data is NULL here: wlroots emits request_mode with no argument, so the
@@ -419,7 +419,7 @@ void handle_new_decoration(struct wl_listener *listener, void *data) {
 
 	struct client *client = client_for_toplevel(wm, decoration->toplevel);
 	if (client == NULL) {
-		wlr_log(WLR_ERROR, "fx-test: a decoration for an unknown toplevel");
+		wlr_log(WLR_ERROR, "umbrella: a decoration for an unknown toplevel");
 		return;
 	}
 	client->decoration = decoration;
@@ -658,7 +658,7 @@ void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	// the preferred scale asks for
 	notify_preferred_scale(wm, toplevel->base->surface);
 
-	wlr_log(WLR_DEBUG, "fx-test: client %d", client->id);
+	wlr_log(WLR_DEBUG, "umbrella: client %d", client->id);
 
 	if (!wm->spawn_pending) {
 		return;

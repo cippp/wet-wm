@@ -43,7 +43,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "fx-test", "test"))
+                                "..", "..", "umbrella", "test"))
 import fxscenario as fx
 from fxscenario import pixel
 
@@ -115,7 +115,7 @@ def log_text(compositor):
 
 def main():
     directory = tempfile.mkdtemp()
-    os.environ["NEW_WM_CONFIG"] = write_config(directory, CONFIG)
+    os.environ["WET_CONFIG"] = write_config(directory, CONFIG)
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok("settle")
@@ -225,7 +225,7 @@ def main():
 
     # A rule that says neither what to match nor what to do: the file is refused,
     # defaults or not, and the refusal names the shape
-    os.environ["NEW_WM_CONFIG"] = write_config(directory, BROKEN)
+    os.environ["WET_CONFIG"] = write_config(directory, BROKEN)
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok("settle")
         text = log_text(compositor)
