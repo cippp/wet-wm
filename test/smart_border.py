@@ -148,8 +148,10 @@ def main():
 
         # The file turns the option off: the lone window is framed again, insets
         # and all, which is the picture this compositor drew before the option
-        # existed
+        # existed. A save is followed by `reload`: the config file is not the
+        # watched one
         write_config(path, CONFIG + "smart_border = 0\n")
+        compositor.ok("reload")
         # The wait is on the bottom ring and not the top one: the top of the
         # frame is drawn for the box the window had before the reload too (a
         # strip at y=0 is a strip at y=0 whether the window is inset or not),

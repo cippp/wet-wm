@@ -19,10 +19,10 @@ void wm_fini(struct wm *wm) {
 		wl_list_remove(&fading->link);
 		free(fading);
 	}
-	if (wm->config_watch != NULL) {
+	if (wm->settings_watch != NULL) {
 		// The source belongs to the display's loop, so it goes before the loop
-		wl_event_source_remove(wm->config_watch);
-		wm->config_watch = NULL;
+		wl_event_source_remove(wm->settings_watch);
+		wm->settings_watch = NULL;
 	}
 	if (wm->new_output_added) {
 		wl_list_remove(&wm->new_output.link);
@@ -422,8 +422,6 @@ int main(int argc, char **argv) {
 	// caller so that `wet` with no arguments is the compositor the file
 	// describes
 	config_start(&wm);
-	// After it: the stamp the watcher compares against is the one this read left
-	config_watch_start(&wm);
 
 	if (wm_mode && !wm_input_init(&wm)) {
 		wlr_log(WLR_ERROR, "wet: cannot set up the input");

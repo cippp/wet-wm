@@ -145,8 +145,10 @@ def main():
         # gradient is measured against the same box, so it still runs bottom to
         # top — and the outer corner is a piece of wallpaper, not of the ring.
         # The corner is what waits for the reload: a red bottom is what the
-        # square ring already had
+        # square ring already had. The config file is not watched — the live one
+        # is $XDG_RUNTIME_DIR/wet/settings — so the save is followed by the key
         write_config(path, ROUNDED)
+        compositor.ok("reload")
         frame = pump_near(compositor, 2, 2, BACKGROUND, TOLERANCE,
                           "the rounded outer corner", timeout=15)
         check_near(frame, WIDTH // 2, HEIGHT - 10, RED, END_TOLERANCE,

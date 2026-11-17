@@ -88,6 +88,11 @@ D-Bus-activated clients start without `WAYLAND_DISPLAY` and cannot connect.
 One plain-text file, read at startup and again on `reload`:
 
 - `~/.config/wet/config`, or `$WET_CONFIG` when it is set.
+- `$XDG_RUNTIME_DIR/wet/settings` is the **live** one: the config in effect, in
+  the same syntax, written by the compositor and read back a second after you
+  save it. Edit that file to watch blur, gaps or a binding change while the
+  session runs — no `reload`, no restart. Saving `~/.config/wet/config` changes
+  nothing until a `reload`; that is the file the session starts from.
 - `config.example` is the whole vocabulary, commented; a scenario
   (`test/config_example.py`) keeps it honest, so every key in it is a key the
   parser takes.

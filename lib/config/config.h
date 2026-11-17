@@ -3,8 +3,10 @@
  *
  * This is the part of the config that is a transformation — text to `struct
  * config` — and nothing else. Applying the result to a running compositor
- * (`config_apply()`), reading the file again on `reload`, watching it for edits
- * and logging the warnings stay in `src/config.c`: they need `struct wm`, and the
+ * (`config_apply()`), reading the file again on `reload`, applying the live
+ * settings file and logging the warnings stay in `src/config.c` — and the watch
+ * on that file in `src/runtime.c`, next to the file it reads: they need `struct
+ * wm`, and the
  * point of having this here is that the parse does not. `test/unit/config_test.c`
  * links only this library, so a file that names every key, a line that is wrong,
  * and a key bound twice are checked in milliseconds.

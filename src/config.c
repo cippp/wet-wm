@@ -6,10 +6,13 @@
  * does not need a dependency, and the parse is strict so that a typo is a
  * message and not a setting that quietly did nothing.
  *
- * The file is read once at startup, again on `reload`, and again on its own when
- * it changes (`config_watch_start()`), and the whole file is applied or none of
- * it is: a half-applied config is a state nobody can reason about, and `reload`
- * is exactly when a person is editing it.
+ * The file is read once at startup and again on `reload` (a key, or the channel),
+ * and the whole file is applied or none of it is: a half-applied config is a
+ * state nobody can reason about, and `reload` is exactly when a person is editing
+ * it. Editing the file is not what moves a running session — the live file is
+ * `$XDG_RUNTIME_DIR/wet/settings`, which is watched in `runtime.c` and applied
+ * through `config_apply_settings()` below. One watcher, so there is one answer to
+ * which file is in effect: the runtime one, until a `reload` says otherwise.
  *
  * Path: $WET_CONFIG if it is set, else $XDG_CONFIG_HOME/wet/config, else
  * $HOME/.config/wet/config. A missing file is not an error — the defaults are
@@ -281,10 +284,10 @@ void config_autostart(struct wm *wm) {
 	}
 }
 
-/* The file as it is now, for the stamp a read leaves behind and the watcher
+/* A file as it is now, for the stamp a read leaves behind and the watcher
  * compares. A file that is not there is a stamp of its own: creating one is an
  * edit, and so is the first save of a config nobody had. */
-static void config_stamp_get(const char *path, struct config_stamp *stamp) {
+void config_stamp_get(const char *path, struct config_stamp *stamp) {
 	struct stat st;
 	if (path[0] == '\0' || stat(path, &st) != 0) {
 		stamp->present = false;
@@ -295,7 +298,7 @@ static void config_stamp_get(const char *path, struct config_stamp *stamp) {
 	stamp->size = (long long)st.st_size;
 }
 
-static bool config_stamp_same(const struct config_stamp *a,
+bool config_stamp_same(const struct config_stamp *a,
 		const struct config_stamp *b) {
 
 	if (a->present != b->present) {
@@ -312,8 +315,8 @@ static bool config_stamp_same(const struct config_stamp *a,
 /* `reload`: the same source, read again — the file, or the env string, which is
  * why it is looked up again rather than remembered. Nothing is applied unless all
  * of it parses, and the error says which line is wrong. The stamp is taken either
- * way: a file caught half-written is reported once, not once per tick until the
- * next save. */
+ * way: a `reload` of a file caught half-written is one report, and a `reload` of
+ * the same file again is a second, because a key was pressed. */
 bool config_reload(struct wm *wm, char *err, size_t errlen) {
 	struct config_location location;
 	config_location_get(&location);
@@ -336,46 +339,24 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
 	return true;
 }
 
-/* The file once a second, and its stamp compared with the one the last read
- * left: a `stat` and not an inotify watch, because an editor that saves by
- * writing another file and renaming it over this one keeps the path and loses
- * the inode, and a tick has nothing to lose. A second is also the debounce — a
- * file that is still being written does not parse, so what is on screen stays as
- * it was until it does. */
-#define CONFIG_WATCH_MS 1000
-
-static int config_watch_tick(void *data) {
-	struct wm *wm = data;
-	struct config_stamp now;
-
-	// A wayland timer is one shot: the next tick is armed here, and not at the
-	// end, so that a changed file and an unchanged one both keep the watch
-	wl_event_source_timer_update(wm->config_watch, CONFIG_WATCH_MS);
-	config_stamp_get(wm->config_path, &now);
-	if (config_stamp_same(&now, &wm->config_stamp)) {
-		return 0;
+/* The live config: `$XDG_RUNTIME_DIR/wet/settings`, as `runtime.c` hands it over
+ * when it changed. It is a whole config — the dump of a session parses back into
+ * the struct it came from — so it is applied the way a `reload` is and differs
+ * from one in where it came from and not in what it may say: effects, gaps,
+ * layouts, names, binds, the backdrop. A `reload` is still the config file, which
+ * is the answer to "put it back the way the file says". */
+bool config_apply_settings(struct wm *wm, const char *path, char *err,
+		size_t errlen) {
+	struct config_location location = {0};
+	location.inline_text = false;
+	snprintf(location.text, sizeof(location.text), "%s", path);
+	struct config config;
+	config_defaults(&config);
+	struct warnings warnings = {0};
+	if (!config_parse_location(&location, &config, err, errlen, &warnings)) {
+		return false;
 	}
-	char err[256] = "";
-	if (!config_reload(wm, err, sizeof(err))) {
-		wlr_log(WLR_ERROR, "wet: config changed, keeping what is on "
-			"screen: %s", err);
-	}
-	return 0;
-}
-
-void config_watch_start(struct wm *wm) {
-	// The env string is not a file: there is no stamp to compare, and `reload`
-	// (or a restart) is how a new one is taken
-	if (wm->config_inline) {
-		return;
-	}
-	config_stamp_get(wm->config_path, &wm->config_stamp);
-	struct wl_event_loop *loop = wl_display_get_event_loop(wm->display);
-	wm->config_watch = wl_event_loop_add_timer(loop, config_watch_tick, wm);
-	if (wm->config_watch == NULL) {
-		wlr_log(WLR_ERROR, "wet: cannot watch %s, `reload` still works",
-			wm->config_path);
-		return;
-	}
-	wl_event_source_timer_update(wm->config_watch, CONFIG_WATCH_MS);
+	warnings_log(&warnings);
+	config_apply(wm, &config, false);
+	return true;
 }

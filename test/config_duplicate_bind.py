@@ -23,9 +23,9 @@ The assertions are each one property:
 * and a file that is refused whole warns about nothing: its duplicate is a
   warning about a config nobody has, and the count stays where it was.
 
-The file is not edited behind the compositor's back, so the watcher
-(`config_watch.py`) reads nothing here and the counts are the reads this scenario
-made: at startup, and on the two `reload`s.
+The file is not edited behind the compositor's back — and nothing watches it any
+more (`test/settings_watch.py` is the live half, and it is another file) — so the
+counts are the reads this scenario made: at startup, and on the two `reload`s.
 """
 
 import os

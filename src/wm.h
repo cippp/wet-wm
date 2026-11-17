@@ -445,22 +445,28 @@ struct wm {
 	int binding_count;
 	// The config file this compositor read, and the one `reload` reads again;
 	// `$WET_CONFIG` when the config is the env string itself, which has no
-	// file to watch and no stamp
+	// file and no stamp
 	char config_path[PATH_MAX];
 	bool config_inline;
-	// The file as the last read found it, and the tick that reads it again when
-	// it changes (see config_watch_start())
+	// The file as the last read found it. Nothing watches it: it is read at
+	// startup and on `reload`, and the file that moves a running session is
+	// the settings one below
 	struct config_stamp config_stamp;
-	struct wl_event_source *config_watch;
 	// The settings themselves, as the file and the defaults left them: the
 	// `settings` file writes this with the numbers a channel command has moved
 	// since, which is why a knob set at runtime is one field, not two
 	struct config config;
 	// $XDG_RUNTIME_DIR/wet/state (what is happening now) and .../settings
 	// (the config in effect), empty when there is no runtime directory to write
-	// in. Both are output only — nothing reads them back
+	// in. `state` is output only; `settings` is written and read, because it is
+	// the live way into a running session
 	char state_path[PATH_MAX];
 	char settings_path[PATH_MAX];
+	// The settings file as this compositor last wrote it, and the tick that
+	// reads it again when somebody else changed it (see runtime_start()): a
+	// write of our own is not an edit, and the stamp is how the tick knows
+	struct config_stamp settings_stamp;
+	struct wl_event_source *settings_watch;
 	// The `exec` lines, run once when the socket exists; a reload replaces the
 	// list but does not run it again
 	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
@@ -1152,8 +1158,9 @@ bool blur_cache_set(struct wm *wm, bool enable);
 void output_effects_resized(struct wm *wm, struct output *output);
 
 /* runtime.c */
-/* The directory and the first write: after the config is applied and the outputs
- * are there, so the files describe a session and not a half-built one */
+/* The directory, the first write and the watch on the settings file: after the
+ * config is applied and the outputs are there, so the files describe a session
+ * and not a half-built one */
 void runtime_start(struct wm *wm);
 /* A change one of the two files describes: a window, the focus, a workspace, a
  * setting. Writing is cheap and idempotent, so the calls are wherever the change
@@ -1173,7 +1180,15 @@ int ls_main(void);
 void config_start(struct wm *wm);
 void config_apply(struct wm *wm, const struct config *config, bool startup);
 bool config_reload(struct wm *wm, char *err, size_t errlen);
-void config_watch_start(struct wm *wm);
+/* The settings file as the live config: the whole of it, applied the way a
+ * `reload` is — it is a config, so a knob it names is a knob that moves */
+bool config_apply_settings(struct wm *wm, const char *path, char *err,
+		size_t errlen);
+/* A file as it is now, and whether two of those are the same: the watcher's
+ * comparison, and the reason it is a `stat` and not a descriptor */
+void config_stamp_get(const char *path, struct config_stamp *stamp);
+bool config_stamp_same(const struct config_stamp *a,
+		const struct config_stamp *b);
 void config_autostart(struct wm *wm);
 const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,
 		uint32_t mods);

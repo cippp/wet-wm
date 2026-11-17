@@ -75,9 +75,11 @@ def main():
         compositor.ok("focus 1")
         pump(compositor, MAGENTA, "the focus on the tiled window, the option off")
 
-        # ...and with the option on, the floating window is drawn above it
+        # ...and with the option on, the floating window is drawn above it. The
+        # config file is read by `reload` and not by a watcher
         with open(path, "w") as file:
             file.write(CONFIG + "float_ontop = 1\n")
+        compositor.ok("reload")
         pump(compositor, BLUE,
              "the floating window above the tiled one, the option on", timeout=15)
 

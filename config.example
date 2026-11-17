@@ -1,7 +1,13 @@
 # wet's config file: everything the compositor can be told without a
 # recompile. Every value here is a default or an example; a file only has to
-# name what it changes. Saving the file is enough: it is read again a second
-# later (and `reload`, or `bind super+r = reload`, reads it at once).
+# name what it changes. It is read when the session starts, and again on
+# `reload` (or `bind super+r = reload`).
+#
+# The LIVE file is another one: $XDG_RUNTIME_DIR/wet/settings, which the
+# compositor writes with this same syntax and reads back a second after you
+# save it. Edit that one to change blur, gaps, a binding on a running session;
+# save this file and press `reload` to come back to what it says. Only one of
+# the two is watched, so there is never a question of which one won.
 #
 # Where it goes (the first one that exists is used):
 #   $WET_CONFIG

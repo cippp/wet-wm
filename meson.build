@@ -169,7 +169,7 @@ if test_client != ''
 			' is relative to the build directory when a scenario runs')
 	endif
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
-		'config_autostart', 'config_wallpaper', 'config_watch',
+		'config_autostart', 'config_wallpaper',
 		'config_duplicate_bind', 'tiled_state', 'protocols',
 		'workspace_swap', 'dialog', 'toplevel_list',
 		'fullscreen', 'maximize', 'gaps', 'snap', 'tile_smaller',
@@ -181,7 +181,8 @@ if test_client != ''
 		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
 		'wallpaper_cache', 'blur_resample',
 		'background_gradient', 'background_fit', 'config_dump',
-		'runtime_files', 'ls', 'popup_unconstrain', 'popup_submenu',
+		'runtime_files', 'ls', 'settings_watch', 'popup_unconstrain',
+		'popup_submenu',
 		'layer_input', 'popup_panel', 'text_input_focus',
 		'layer_notification', 'maximize_early', 'float_ontop',
 		'default_binds', 'shadow_options', 'send_follow', 'new_window']

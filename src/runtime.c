@@ -9,9 +9,14 @@
  * file that describes the session has to say so. It parses back into the same
  * struct, so it is a config and not a log.
  *
- * Both are output only. Nothing here is read by the compositor: there is no
- * "which one wins", and a damaged file is thrown away and written again at the
- * next change. That is also why they are in /run and not in ~/.config — a
+ * `state` is output only: nothing reads it back, so there is no precedence to
+ * decide and a damaged file is thrown away and written again at the next change.
+ * `settings` is both — what the compositor is set to, and the live way to change
+ * what it is set to: the file is watched here, and an edit applies in a second,
+ * like a `reload` that came from another file. The config file is still read at
+ * startup and on `reload`, which is where "put it back the way the file says"
+ * comes from; nothing else reads it, so there is one watcher and one answer to
+ * what is in effect. That is also why these are in /run and not in ~/.config — a
  * session's state is not a setting, and bringing it back after a restart is a
  * different feature (session restore) with a switch of its own.
  *
@@ -269,14 +274,19 @@ static void settings_write(struct wm *wm) {
 
 	struct text text = {0};
 	// The dump's own first line says it is the config in effect, which is the
-	// file's title; what it cannot say is that nothing reads it back
-	text_add(&text, "# written by the compositor, not read back: a session's\n"
-		"# settings, in the config file's syntax\n");
+	// file's title; what it cannot say is that this one is read back
+	text_add(&text, "# written by the compositor, and read back: a session's\n"
+		"# settings, in the config file's syntax. Edit this file and the\n"
+		"# session takes it a second later; the config file is read at\n"
+		"# startup and on `reload`, and `reload` is what puts it back\n");
 	text_add(&text, "%s", dump);
 	free(dump);
 
 	file_write(wm->settings_path, &text);
 	free(text.data);
+	// What was just written, so that the watcher does not read the compositor's
+	// own write back as somebody's edit
+	config_stamp_get(wm->settings_path, &wm->settings_stamp);
 }
 
 /* The state file's name, with or without a session behind it: `--ls` reads what
@@ -290,6 +300,59 @@ bool runtime_state_path(char *buffer, size_t size) {
 	}
 	snprintf(buffer, size, "%s/wet/state", runtime);
 	return true;
+}
+
+/* The settings file once a second, and its stamp compared with the one the
+ * compositor's own last write left: a file that is not what was written is an
+ * edit, and it is applied the way a `reload` is. A `stat` and not an inotify
+ * watch, because a file saved by writing another one and renaming it over this
+ * one keeps the path and loses the inode — and a second is the debounce: a file
+ * caught half-written does not parse, and what is on screen stays as it was
+ * until it does. */
+#define SETTINGS_WATCH_MS 1000
+
+static int settings_watch_tick(void *data) {
+	struct wm *wm = data;
+	struct config_stamp now;
+
+	// A wayland timer is one shot: the next tick is armed here, and not at the
+	// end, so that a changed file and an unchanged one both keep the watch
+	wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
+	config_stamp_get(wm->settings_path, &now);
+	if (config_stamp_same(&now, &wm->settings_stamp)) {
+		return 0;
+	}
+	// Taken before the read, so a file caught half-written is reported once and
+	// not once per tick until the next save
+	wm->settings_stamp = now;
+	char err[256] = "";
+	if (!config_apply_settings(wm, wm->settings_path, err, sizeof(err))) {
+		wlr_log(WLR_ERROR, "wet: settings changed, keeping what is on "
+			"screen: %s", err);
+	} else {
+		// Said at INFO because it is the only sign a person gets that their
+		// save was the one that moved the session, and it names the file
+		wlr_log(WLR_INFO, "wet: settings applied from %s",
+			wm->settings_path);
+	}
+	return 0;
+}
+
+/* One watcher, and it is this file: the live way into a running session. The
+ * config file is read at startup and on `reload` and is not watched, so there is
+ * never a question of which of the two just won. */
+static void settings_watch_start(struct wm *wm) {
+	struct wl_event_loop *loop = wl_display_get_event_loop(wm->display);
+
+	config_stamp_get(wm->settings_path, &wm->settings_stamp);
+	wm->settings_watch = wl_event_loop_add_timer(loop, settings_watch_tick,
+		wm);
+	if (wm->settings_watch == NULL) {
+		wlr_log(WLR_ERROR, "wet: cannot watch %s, a `reload` still works",
+			wm->settings_path);
+		return;
+	}
+	wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
 }
 
 void runtime_start(struct wm *wm) {
@@ -316,6 +379,7 @@ void runtime_start(struct wm *wm) {
 	snprintf(wm->settings_path, sizeof(wm->settings_path), "%s/wet/settings",
 		runtime);
 	runtime_changed(wm);
+	settings_watch_start(wm);
 }
 
 /* Something the files describe has changed. Both are written, because the two

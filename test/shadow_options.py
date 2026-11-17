@@ -112,13 +112,17 @@ def main():
         compositor.ok("key f")
         pump(compositor, TILED_RING, yellow, "the tiled window's shadow")
 
-        # ...and `shadow_tiled = 0` takes it away
+        # ...and `shadow_tiled = 0` takes it away. Each write is followed by a
+        # `reload`: the config file is read at startup and on the key, and the
+        # file a watcher reads is the runtime one
         write(path, CONFIG + "shadow_tiled = 0\n")
+        compositor.ok("reload")
         pump(compositor, TILED_RING, background,
              "the margin with shadow_tiled off")
 
         # A panel over the backdrop, with a shadow under it: `shadow_layers`
         write(path, CONFIG + "shadow_layers = 1\n")
+        compositor.ok("reload")
         compositor.spawn_client(
             "%s --layer-shell --size 400x100 --color 00ffff" % CLIENT,
             control=True)
@@ -129,6 +133,7 @@ def main():
 
         # ...and the line off: the backdrop, and no ring
         write(path, CONFIG + "shadow_layers = 0\n")
+        compositor.ok("reload")
         pump(compositor, PANEL_RING, background,
              "under the panel with shadow_layers off")
 

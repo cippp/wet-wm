@@ -18,17 +18,16 @@ the files worth having:
   it read at startup;
 * the settings file is a config: feeding it back to `--dump-config` gives the
   same lines, so a key the dump forgets (a background, say) is caught here too;
-* and neither file is input. Writing a valid config into `settings` changes
-  nothing — the next change writes the real one back over it — because a file
-  that is both the state and a place to write settings is a file two writers
-  disagree about.
+* and `state` is output only. A line written into it by hand is gone at the next
+  change, because the compositor never reads it — the half that is read is
+  `settings`, which is the live config and has a scenario of its own
+  (`test/settings_watch.py`).
 """
 
 import os
 import subprocess
 import sys
 import tempfile
-import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", "umbrella", "test"))
@@ -168,20 +167,20 @@ def main():
         expect(settings_lines(result.stdout) == lines,
                "the settings do not read back: %s" % result.stdout)
 
-        # Not input: a valid config written into `settings` is ignored, and the
-        # next change puts the real one back. The watcher ticks once a second, so
-        # waiting longer than that is what would let a read-back happen
-        path = os.path.join(compositor.runtime, "wet", "settings")
+        # Not input: `state` is written and never read, so a window written into
+        # it by hand is gone at the next change instead of becoming one. The
+        # other half — `settings`, which is read — is `test/settings_watch.py`
+        path = os.path.join(compositor.runtime, "wet", "state")
         with open(path, "w") as file:
-            file.write("gaps = 99\n")
-        time.sleep(1.5)
+            file.write("client 7 workspace 4 output forged tile focused normal "
+                       "app_id forged title forged\n")
         compositor.ok("key 2")
         compositor.ok("settle")
-        lines = settings_lines(read(compositor, "settings"))
-        expect("gaps = 20" in lines, "the settings file is read back: %s"
-               % lines)
-        expect("gaps = 99" not in lines, "a hand-written setting stayed: %s"
-               % lines)
+        state = read(compositor, "state").splitlines()
+        expect(state[0] == "wet state 2", "the state after an edit: %r"
+               % state[0])
+        expect(not any("forged" in line for line in state),
+               "a hand-written window stayed in the state: %s" % state)
 
 
 main()
