@@ -1159,6 +1159,15 @@ void runtime_start(struct wm *wm);
  * setting. Writing is cheap and idempotent, so the calls are wherever the change
  * happens rather than in a frame */
 void runtime_changed(struct wm *wm);
+/* Where the state file is: the same name the compositor writes, for a reader that
+ * is not a compositor */
+bool runtime_state_path(char *buffer, size_t size);
+
+/* ls.c */
+/* `--ls`: the state file read back as a tree — the outputs, the workspaces and
+ * the windows on them — which is what the flat file cannot say by itself. No
+ * display and no channel: it prints the file, and exits 1 if there is none */
+int ls_main(void);
 
 /* config.c */
 void config_start(struct wm *wm);

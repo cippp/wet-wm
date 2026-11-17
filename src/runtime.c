@@ -149,7 +149,7 @@ static const char *window_state_name(enum window_state state) {
 static void state_write(struct wm *wm) {
 	struct text text = {0};
 
-	text_add(&text, "wet state 1\n");
+	text_add(&text, "wet state 2\n");
 	text_add(&text, "current workspace %d\n", wm->workspace);
 
 	struct output *output;
@@ -182,8 +182,16 @@ static void state_write(struct wm *wm) {
 			? client->toplevel->app_id : "";
 		const char *title = client->toplevel->title != NULL
 			? client->toplevel->title : "";
-		text_add(&text, "client %d workspace %d %s %s %s app_id %s title %s\n",
-			client->id, client->workspace,
+		// Which screen is drawing it, which the workspace alone cannot say:
+		// the workspaces are global, so two windows on workspace 1 can be on
+		// two monitors. A window the layout does not put on any of them has
+		// nothing to name
+		struct output *screen = output_of_client(wm, client);
+		const char *output = screen != NULL
+			? screen->wlr_output->name : "-";
+		text_add(&text, "client %d workspace %d output %s %s %s %s "
+			"app_id %s title %s\n",
+			client->id, client->workspace, output,
 			client->floating ? "float" : "tile",
 			wm->focused == client->id ? "focused" : "unfocused",
 			window_state_name(client->state),
@@ -271,6 +279,19 @@ static void settings_write(struct wm *wm) {
 	free(text.data);
 }
 
+/* The state file's name, with or without a session behind it: `--ls` reads what
+ * a running compositor wrote, so it needs the path and not the compositor. False
+ * when there is no runtime directory to have a file in. */
+bool runtime_state_path(char *buffer, size_t size) {
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+
+	if (runtime == NULL || runtime[0] != '/') {
+		return false;
+	}
+	snprintf(buffer, size, "%s/wet/state", runtime);
+	return true;
+}
+
 void runtime_start(struct wm *wm) {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
 	char directory[PATH_MAX];
@@ -291,8 +312,7 @@ void runtime_start(struct wm *wm) {
 	}
 	// Only now: an empty path is what says there is no file to write, so a
 	// directory that could not be made does not leave a path that half works
-	snprintf(wm->state_path, sizeof(wm->state_path), "%s/wet/state",
-		runtime);
+	runtime_state_path(wm->state_path, sizeof(wm->state_path));
 	snprintf(wm->settings_path, sizeof(wm->settings_path), "%s/wet/settings",
 		runtime);
 	runtime_changed(wm);

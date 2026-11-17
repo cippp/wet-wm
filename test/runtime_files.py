@@ -86,7 +86,7 @@ def main():
         # The newest window is first because that is the order the layout walks
         # them — the master column is the head of this list
         want = [
-            "wet state 1",
+            "wet state 2",
             "current workspace 1",
             "output HEADLESS-1 %dx%d at 0,0 enabled" % (WIDTH, HEIGHT),
         ]
@@ -96,7 +96,7 @@ def main():
             want.append("workspace %d %s tile mfact 55 nmaster 1 windows %d"
                         % (workspace, name, windows))
         for client, focus in ((2, "focused"), (1, "unfocused")):
-            want.append("client %d workspace 1 tile %s normal "
+            want.append("client %d workspace 1 output HEADLESS-1 tile %s normal "
                         "app_id umbrella-toplevel title test window"
                         % (client, focus))
 
@@ -129,7 +129,7 @@ def main():
         compositor.ok("key f")
         compositor.ok("settle")
         state = read(compositor, "state").splitlines()
-        expect("client 2 workspace 1 float focused normal "
+        expect("client 2 workspace 1 output HEADLESS-1 float focused normal "
                "app_id umbrella-toplevel title test window" in state,
                "the window that was floated: %s"
                % "; ".join(line for line in state if line.startswith("client ")))

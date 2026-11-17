@@ -134,6 +134,7 @@ int main(int argc, char **argv) {
 	bool debug = false;
 	bool test_mode = false;
 	bool dump_config = false;
+	bool ls = false;
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "-d") == 0) {
 			debug = true;
@@ -141,20 +142,29 @@ int main(int argc, char **argv) {
 			test_mode = true;
 		} else if (strcmp(argv[i], "--dump-config") == 0) {
 			dump_config = true;
+		} else if (strcmp(argv[i], "--ls") == 0 || strcmp(argv[i], "-l") == 0) {
+			ls = true;
 		} else {
-			fprintf(stderr, "usage: %s [-d] [--test] [--dump-config]\n\n"
+			fprintf(stderr, "usage: %s [-d] [--test] [--dump-config] "
+				"[--ls]\n\n"
 				"No arguments is a session: the backend WLR_BACKENDS "
 				"names, the seat's input, a control channel at\n"
 				"$XDG_RUNTIME_DIR/umbrella-wm.sock. `--test` is the "
 				"headless fixture a scenario drives: an output of its own,\n"
 				"no input, nothing a person can see, and `$UMBRELLA_CONTROL` "
 				"as the channel. `--dump-config` prints the config that "
-				"would be read, and exits.\n", argv[0]);
+				"would be read, and exits. `--ls` prints the state of the "
+				"running\nsession — $XDG_RUNTIME_DIR/wet/state — as the "
+				"screens, their workspaces and their windows, and exits.\n",
+				argv[0]);
 			return 1;
 		}
 	}
 	if (dump_config) {
 		return config_dump_main();
+	}
+	if (ls) {
+		return ls_main();
 	}
 	// The argument decides, not the environment: a nested session a scenario
 	// starts (test/nested.py) has a control channel too, and it is not a fixture

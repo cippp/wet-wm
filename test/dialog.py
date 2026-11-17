@@ -78,7 +78,10 @@ def client_line(compositor, id):
 def expect_client(compositor, id, workspace, layout, what):
     line = client_line(compositor, id)
     parts = line.split()
-    got = (int(parts[3]), parts[4])
+    # By the words and not by their positions: the line gained an output and
+    # will gain other fields
+    got = (int(parts[parts.index("workspace") + 1]),
+           parts[parts.index("output") + 2])
     if got != (workspace, layout):
         raise fx.ScenarioError("%s: %r, expected workspace %d %s"
                                % (what, line, workspace, layout))
