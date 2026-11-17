@@ -59,6 +59,21 @@ enum new_window {
 	NEW_WINDOW_BOTTOM,
 };
 
+/* What the ring around a window goes around, and the two answers are two
+ * different clients' shapes. `extents` is everything the client paints: a window
+ * that draws its own title bar in subsurfaces above its buffer (foot, and every
+ * client with a CSD frame) has the bar inside the ring, which is why this is the
+ * default. A toolkit does the other way round — GTK insets its window inside a
+ * surface carrying a shadow — and there the extents are the shadow, so the ring
+ * lands a shadow's width away from the content with the backdrop showing
+ * between. `geometry` puts the ring on the window the client says it is, and the
+ * shadow outside it. A tiled window is framed by its tile either way: the tile
+ * is what the layout promised. */
+enum frame_box {
+	FRAME_EXTENTS,
+	FRAME_GEOMETRY,
+};
+
 enum binding_action {
 	BIND_QUIT,
 	BIND_CLOSE,
@@ -133,7 +148,7 @@ enum layout {
 };
 /* How many settings the key table declares. Only the parallel `origin` array
  * below is sized by it: the table is the count, and a row is one setting. */
-#define CONFIG_KEY_MAX 32
+#define CONFIG_KEY_MAX 40
 
 /* Where each value came from: the line in the file or the entry in the env
  * string, 0 when nothing named it and the compiled default stands. The dump
@@ -221,6 +236,9 @@ struct config {
 	// second gradient. Grey by default, which is the one this compositor has
 	// always drawn
 	uint32_t border_unfocused;
+	// What the ring goes around: the client's extents (the default) or the window
+	// geometry it declares
+	enum frame_box frame;
 	int animations_ms;
 	struct fx_corner_radii corner_radii;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
@@ -314,6 +332,8 @@ bool key_from_name(const char *name, xkb_keysym_t *sym);
  * `layout` action and the channel's command alike. */
 bool new_window_from_name(const char *name, enum new_window *place);
 const char *new_window_to_name(enum new_window place);
+bool frame_from_name(const char *name, enum frame_box *frame);
+const char *frame_to_name(enum frame_box frame);
 bool layout_from_name(const char *name, enum layout *layout);
 
 /* ...and the word back, for a warning that has to quote the line it replaced. */

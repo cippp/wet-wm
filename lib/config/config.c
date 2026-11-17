@@ -55,6 +55,8 @@ enum key_type {
 	KEY_BACKGROUND,
 	// `master`, `top` or `bottom`: where a window that maps joins the layout
 	KEY_NEW_WINDOW,
+	// `extents` or `geometry`: what the ring around a window goes around
+	KEY_FRAME,
 	// A word or a name with no spaces in it: the cursor's theme
 	KEY_STRING,
 	KEY_BIND,
@@ -177,6 +179,13 @@ static const struct key keys[] = {
 	// had, and one colour is all this side of the focus needs
 	{ "border_unfocused", KEY_COLOR, offsetof(struct config, border_unfocused), 0,
 			0, 0, 0x444444, 0, "border_unfocused = <#RRGGBB>", false, true },
+	// What the ring goes around. `extents` is the default and what this
+	// compositor has always done: the client's own CSD frame stays inside the
+	// ring. `geometry` is for a client that insets its window inside a surface
+	// carrying a shadow (GTK): the ring lands on the window and the shadow
+	// spills outside it
+	{ "frame", KEY_FRAME, offsetof(struct config, frame), 0, 0, 0,
+			FRAME_EXTENTS, 0, "frame = <extents|geometry>", false, true },
 	// dwl's default for a tiled window but off here: it changes what the
 	// renderer samples, not what is drawn, and an effect that is on has to be
 	// one the person asked for
@@ -248,6 +257,10 @@ void config_defaults(struct config *config) {
 		case KEY_NEW_WINDOW:
 			*(enum new_window *)(base + key->offset) =
 				(enum new_window)key->def_a;
+			break;
+		case KEY_FRAME:
+			*(enum frame_box *)(base + key->offset) =
+				(enum frame_box)key->def_a;
 			break;
 		case KEY_STRING:
 			// Nothing: a string starts empty, and empty is "the file said
@@ -531,6 +544,29 @@ static const char *const new_window_names[] = {
 	[NEW_WINDOW_TOP] = "top",
 	[NEW_WINDOW_BOTTOM] = "bottom",
 };
+
+static const char *const frame_names[] = {
+	[FRAME_EXTENTS] = "extents",
+	[FRAME_GEOMETRY] = "geometry",
+};
+
+bool frame_from_name(const char *name, enum frame_box *frame) {
+	for (size_t i = 0; i < sizeof(frame_names) / sizeof(frame_names[0]); i++) {
+		if (strcmp(name, frame_names[i]) == 0) {
+			*frame = (enum frame_box)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *frame_to_name(enum frame_box frame) {
+	if (frame < 0
+			|| (size_t)frame >= sizeof(frame_names) / sizeof(frame_names[0])) {
+		return "?";
+	}
+	return frame_names[frame];
+}
 
 bool new_window_from_name(const char *name, enum new_window *place) {
 	for (size_t i = 0;
@@ -925,6 +961,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum new_window *)(base + key->offset) = place;
+		return true;
+	}
+	case KEY_FRAME: {
+		enum frame_box frame;
+		if (!frame_from_name(value, &frame)) {
+			break;
+		}
+		*(enum frame_box *)(base + key->offset) = frame;
 		return true;
 	}
 	case KEY_STRING: {
@@ -1489,6 +1533,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, new_window_to_name(
 					*(const enum new_window *)(base + key->offset)));
+			break;
+		case KEY_FRAME:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, frame_to_name(
+					*(const enum frame_box *)(base + key->offset)));
 			break;
 		case KEY_STRING: {
 			// Only when the file named one: an empty name is "nothing", and a

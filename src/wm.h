@@ -657,6 +657,11 @@ struct wm {
 	// ...and that solid colour is `border_unfocused`, 0xRRGGBB: one colour and
 	// not a second gradient, because the focus is what the ring is for
 	uint32_t border_unfocused;
+	// What the ring goes around: everything the client paints (`extents`, so a
+	// client's own CSD title bar stays inside the ring) or the window geometry it
+	// declares (`geometry`, so the ring lands on a window inset in a surface
+	// carrying a shadow). A tiled window is framed by its tile either way
+	enum frame_box frame;
 	// The space between two tiles, dwl's `gaps`; 0 by default, and `gaps <px>`
 	// changes it
 	int gaps;

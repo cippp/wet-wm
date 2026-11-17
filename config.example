@@ -82,6 +82,16 @@ border = 4
 # the option existed.
 smart_border = 1
 
+# What the ring goes around, `extents` or `geometry`, default `extents`. A window
+# is two rectangles: the surface the client paints and the window geometry it
+# declares. `extents` frames everything the client paints, which keeps a title
+# bar the client draws above its buffer (foot does that) inside the ring. `geometry`
+# frames the window itself, for a client that insets its window inside a surface
+# carrying a shadow (GTK, and the portal's save dialog): there the ring lands on
+# the window instead of on the shadow's outer edge, with the shadow outside it.
+# A tiled window is framed by its tile either way.
+frame = extents
+
 # The corner radius, all four corners. 0 is a square window, and the default.
 radius = 6
 

@@ -182,7 +182,7 @@ if test_client != ''
 		'wallpaper_cache', 'blur_resample',
 		'background_gradient', 'background_fit', 'config_dump',
 		'runtime_files', 'ls', 'settings_watch', 'border_unfocused',
-		'popup_unconstrain', 'popup_submenu',
+		'frame_geometry', 'popup_unconstrain', 'popup_submenu',
 		'layer_input', 'popup_panel', 'text_input_focus',
 		'layer_notification', 'maximize_early', 'float_ontop',
 		'default_binds', 'shadow_options', 'send_follow', 'new_window']

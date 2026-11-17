@@ -218,8 +218,19 @@ struct wlr_box client_frame_box(struct client *client) {
 	frame.x = 0;
 	frame.y = 0;
 
+	// `frame = geometry` is the other half of the same question, and it is the
+	// client's answer that differs: a toolkit insets its window inside a surface
+	// carrying a CSD shadow (GTK), and there the extents *are* the shadow — the
+	// ring around them sits a shadow's width off the content, with the backdrop
+	// showing in between (docs/wet-wm.md, the CSD measurement). The ring on the
+	// window is then the window the client says it is, and its shadow spills
+	// outside it. A client that puts its title bar outside its buffer (foot) is
+	// the other way round, which is why `extents` is the default
 	struct wlr_box extents;
 	wlr_surface_get_extents(xdg->surface, &extents);
+	if (client->wm->frame == FRAME_GEOMETRY) {
+		extents = (struct wlr_box){0};
+	}
 	if (!wlr_box_empty(&extents)) {
 		extents.x -= xdg->geometry.x;
 		extents.y -= xdg->geometry.y;
@@ -403,6 +414,17 @@ void client_apply_effects(struct client *client) {
 
 	// The window is created before the effects, so it has to stay on top
 	wlr_scene_node_raise_to_top(&client->scene_tree->node);
+	// ...except the ring, when it is drawn *inside* the surface's own area. A
+	// frame around the window geometry of a client that insets itself in a
+	// surface carrying a CSD shadow sits on the surface's shadow, so with the
+	// surface on top the ring would be hidden behind it (an opaque margin) or
+	// tinted by it (a translucent one). The ring goes over the client, which is
+	// what a frame is: the last thing drawn around the window
+	if (wm->frame == FRAME_GEOMETRY) {
+		for (int i = 0; i < client->border_count; i++) {
+			wlr_scene_node_raise_to_top(&client->border[i]->node);
+		}
+	}
 }
 
 /* A popup is configured by the compositor, not by its initial commit: without

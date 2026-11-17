@@ -223,6 +223,7 @@ static void settings_effective(struct wm *wm, struct config *effective) {
 	effective->gradient_from = wm->gradient_from;
 	effective->gradient_to = wm->gradient_to;
 	effective->border_unfocused = wm->border_unfocused;
+	effective->frame = wm->frame;
 	effective->blur_passes = wm->blur_passes;
 	effective->blur_radius = wm->blur_radius;
 	effective->shadow_sigma = wm->shadow_sigma;
