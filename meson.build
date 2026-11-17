@@ -233,6 +233,24 @@ if test_client != ''
 		)
 	endif
 
+	# grim is the screenshot client, and the only one here that speaks
+	# wlr-screencopy: a build without it skips this test instead of failing
+	grim = find_program('grim', required: false)
+	if grim.found()
+		test(
+			'screencopy',
+			python3,
+			args: [
+				files('test/screencopy.py'),
+				wet_exe.full_path(),
+				test_client,
+				grim,
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
+	endif
+
 	# foot is the client the tiled state was found on, and the one that fills a
 	# tile only when it is told: a build without it skips the capture instead of
 	# failing

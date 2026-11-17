@@ -412,6 +412,25 @@ int main(int argc, char **argv) {
 		goto error_allocator;
 	}
 
+	// xdg-output: an output's position and size in the layout, which a screengrab
+	// or a bar asks for instead of assuming `wayland-0` is the whole screen. grim
+	// without it guesses the layout, guesses 0x0, and writes an empty file
+	if (wlr_xdg_output_manager_v1_create(wm.display, wm.output_layout) == NULL) {
+		wlr_log(WLR_ERROR, "wet: cannot create the xdg-output manager");
+		goto error_allocator;
+	}
+
+	// wlr-screencopy-v1: what a screenshot (grim) or a recorder binds, and the
+	// only protocol these clients can ask through instead of reading the
+	// seat's `capture` on the control channel. wlroots answers it out of the
+	// buffer the output committed, so what comes out is what this renderer drew,
+	// effects included — a capture that went through the scene again would be a
+	// second renderer with a second opinion
+	if (wlr_screencopy_manager_v1_create(wm.display) == NULL) {
+		wlr_log(WLR_ERROR, "wet: cannot create the screencopy manager");
+		goto error_allocator;
+	}
+
 	wm.new_output.notify = handle_new_output;
 	wl_signal_add(&wm.backend->events.new_output, &wm.new_output);
 	wm.new_output_added = true;
