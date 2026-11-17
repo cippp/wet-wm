@@ -169,7 +169,7 @@ bool foreign_toplevel_init(struct wm *wm) {
 	wm->foreign.manager =
 		wlr_foreign_toplevel_manager_v1_create(wm->display);
 	if (wm->foreign.manager == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create foreign-toplevel-management");
+		wlr_log(WLR_ERROR, "wet: cannot create foreign-toplevel-management");
 		return false;
 	}
 	wm->foreign.wm = wm;

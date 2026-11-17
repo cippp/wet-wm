@@ -202,7 +202,7 @@ int main(int argc, char **argv) {
 
 	wm.display = wl_display_create();
 	if (wm.display == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create a display");
+		wlr_log(WLR_ERROR, "wet: cannot create a display");
 		return 1;
 	}
 
@@ -217,17 +217,17 @@ int main(int argc, char **argv) {
 	}
 	if (wm.backend == NULL) {
 		if (wm_mode) {
-			wlr_log(WLR_ERROR, "umbrella: cannot create a backend (see "
+			wlr_log(WLR_ERROR, "wet: cannot create a backend (see "
 				"WLR_BACKENDS)");
 		} else {
-			wlr_log(WLR_ERROR, "umbrella: cannot create the headless backend");
+			wlr_log(WLR_ERROR, "wet: cannot create the headless backend");
 		}
 		goto error_display;
 	}
 
 	wm.renderer = wlr_renderer_autocreate(wm.backend);
 	if (wm.renderer == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: no renderer (is a DRM node available?)");
+		wlr_log(WLR_ERROR, "wet: no renderer (is a DRM node available?)");
 		goto error_backend;
 	}
 	wlr_renderer_init_wl_display(wm.renderer, wm.display);
@@ -238,11 +238,11 @@ int main(int argc, char **argv) {
 	// `animate` refuses instead of drawing nothing.
 	if (wlr_renderer_is_gles2(wm.renderer)) {
 		wm.animation_shader = wlr_fx_effect_shader_create(wm.renderer,
-			FX_EFFECT_WINDOW, animation_source, "umbrella: open");
+			FX_EFFECT_WINDOW, animation_source, "wet: open");
 		wm.animation_close_shader = wlr_fx_effect_shader_create(wm.renderer,
-			FX_EFFECT_WINDOW, animation_close_source, "umbrella: close");
+			FX_EFFECT_WINDOW, animation_close_source, "wet: close");
 		if (wm.animation_shader == NULL || wm.animation_close_shader == NULL) {
-			wlr_log(WLR_ERROR, "umbrella: the animations' programs did not "
+			wlr_log(WLR_ERROR, "wet: the animations' programs did not "
 				"build");
 			goto error_renderer;
 		}
@@ -253,7 +253,7 @@ int main(int argc, char **argv) {
 
 	wm.allocator = wlr_allocator_autocreate(wm.backend, wm.renderer);
 	if (wm.allocator == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create the allocator");
+		wlr_log(WLR_ERROR, "wet: cannot create the allocator");
 		goto error_renderer;
 	}
 
@@ -262,7 +262,7 @@ int main(int argc, char **argv) {
 	struct wlr_compositor *compositor = wlr_compositor_create(wm.display, 6,
 		wm.renderer);
 	if (compositor == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create wl_compositor");
+		wlr_log(WLR_ERROR, "wet: cannot create wl_compositor");
 		goto error_allocator;
 	}
 
@@ -270,7 +270,7 @@ int main(int argc, char **argv) {
 	// make a subsurface, and the scene's subsurface trees never have anything to
 	// draw (`--subsurface` on the test client, and a card has to cover them)
 	if (wlr_subcompositor_create(wm.display) == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create wl_subcompositor");
+		wlr_log(WLR_ERROR, "wet: cannot create wl_subcompositor");
 		goto error_allocator;
 	}
 
@@ -286,7 +286,7 @@ int main(int argc, char **argv) {
 	wm.output_layout = wlr_output_layout_create(wm.display);
 	wm.scene = wlr_scene_create();
 	if (wm.output_layout == NULL || wm.scene == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create the scene");
+		wlr_log(WLR_ERROR, "wet: cannot create the scene");
 		goto error_allocator;
 	}
 	wm.scene_layout = wlr_scene_attach_output_layout(wm.scene, wm.output_layout);
@@ -297,14 +297,14 @@ int main(int argc, char **argv) {
 	for (int i = 0; i <= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; i++) {
 		wm.layer_trees[i] = wlr_scene_tree_create(&wm.scene->tree);
 		if (wm.layer_trees[i] == NULL) {
-			wlr_log(WLR_ERROR, "umbrella: cannot create the layer trees");
+			wlr_log(WLR_ERROR, "wet: cannot create the layer trees");
 			goto error_allocator;
 		}
 	}
 
 	wm.seat = wlr_seat_create(wm.display, "seat0");
 	if (wm.seat == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create the seat");
+		wlr_log(WLR_ERROR, "wet: cannot create the seat");
 		goto error_allocator;
 	}
 	if (!wm_mode) {
@@ -339,7 +339,7 @@ int main(int argc, char **argv) {
 
 	struct wlr_xdg_shell *xdg_shell = wlr_xdg_shell_create(wm.display, 6);
 	if (xdg_shell == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create xdg-shell");
+		wlr_log(WLR_ERROR, "wet: cannot create xdg-shell");
 		goto error_allocator;
 	}
 	wm.new_toplevel.notify = handle_new_toplevel;
@@ -354,7 +354,7 @@ int main(int argc, char **argv) {
 	// the client gets.
 	wm.decoration_manager = wlr_xdg_decoration_manager_v1_create(wm.display, 1);
 	if (wm.decoration_manager == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create the decoration manager");
+		wlr_log(WLR_ERROR, "wet: cannot create the decoration manager");
 		goto error_allocator;
 	}
 	wm.new_decoration.notify = handle_new_decoration;
@@ -362,7 +362,7 @@ int main(int argc, char **argv) {
 		&wm.new_decoration);
 	wm.kde_decoration_manager = wlr_server_decoration_manager_create(wm.display);
 	if (wm.kde_decoration_manager == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create the KDE decoration manager");
+		wlr_log(WLR_ERROR, "wet: cannot create the KDE decoration manager");
 		goto error_allocator;
 	}
 	wlr_server_decoration_manager_set_default_mode(wm.kde_decoration_manager,
@@ -373,7 +373,7 @@ int main(int argc, char **argv) {
 	struct wlr_layer_shell_v1 *layer_shell = wlr_layer_shell_v1_create(wm.display,
 		4);
 	if (layer_shell == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create the layer shell");
+		wlr_log(WLR_ERROR, "wet: cannot create the layer shell");
 		goto error_allocator;
 	}
 	wm.new_layer_surface.notify = handle_new_layer_surface;
@@ -385,7 +385,7 @@ int main(int argc, char **argv) {
 	// (surface_blur_region()); F3 is wlroots doing it for the common case.
 	if (wlr_ext_background_effect_manager_v1_create(wm.display, 1,
 			EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create the background-effect manager");
+		wlr_log(WLR_ERROR, "wet: cannot create the background-effect manager");
 		goto error_allocator;
 	}
 
@@ -398,7 +398,7 @@ int main(int argc, char **argv) {
 	// checks for the two together ("compositor does not implement fractional
 	// scaling" when either is missing)
 	if (wlr_viewporter_create(wm.display) == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create the viewporter");
+		wlr_log(WLR_ERROR, "wet: cannot create the viewporter");
 		goto error_allocator;
 	}
 
@@ -416,12 +416,12 @@ int main(int argc, char **argv) {
 	config_watch_start(&wm);
 
 	if (wm_mode && !wm_input_init(&wm)) {
-		wlr_log(WLR_ERROR, "umbrella: cannot set up the input");
+		wlr_log(WLR_ERROR, "wet: cannot set up the input");
 		goto error_allocator;
 	}
 
 	if (!wlr_backend_start(wm.backend)) {
-		wlr_log(WLR_ERROR, "umbrella: the backend did not start");
+		wlr_log(WLR_ERROR, "wet: the backend did not start");
 		goto error_allocator;
 	}
 
@@ -430,7 +430,7 @@ int main(int argc, char **argv) {
 	// looks broken on a compositor that is working. The devices are announced
 	// during `wlr_backend_start()`, so this is the first moment it is known.
 	if (wm_mode && wl_list_empty(&wm.keyboards)) {
-		wlr_log(WLR_ERROR, "umbrella: no keyboard: WLR_BACKENDS names the "
+		wlr_log(WLR_ERROR, "wet: no keyboard: WLR_BACKENDS names the "
 			"backends to create, so it needs libinput as well "
 			"(WLR_BACKENDS=drm,libinput)");
 	}
@@ -448,7 +448,7 @@ int main(int argc, char **argv) {
 	wm.control = control_create(wm.display,
 		control_path != NULL ? control_path : DEFAULT_CONTROL);
 	if (wm.control == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot start the control channel");
+		wlr_log(WLR_ERROR, "wet: cannot start the control channel");
 		goto error_allocator;
 	}
 	control_add_command(wm.control, "outputs", cmd_outputs, &wm);
@@ -516,24 +516,24 @@ int main(int argc, char **argv) {
 			env_int("UMBRELLA_WIDTH", DEFAULT_WIDTH),
 			env_int("UMBRELLA_HEIGHT", DEFAULT_HEIGHT));
 		if (wlr_output == NULL) {
-			wlr_log(WLR_ERROR, "umbrella: cannot create the headless output");
+			wlr_log(WLR_ERROR, "wet: cannot create the headless output");
 			goto error_allocator;
 		}
 	}
 
 	const char *socket = wl_display_add_socket_auto(wm.display);
 	if (socket == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create the wayland socket");
+		wlr_log(WLR_ERROR, "wet: cannot create the wayland socket");
 		goto error_allocator;
 	}
 	// A client started from here connects to this compositor, also when it was
 	// started inside another session and inherited that one's socket name
 	if (setenv("WAYLAND_DISPLAY", socket, 1) != 0) {
-		wlr_log(WLR_ERROR, "umbrella: cannot set WAYLAND_DISPLAY");
+		wlr_log(WLR_ERROR, "wet: cannot set WAYLAND_DISPLAY");
 		goto error_allocator;
 	}
 	// The harness reads this line to know where to connect
-	printf("umbrella: wayland %s, control %s\n", socket,
+	printf("wet: wayland %s, control %s\n", socket,
 		control_get_socket_path(wm.control));
 	fflush(stdout);
 

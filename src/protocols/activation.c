@@ -41,23 +41,23 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
 
 	struct client *client = client_for_surface(wm, event->surface);
 	if (client == NULL) {
-		wlr_log(WLR_DEBUG, "umbrella: activation for a surface with no window");
+		wlr_log(WLR_DEBUG, "wet: activation for a surface with no window");
 		return;
 	}
 	if (!client_visible(wm, client)) {
 		// On another workspace: the window keeps the focus it had there
-		wlr_log(WLR_DEBUG, "umbrella: client %d activated on another workspace",
+		wlr_log(WLR_DEBUG, "wet: client %d activated on another workspace",
 			client->id);
 		return;
 	}
-	wlr_log(WLR_DEBUG, "umbrella: client %d activated", client->id);
+	wlr_log(WLR_DEBUG, "wet: client %d activated", client->id);
 	wm_set_focus(wm, client->id);
 }
 
 bool activation_init(struct wm *wm) {
 	wm->activation.manager = wlr_xdg_activation_v1_create(wm->display);
 	if (wm->activation.manager == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create xdg-activation");
+		wlr_log(WLR_ERROR, "wet: cannot create xdg-activation");
 		return false;
 	}
 	wm->activation.wm = wm;

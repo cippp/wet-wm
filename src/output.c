@@ -507,7 +507,7 @@ static void output_enable(struct wm *wm, struct output *output) {
 	// rate is set here rather than trusted from it — 60 Hz is wlroots' own
 	// fallback, and clients see a mode they can use.
 	if (!wlr_output_commit_state(wlr_output, &state)) {
-		wlr_log(WLR_ERROR, "umbrella: cannot enable the output %s",
+		wlr_log(WLR_ERROR, "wet: cannot enable the output %s",
 			wlr_output->name);
 		if (wm->wm_mode) {
 			// The one thing that fails here on a real panel and is not a mode
@@ -515,7 +515,7 @@ static void output_enable(struct wm *wm, struct output *output) {
 			// master, which is EACCES behind wlroots' `Swapchain ... failed
 			// test`. Worth naming, because the compositor looks like it cannot
 			// modeset when the card is simply held by a console on the VT.
-			wlr_log(WLR_ERROR, "umbrella: if the log says `Atomic commit "
+			wlr_log(WLR_ERROR, "wet: if the log says `Atomic commit "
 				"failed: Permission denied`, another process holds the "
 				"card (a console on this VT, or another compositor): "
 				"`fuser -v /dev/dri/card*` says who");

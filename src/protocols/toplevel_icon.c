@@ -25,7 +25,7 @@ bool toplevel_icon_init(struct wm *wm) {
 	wm->toplevel_icon.manager =
 		wlr_xdg_toplevel_icon_manager_v1_create(wm->display, 1);
 	if (wm->toplevel_icon.manager == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create xdg-toplevel-icon");
+		wlr_log(WLR_ERROR, "wet: cannot create xdg-toplevel-icon");
 		return false;
 	}
 	return true;

@@ -53,15 +53,15 @@ static void handle_request_set_primary_selection(struct wl_listener *listener,
 
 bool clipboard_init(struct wm *wm) {
 	if (wlr_data_device_manager_create(wm->display) == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create wl_data_device_manager");
+		wlr_log(WLR_ERROR, "wet: cannot create wl_data_device_manager");
 		return false;
 	}
 	if (wlr_primary_selection_v1_device_manager_create(wm->display) == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create the primary selection");
+		wlr_log(WLR_ERROR, "wet: cannot create the primary selection");
 		return false;
 	}
 	if (wlr_data_control_manager_v1_create(wm->display) == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: cannot create wlr_data_control");
+		wlr_log(WLR_ERROR, "wet: cannot create wlr_data_control");
 		return false;
 	}
 

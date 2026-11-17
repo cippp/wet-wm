@@ -194,7 +194,7 @@ static void snap_finish(struct wm *wm, struct client *client) {
 	client_set_position(client, box.x + border, box.y + border);
 	wlr_xdg_toplevel_set_size(client->toplevel, width, height);
 	if (wm->wm_mode) {
-		wlr_log(WLR_DEBUG, "umbrella: client %d snapped to %d,%d %dx%d",
+		wlr_log(WLR_DEBUG, "wet: client %d snapped to %d,%d %dx%d",
 			client->id, box.x, box.y, box.width, box.height);
 	}
 }
@@ -242,7 +242,7 @@ void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
 		wm->grab_left = wm->grab_x < geo.x + geo.width / 2;
 		wm->grab_top = wm->grab_y < geo.y + geo.height / 2;
 	}
-	wlr_log(WLR_DEBUG, "umbrella: client %d %s from %d,%d (%u)", client->id,
+	wlr_log(WLR_DEBUG, "wet: client %d %s from %d,%d (%u)", client->id,
 		mode == CURSOR_MOVE ? "moving" : "resizing", wm->grab_x, wm->grab_y,
 		button);
 }
@@ -253,7 +253,7 @@ void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
  * compositor's own drag and not the client's press. */
 void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		enum wl_pointer_button_state state) {
-	wlr_log(WLR_DEBUG, "umbrella: button %u %s at %.0f,%.0f over client %d",
+	wlr_log(WLR_DEBUG, "wet: button %u %s at %.0f,%.0f over client %d",
 		button, state == WL_POINTER_BUTTON_STATE_PRESSED ? "down" : "up",
 		wm->pointer_x, wm->pointer_y, wm->pointer_client);
 	if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
@@ -693,7 +693,7 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 	struct wlr_keyboard_key_event *event = data;
 	struct wlr_keyboard *wlr_keyboard = keyboard->wlr_keyboard;
 
-	wlr_log(WLR_DEBUG, "umbrella: key %u %s", event->keycode,
+	wlr_log(WLR_DEBUG, "wet: key %u %s", event->keycode,
 		event->state == WL_KEYBOARD_KEY_STATE_PRESSED ? "down" : "up");
 
 	// xkb wants the evdev keycode, and the protocol carries it offset by eight
@@ -761,7 +761,7 @@ void keyboard_create(struct wm *wm, struct wlr_input_device *device) {
 		? xkb_keymap_new_from_names(context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS)
 		: NULL;
 	if (keymap == NULL) {
-		wlr_log(WLR_ERROR, "umbrella: no keymap for the keyboard");
+		wlr_log(WLR_ERROR, "wet: no keymap for the keyboard");
 		xkb_context_unref(context);
 		free(keyboard);
 		return;
@@ -788,7 +788,7 @@ void handle_new_input(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, new_input);
 	struct wlr_input_device *device = data;
 
-	wlr_log(WLR_DEBUG, "umbrella: input device %s", device->name);
+	wlr_log(WLR_DEBUG, "wet: input device %s", device->name);
 
 	switch (device->type) {
 	case WLR_INPUT_DEVICE_KEYBOARD:
@@ -1254,7 +1254,7 @@ void toggle_floating(struct wm *wm) {
 		client_set_tiled(client, false);
 	}
 	if (wm->wm_mode) {
-		wlr_log(WLR_DEBUG, "umbrella: client %d %s", client->id,
+		wlr_log(WLR_DEBUG, "wet: client %d %s", client->id,
 			client->floating ? "floating" : "tiled");
 	}
 	arrange(wm);
@@ -1441,7 +1441,7 @@ void client_set_state(struct wm *wm, struct client *client,
 	// has just changed, and the layout they were given is the same
 	effects_refresh_frames(wm);
 	if (wm->wm_mode) {
-		wlr_log(WLR_DEBUG, "umbrella: client %d state %d", client->id,
+		wlr_log(WLR_DEBUG, "wet: client %d state %d", client->id,
 			(int)state);
 	}
 }
