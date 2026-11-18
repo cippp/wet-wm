@@ -1,5 +1,6 @@
 #include "monitor.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -73,7 +74,10 @@ bool monitor_rules_set(struct monitor_rules *set,
 		return false;
 	}
 	for (int i = 0; i < set->count; i++) {
-		if (strcmp(set->list[i].name, mode->name) == 0) {
+		// A connector and a description are two different keys, even when they
+		// read the same: one names a port, the other names a screen
+		if (set->list[i].by_description == mode->by_description
+				&& strcmp(set->list[i].name, mode->name) == 0) {
 			set->list[i] = *mode;
 			return true;
 		}
@@ -85,14 +89,78 @@ bool monitor_rules_set(struct monitor_rules *set,
 	return true;
 }
 
-const struct monitor_rule *monitor_rules_find(const struct monitor_rules *set,
-		const char *name) {
-	for (int i = 0; i < set->count; i++) {
-		if (strcmp(set->list[i].name, name) == 0) {
-			return &set->list[i];
+/* `haystack` holds `needle`, without case and byte by byte: a description is
+ * ASCII (a vendor string with an accent in it is still matched as its bytes), and
+ * the alternative is `strcasestr`, which is a GNU extension and not something
+ * `lib/monitor` wants to depend on. */
+static bool contains_nocase(const char *haystack, const char *needle) {
+	if (needle[0] == '\0') {
+		return false;
+	}
+	for (const char *start = haystack; *start != '\0'; start++) {
+		const char *a = start;
+		const char *b = needle;
+		while (*a != '\0' && *b != '\0' && tolower((unsigned char)*a)
+				== tolower((unsigned char)*b)) {
+			a++;
+			b++;
+		}
+		if (*b == '\0') {
+			return true;
 		}
 	}
-	return NULL;
+	return false;
+}
+
+const struct monitor_rule *monitor_rules_find(const struct monitor_rules *set,
+		const char *name, const char *description) {
+	const struct monitor_rule *by_description = NULL;
+
+	for (int i = 0; i < set->count; i++) {
+		const struct monitor_rule *rule = &set->list[i];
+		if (!rule->by_description) {
+			if (name != NULL && strcmp(rule->name, name) == 0) {
+				return rule;
+			}
+			continue;
+		}
+		if (description != NULL
+				&& contains_nocase(description, rule->name)) {
+			// The last line that matches is the one that counts, as it is for a
+			// name the file writes twice
+			by_description = rule;
+		}
+	}
+	return by_description;
+}
+
+void monitor_description_format(char *buffer, size_t size,
+		const char *description, const char *make, const char *model,
+		const char *serial) {
+	size_t length = 0;
+
+	buffer[0] = '\0';
+	if (description != NULL && description[0] != '\0') {
+		snprintf(buffer, size, "%s", description);
+		return;
+	}
+	const char *parts[] = {make, model, serial};
+	for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+		if (parts[i] == NULL || parts[i][0] == '\0') {
+			continue;
+		}
+		int written = snprintf(buffer + length, length < size ? size - length : 0,
+				"%s%s", length > 0 ? " " : "", parts[i]);
+		if (written < 0) {
+			break;
+		}
+		length += (size_t)written;
+		if (length >= size) {
+			// Truncated: a description that does not fit is still a description,
+			// and `snprintf` has already put the terminator at the end
+			return;
+		}
+	}
 }
 
 /* `wl_output_transform`'s eight values, in its order, spelled the way a config

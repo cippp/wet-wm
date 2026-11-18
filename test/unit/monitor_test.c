@@ -135,8 +135,9 @@ static void test_rules(void) {
 	rule.transform = 1;
 	CHECK("a rule is recorded", monitor_rules_set(&set, &rule));
 	CHECK("a name with a rule is found",
-			monitor_rules_find(&set, "HEADLESS-1") != NULL);
-	CHECK("a name without one is NULL", monitor_rules_find(&set, "DP-1") == NULL);
+			monitor_rules_find(&set, "HEADLESS-1", NULL) != NULL);
+	CHECK("a name without one is NULL",
+			monitor_rules_find(&set, "DP-1", NULL) == NULL);
 
 	// The file may name a screen twice, and the parse warns: the last line is
 	// the one that counts, and the set holds one rule per name
@@ -145,7 +146,7 @@ static void test_rules(void) {
 			monitor_rules_set(&set, &rule));
 	CHECK("one rule per name", set.count == 1);
 	CHECK("the last line wins",
-			monitor_rules_find(&set, "HEADLESS-1")->width == 1280);
+			monitor_rules_find(&set, "HEADLESS-1", NULL)->width == 1280);
 
 	// A truncated name would match nothing, or the wrong screen
 	struct monitor_rule long_name = {0};
@@ -163,6 +164,68 @@ static void test_rules(void) {
 	snprintf(extra.name, sizeof(extra.name), "OUT-extra");
 	CHECK("a new name in a full set is refused",
 			!monitor_rules_set(&full, &extra));
+
+	// A description and a connector are two keys: a line may name both, and the
+	// connector's is the one that wins, because it is the more specific of the
+	// two and the one a person reads off the session
+	struct monitor_rules both = {0};
+	struct monitor_rule described = {0};
+	described.by_description = true;
+	snprintf(described.name, sizeof(described.name), "Dell U2720Q");
+	described.width = 2560;
+	described.height = 1440;
+	CHECK("a description rule is recorded", monitor_rules_set(&both, &described));
+	struct monitor_rule connector = {0};
+	snprintf(connector.name, sizeof(connector.name), "DP-1");
+	connector.width = 1920;
+	connector.height = 1080;
+	CHECK("a connector rule for the same text is another key",
+			monitor_rules_set(&both, &connector) && both.count == 2);
+	CHECK("the description matches a screen that says it",
+			monitor_rules_find(&both, "DP-2", "Dell Inc. DELL U2720Q 5C2N")->width
+				== 2560);
+	// Without case: a config line is written by a person and the description is
+	// written by the panel
+	CHECK("the description matches without case",
+			monitor_rules_find(&both, "DP-2", "dell u2720q") != NULL);
+	CHECK("a screen that says neither is NULL",
+			monitor_rules_find(&both, "DP-2", "HP E24") == NULL);
+	CHECK("the connector wins when both match",
+			monitor_rules_find(&both, "DP-1", "Dell U2720Q")->width == 1920);
+	CHECK("a description rule is not found by its text as a name",
+			monitor_rules_find(&both, "Dell U2720Q", NULL) == NULL);
+	// Empty needles match every screen, which is not a rule: it is a line with a
+	// typo that the parse refuses, and the lookup says no as well
+	struct monitor_rules empty = {0};
+	struct monitor_rule blank = {0};
+	blank.by_description = true;
+	CHECK("an empty description is refused",
+			!monitor_rules_set(&empty, &blank));
+}
+
+/* What a screen says about itself: wlroots' description, else the three fields
+ * joined, with the empty ones out. */
+static void test_description(void) {
+	char buffer[MONITOR_DESCRIPTION_MAX];
+
+	monitor_description_format(buffer, sizeof(buffer), "Headless output 2",
+		"ignored", "ignored", "ignored");
+	CHECK("the description is the description",
+			strcmp(buffer, "Headless output 2") == 0);
+	monitor_description_format(buffer, sizeof(buffer), NULL, "Dell Inc.",
+		"DELL U2720Q", "5C2N");
+	CHECK("no description: make, model and serial",
+			strcmp(buffer, "Dell Inc. DELL U2720Q 5C2N") == 0);
+	monitor_description_format(buffer, sizeof(buffer), NULL, NULL, "U2720Q",
+		NULL);
+	CHECK("a missing field leaves no double space",
+			strcmp(buffer, "U2720Q") == 0);
+	monitor_description_format(buffer, sizeof(buffer), "", NULL, NULL, NULL);
+	CHECK("nothing known is an empty string", buffer[0] == '\0');
+	monitor_description_format(buffer, 8, NULL, "Dell Inc.", "DELL U2720Q",
+		NULL);
+	CHECK("a description that does not fit is cut, not overflowed",
+			strlen(buffer) < 8);
 }
 
 /* The transform names are `wl_output_transform`'s values, spelled: the four
@@ -193,13 +256,14 @@ int main(void) {
 	test_revive();
 	test_mode();
 	test_rules();
+	test_description();
 	test_transforms();
 
 	if (failures != 0) {
 		fprintf(stderr, "monitor: %d check(s) failed\n", failures);
 		return 1;
 	}
-	printf("monitor: the names, the last-screen guard, the revive and the mode "
-			"are the rules the WM applies\n");
+	printf("monitor: the names, the last-screen guard, the revive, the mode and "
+			"the line's names are the rules the WM applies\n");
 	return 0;
 }

@@ -173,6 +173,8 @@ static void test_every_key(void) {
 		"exec = foot\n"
 		"monitor = eDP-1 off\n"
 		"monitor = DP-1 1920x1080@60 scale 1.5 transform 90\n"
+		"monitor = \"U2720Q\" 2560x1440 scale 1.25 pos 2560,0\n"
+		"monitor = HDMI-A-1 pos -1920,0\n"
 		"bind alt+return = spawn foot\n"
 		"bind alt+n = workspace 2\n"
 		"bind alt+shift+n = sendfollow 3\n"
@@ -241,13 +243,30 @@ static void test_every_key(void) {
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
 	const struct monitor_rule *rule = monitor_rules_find(&config.monitor_rules,
-		"DP-1");
+		"DP-1", NULL);
 	CHECK("a monitor mode", rule != NULL && rule->width == 1920
 			&& rule->height == 1080 && rule->refresh == 60000
 			&& rule->scale > 1.49 && rule->scale < 1.51
 			&& rule->transform == 1);
+	// A quoted name is the screen's own description, and the connector it is
+	// attached to is not part of the match
+	const struct monitor_rule *described = monitor_rules_find(
+			&config.monitor_rules, "DP-2", "Dell Inc. DELL U2720Q 5C2N");
+	CHECK("a monitor named by description", described != NULL
+			&& described->by_description && described->width == 2560
+			&& described->height == 1440
+			&& described->scale > 1.24 && described->scale < 1.26
+			&& described->placed && described->x == 2560
+			&& described->y == 0);
+	// A line may place a screen and say nothing else about it: a screen left of
+	// the first one is a place and not a mode
+	const struct monitor_rule *placed = monitor_rules_find(
+			&config.monitor_rules, "HDMI-A-1", NULL);
+	CHECK("a place with no mode", placed != NULL && placed->placed
+			&& placed->x == -1920 && placed->y == 0 && placed->width == 0);
 	CHECK("a screen with no line has no rule",
-			monitor_rules_find(&config.monitor_rules, "HDMI-A-1") == NULL);
+			monitor_rules_find(&config.monitor_rules, "HDMI-A-2", NULL)
+			== NULL);
 	CHECK("a rule", config.rules_count == 1
 			&& strcmp(config.rules[0].app_id, "firefox") == 0
 			&& strcmp(config.rules[0].title, "Private Browsing") == 0
@@ -498,6 +517,7 @@ static void test_dump_round_trip(void) {
 		"focus_on_scroll = 1\n"
 		"exec = foot\n"
 		"monitor = eDP-1 off\n"
+		"monitor = \"U2720Q\" 2560x1440 scale 1.25 pos 2560,0\n"
 		"bind alt+return = spawn foot -e sh\n"
 		"rule = firefox \"Private Browsing\" float workspace 3\n";
 	struct config parsed;
@@ -656,6 +676,11 @@ static void test_bad_lines(void) {
 				"does not take", "line 1" },
 		{ "blur = 3\n", "a pair with one number", "line 1" },
 		{ "monitor = eDP-1 on\n", "`on`, which is what silence means",
+				"line 1" },
+		{ "monitor = \"U2720Q\" off\n", "`off` for a screen named by its "
+				"description", "line 1" },
+		{ "monitor = DP-1 pos 0\n", "a place that is not x,y", "line 1" },
+		{ "monitor = DP-1 pos 0,y\n", "a place with a letter in it",
 				"line 1" },
 		{ "\n# a comment, then a line with no =\nno equals sign\n",
 				"a line with no =", "line 3" },

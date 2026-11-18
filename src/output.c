@@ -547,6 +547,15 @@ static void output_detach(struct wm *wm, struct output *output) {
 	output->box = (struct wlr_box){0};
 }
 
+/* What a screen says about itself, for the `monitor` lines that name one that way:
+ * wlroots' description when the backend publishes one (every backend here does),
+ * else the make, the model and the serial joined. */
+static void output_description(struct wlr_output *wlr_output, char *buffer,
+		size_t size) {
+	monitor_description_format(buffer, size, wlr_output->description,
+		wlr_output->make, wlr_output->model, wlr_output->serial);
+}
+
 /* A headless output starts disabled, and a disabled output never asks for a
  * frame: enabling it is what makes the scene render at all. The same commit
  * brings a panel back from `monitor off`, which is why it is one function. */
@@ -566,8 +575,18 @@ static void output_enable(struct wm *wm, struct output *output) {
 	// The file's word for this screen comes first: a mode line is what the
 	// person asked for, and it outranks both "keep what it has" and "the
 	// preferred one". A screen with no line is the answer below
+	char description[MONITOR_DESCRIPTION_MAX];
+	output_description(wlr_output, description, sizeof(description));
 	const struct monitor_rule *rule = monitor_rules_find(
-		&wm->config.monitor_rules, wlr_output->name);
+		&wm->config.monitor_rules, wlr_output->name, description);
+	if (rule != NULL && rule->placed) {
+		// The file's place: the same one a client's `--pos` sets, so the order
+		// places the other screens around it instead of moving it. Set before the
+		// commit, because the frame that sets the mode is what places the screens
+		output->placed = true;
+		output->placed_x = rule->x;
+		output->placed_y = rule->y;
+	}
 	if (rule != NULL) {
 		// A size that is one of the panel's own modes keeps that mode's refresh
 		// rate, which is the number the panel knows and a config line does not;
@@ -660,6 +679,12 @@ static void output_enable(struct wm *wm, struct output *output) {
 		}
 	}
 	wlr_output_state_finish(&state);
+	// A place is not a mode: a screen that comes back at the size it had commits
+	// nothing that changes its box, so the frame that would have placed it never
+	// arrives and the file's `pos` has to be applied here
+	if (rule != NULL && rule->placed && output->scene_output != NULL) {
+		output_place(wm, output);
+	}
 }
 
 bool output_set_off(struct wm *wm, struct output *output, bool off) {
@@ -718,8 +743,10 @@ void monitors_mode_apply(struct wm *wm) {
 		if (output->off) {
 			continue;
 		}
+		char description[MONITOR_DESCRIPTION_MAX];
+		output_description(output->wlr_output, description, sizeof(description));
 		const struct monitor_rule *rule = monitor_rules_find(
-			&wm->config.monitor_rules, output->wlr_output->name);
+			&wm->config.monitor_rules, output->wlr_output->name, description);
 		if (rule == NULL) {
 			continue;
 		}
@@ -736,6 +763,42 @@ void monitors_mode_apply(struct wm *wm) {
 			continue;
 		}
 		output_enable(wm, output);
+	}
+}
+
+void monitors_place_apply(struct wm *wm) {
+	struct output *output;
+	bool moved = false;
+
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->off) {
+			continue;
+		}
+		char description[MONITOR_DESCRIPTION_MAX];
+		output_description(output->wlr_output, description, sizeof(description));
+		const struct monitor_rule *rule = monitor_rules_find(
+			&wm->config.monitor_rules, output->wlr_output->name, description);
+		if (rule == NULL || !rule->placed) {
+			continue;
+		}
+		if (output->placed && output->placed_x == rule->x
+				&& output->placed_y == rule->y) {
+			continue;
+		}
+		output->placed = true;
+		output->placed_x = rule->x;
+		output->placed_y = rule->y;
+		moved = true;
+	}
+	if (!moved) {
+		return;
+	}
+	// Every screen's box, backdrop and layers, and then the windows: a place is
+	// part of the layout, and a layout that moved is a layout to arrange
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (!output->off) {
+			output_place(wm, output);
+		}
 	}
 }
 

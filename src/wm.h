@@ -909,6 +909,9 @@ void monitors_off_apply(struct wm *wm);
 /* The file's `monitor = <name> <WxH>...` lines, for the screens that draw: at
  * startup and on `reload`, and only where the screen is not already that. */
 void monitors_mode_apply(struct wm *wm);
+// The file's `pos` for the screens that are drawing, at startup and on a reload:
+// a screen whose line has not moved is left alone
+void monitors_place_apply(struct wm *wm);
 // The first output that draws: what a command reaches for when nothing names
 // one, because an output that is off commits no frames
 struct output *first_output(struct wm *wm);

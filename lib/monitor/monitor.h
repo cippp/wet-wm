@@ -19,6 +19,7 @@
 #define WET_MONITOR_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 /* How many screens may be switched off by name — the config's `monitor` lines
  * and the channel's commands together — and how long a name may be */
@@ -69,8 +70,8 @@ enum monitor_mode monitor_mode_for(bool has_mode, int width, int height,
 		int refresh);
 
 /* A `monitor` line that says what a screen is enabled with: the mode, and
- * optionally the scale and the transform. A name with no line at all is the
- * wlroots answer (preferred), which is what `monitor_mode_for()` gives.
+ * optionally the scale, the transform and the place. A name with no line at all
+ * is the wlroots answer (preferred), which is what `monitor_mode_for()` gives.
  *
  * It is a rule and not a state, for the same reason the off set is: it is what
  * the file says, it is matched by name when the screen is enabled, and it does
@@ -78,6 +79,11 @@ enum monitor_mode monitor_mode_for(bool has_mode, int width, int height,
  * the next replug puts the file's answer back. */
 struct monitor_rule {
 	char name[MONITOR_NAME_MAX];
+	// The line named the screen by what it says about itself — `monitor =
+	// "U2720Q"` — and not by its connector. The name is then a piece of the
+	// description, matched without case; a connector's number is the cable's
+	// (a dock, a rotated cable, another enumeration), the model is the screen's.
+	bool by_description;
 	// The mode: a size, and a refresh rate in mHz. A zero refresh rate means
 	// "the one the screen already has for that size", which is what a panel
 	// knows and a config line does not
@@ -85,6 +91,12 @@ struct monitor_rule {
 	// 0 means "as it is", -1 too: a line may name only a mode
 	double scale;
 	int transform;
+	// The place the line gives the screen in the layout — `pos <x>,<y>`. Unset
+	// is the order's place, which is what a screen nobody placed has; a place is
+	// not part of the "whole answer" the mode and the scale are, because a
+	// screen's slot in the layout is not a property of the panel
+	bool placed;
+	int x, y;
 };
 
 #define MONITOR_RULES_MAX MONITOR_NAMES_MAX
@@ -102,9 +114,23 @@ bool monitor_rules_set(struct monitor_rules *set,
 		const struct monitor_rule *mode);
 
 /* The rule for a screen, or NULL: a screen nobody named is enabled the way
- * wlroots says. */
+ * wlroots says. `description` is what the screen says about itself (see
+ * `monitor_description_format()`), and a line naming the connector wins over one
+ * naming the description: the exact name is the one a person can read off the
+ * session, and it is the more specific of the two when the file has both. Among
+ * description lines the last match wins, as the last line for a name does. */
 const struct monitor_rule *monitor_rules_find(const struct monitor_rules *set,
-		const char *name);
+		const char *name, const char *description);
+
+/* What a screen says about itself in one string: wlroots' description when the
+ * backend publishes one, else the make, the model and the serial joined with
+ * single spaces, with the empty ones left out. The join is here because a config
+ * line matches it as a substring and the exact spelling is a rule, not a detail
+ * of whichever file happened to call it. */
+#define MONITOR_DESCRIPTION_MAX 160
+void monitor_description_format(char *buffer, size_t size,
+		const char *description, const char *make, const char *model,
+		const char *serial);
 
 /* The transform names a `monitor` line takes, and the numbers back. They are
  * `wl_output_transform`'s values, spelled here because this file has no wlroots

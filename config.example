@@ -267,6 +267,17 @@ shot_dir = ~/Pictures
 #   monitor = eDP-1 1920x1200 scale 1.5        a panel that is not at 1:1
 #   monitor = DP-1 2560x1440@144 transform 90 a monitor on its side, at 144 Hz
 #   monitor = DP-2 scale 1.25                  the mode the screen already has
+#   monitor = "U2720Q" 2560x1440               the screen, not the port
+#   monitor = DP-1 2560x1440 pos 2560,0        where it sits in the layout
+#
+# A quoted name is matched against what the screen says about itself (the
+# description `outputs` does not print, but `wlr-randr` does) without case, as a
+# substring: a connector's number is the cable's — a dock or another enumeration
+# moves it — and the model is the screen's. Where both a connector and a
+# description name one screen, the connector wins. `off` is the connector's word
+# only. `pos <x>,<y>` is a place in the layout, negative included, and the order
+# carries on from there; it is not part of the "whole answer" the mode and the
+# scale are, so a line that stops naming one leaves the screen where it is.
 #
 # The size may be one of the panel's own modes (the refresh rate is then the
 # panel's) or any other size, which is a custom mode at the rate after `@`, or

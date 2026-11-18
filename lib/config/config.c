@@ -231,8 +231,9 @@ static const struct key keys[] = {
 	{ "exec", KEY_EXEC, 0, 0, 0, 0, 0, 0,
 			"exec = <command of at most 127 characters>", false, true },
 	{ "monitor", KEY_MONITOR, 0, 0, 0, 0, 0, 0,
-			"monitor = <output name> off, or <output name> <WxH>[@<Hz>] "
-			"[scale <0.5..4>] [transform <normal|90|180|270|flipped...>]", false,
+			"monitor = <output name> off, or <output name|\"<description>\"> "
+			"<WxH>[@<Hz>] [scale <0.5..4>] "
+			"[transform <normal|90|180|270|flipped...>] [pos <x>,<y>]", false,
 			true },
 	{ "rule", KEY_RULE, 0, 0, 0, 0, 0, 0,
 			"rule = <app_id|*> \"<title|*>\" [float|tile] "
@@ -1231,9 +1232,24 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		// the screen it names: a scale it does not mention is 1, a transform it
 		// does not mention is `normal`, which is what a screen that was never
 		// touched already has — so a `reload` and a restart agree.
+		// A quoted first word names the screen by what it says about itself —
+		// `monitor = "U2720Q" 2560x1440` — because a connector's number is the
+		// cable's: a dock, a rotated cable or another enumeration moves it. The
+		// name is a piece of the description, matched without case. `off` stays
+		// the connector's, because the set it goes into is a set of names.
 		char name[MONITOR_NAME_MAX] = {0};
 		int name_end = 0;
-		if (sscanf(value, "%63s%n", name, &name_end) != 1) {
+		bool by_description = false;
+		if (value[0] == '"') {
+			const char *close = strchr(value + 1, '"');
+			if (close == NULL || close == value + 1
+					|| (size_t)(close - (value + 1)) >= sizeof(name)) {
+				break;
+			}
+			memcpy(name, value + 1, (size_t)(close - (value + 1)));
+			name_end = (int)(close - value) + 1;
+			by_description = true;
+		} else if (sscanf(value, "%63s%n", name, &name_end) != 1) {
 			break;
 		}
 		const char *cursor = value + name_end;
@@ -1245,8 +1261,10 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		}
 		if (strcmp(first, "off") == 0) {
 			// Nothing after it: `off` is a whole statement, and a line that says
-			// `off scale 2` is a mistake rather than two settings
-			if (cursor[step] != '\0') {
+			// `off scale 2` is a mistake rather than two settings. It is also a
+			// connector's word: the set of dark screens is a set of names, and a
+			// quoted name has no connector to put in it
+			if (cursor[step] != '\0' || by_description) {
 				break;
 			}
 			// The set says no when it is full, or when the name would not fit —
@@ -1261,6 +1279,7 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 
 		struct monitor_rule rule = {0};
 		rule.transform = -1;
+		rule.by_description = by_description;
 		snprintf(rule.name, sizeof(rule.name), "%s", name);
 		// The first word is the mode when it looks like one; the rest are
 		// `key value` pairs, and the mode may be left out entirely (a laptop
@@ -1287,13 +1306,21 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 					&& rule.scale >= 0.5 && rule.scale <= 4.0;
 			} else if (strcmp(key, "transform") == 0) {
 				ok = monitor_transform_from_name(argument, &rule.transform);
+			} else if (strcmp(key, "pos") == 0) {
+				// `<x>,<y>`: the place in the layout, left to right and top to
+				// bottom, and negative is a screen left of or above the first one
+				int eaten = 0;
+				ok = sscanf(argument, "%d,%d%n", &rule.x, &rule.y, &eaten) == 2
+					&& (size_t)eaten == strlen(argument);
+				rule.placed = ok;
 			} else {
 				ok = false;
 			}
 		}
 		// A line that names nothing but the screen is a line with a typo in it,
 		// and the error says what the line should look like
-		if (!ok || (rule.width == 0 && rule.scale == 0 && rule.transform < 0)) {
+		if (!ok || (rule.width == 0 && rule.scale == 0 && rule.transform < 0
+				&& !rule.placed)) {
 			break;
 		}
 		if (!monitor_rules_set(&config->monitor_rules, &rule)) {
@@ -1822,7 +1849,11 @@ void config_dump(const struct config *config,
 			}
 			for (int m = 0; m < config->monitor_rules.count; m++) {
 				const struct monitor_rule *mode = &config->monitor_rules.list[m];
-				fprintf(out, "monitor = %s", mode->name);
+				if (mode->by_description) {
+					fprintf(out, "monitor = \"%s\"", mode->name);
+				} else {
+					fprintf(out, "monitor = %s", mode->name);
+				}
 				if (mode->width > 0) {
 					fprintf(out, " %dx%d", mode->width, mode->height);
 				}
@@ -1835,6 +1866,9 @@ void config_dump(const struct config *config,
 				if (mode->transform >= 0) {
 					fprintf(out, " transform %s",
 							monitor_transform_name(mode->transform));
+				}
+				if (mode->placed) {
+					fprintf(out, " pos %d,%d", mode->x, mode->y);
 				}
 				fprintf(out, "\n");
 			}

@@ -212,6 +212,10 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// The other half of the same lines: a screen the file names a mode for is
 	// committed to it, and a line that the screen already is costs no modeset
 	monitors_mode_apply(wm);
+	// ...and the place, which is the layout's and not the panel's: a mode commit
+	// that changes the box already places the screen, so this is for a line that
+	// moved one to another place at the same size
+	monitors_place_apply(wm);
 	// The cache is a node per output, not a value the renderer reads, so turning
 	// it on or off is a change to what exists; leaving it alone is not
 	if (config->blur_cache != wm->blur_cache) {
