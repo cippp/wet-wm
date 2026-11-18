@@ -74,8 +74,7 @@ void seat_focus_surface(struct wm *wm, struct wlr_surface *surface) {
 }
 
 void seat_set_focus_keyboard(struct wm *wm, struct client *client) {
-	seat_focus_surface(wm, client != NULL
-		? client->toplevel->base->surface : NULL);
+	seat_focus_surface(wm, client != NULL ? client_surface(client) : NULL);
 }
 
 void process_cursor_motion_at(struct wm *wm, double lx, double ly,
@@ -130,8 +129,9 @@ struct client *grabbable_at(struct wm *wm, double lx, double ly,
 		return NULL;
 	}
 	wlr_scene_node_coords(&client->group->node, &geo->x, &geo->y);
-	geo->width = client->toplevel->base->surface->current.width;
-	geo->height = client->toplevel->base->surface->current.height;
+	struct wlr_surface *window = client_surface(client);
+	geo->width = window->current.width;
+	geo->height = window->current.height;
 	return client;
 }
 
@@ -186,13 +186,13 @@ static void snap_finish(struct wm *wm, struct client *client) {
 	if (width < 1 || height < 1) {
 		return;
 	}
-	struct wlr_surface *surface = client->toplevel->base->surface;
+	struct wlr_surface *surface = client_surface(client);
 	client->snap_box = (struct wlr_box){ .x = client->group->node.x,
 		.y = client->group->node.y, .width = surface->current.width,
 		.height = surface->current.height };
 	client->snapped = true;
 	client_set_position(client, box.x + border, box.y + border);
-	wlr_xdg_toplevel_set_size(client->toplevel, width, height);
+	client_set_size(client, width, height);
 	if (wm->wm_mode) {
 		wlr_log(WLR_DEBUG, "wet: client %d snapped to %d,%d %dx%d",
 			client->id, box.x, box.y, box.width, box.height);
@@ -207,8 +207,7 @@ static void snap_release(struct client *client) {
 	}
 	client->snapped = false;
 	client_set_position(client, client->snap_box.x, client->snap_box.y);
-	wlr_xdg_toplevel_set_size(client->toplevel, client->snap_box.width,
-		client->snap_box.height);
+	client_set_size(client, client->snap_box.width, client->snap_box.height);
 }
 
 /* dwl's moveresize(): Super and the left button drags the window, Super and the
@@ -322,7 +321,7 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 	if (height < 1) {
 		height = 1;
 	}
-	wlr_xdg_toplevel_set_size(client->toplevel, width, height);
+	client_set_size(client, width, height);
 	client_set_position(client, wm->grab_geo.x + (wm->grab_left ? dx : 0),
 		wm->grab_geo.y + (wm->grab_top ? dy : 0));
 }
@@ -469,10 +468,8 @@ void workspace_move(struct wm *wm, struct client *client, int index) {
  * a rule that matched on a title has nothing left to wait for, and a window that
  * merely changed its title afterwards is left where the person put it. */
 void rules_apply(struct wm *wm, struct client *client) {
-	const char *app_id = client->toplevel->app_id != NULL
-		? client->toplevel->app_id : "";
-	const char *title = client->toplevel->title != NULL
-		? client->toplevel->title : "";
+	const char *app_id = client_app_id(client);
+	const char *title = client_title(client);
 	int floating = -1;
 	int workspace = 0;
 	bool title_matched = false;
@@ -597,13 +594,9 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_QUIT:
 		wl_display_terminate(wm->display);
 		break;
-	case BIND_CLOSE: {
-		struct client *client = find_client(wm, wm->focused);
-		if (client != NULL) {
-			wlr_xdg_toplevel_send_close(client->toplevel);
-		}
+	case BIND_CLOSE:
+		client_send_close(find_client(wm, wm->focused));
 		break;
-	}
 	case BIND_SWAP:
 		focus_last(wm);
 		break;
@@ -992,8 +985,9 @@ void place_client(struct wm *wm, struct client *client) {
 	}
 	// The box the client asked for: a dialog is a size the client decided, and
 	// the center is the middle of the screen it lands on
-	int width = client->toplevel->base->surface->current.width;
-	int height = client->toplevel->base->surface->current.height;
+	struct wlr_surface *asked_surface = client_surface(client);
+	int width = asked_surface->current.width;
+	int height = asked_surface->current.height;
 	int offset = floating_on(wm, wlr_output, client) * step;
 	int x = box.x + (box.width - width) / 2 + offset;
 	int y = box.y + (box.height - height) / 2 + offset;
@@ -1041,7 +1035,7 @@ struct output *output_of_client(struct wm *wm, struct client *client) {
 	struct wlr_output *wlr_output = wlr_output_layout_output_at(
 		wm->output_layout, x, y);
 	if (wlr_output == NULL) {
-		struct wlr_surface *surface = client->toplevel->base->surface;
+		struct wlr_surface *surface = client_surface(client);
 		wlr_output = wlr_output_layout_output_at(wm->output_layout,
 			x + surface->current.width / 2, y + surface->current.height / 2);
 	}
@@ -1167,7 +1161,7 @@ static int tile_share(int height, int gap, int count, int index) {
  * (see client_frame_box()). */
 static void client_ask_box(struct client *client, struct wlr_box box) {
 	client_set_position(client, box.x, box.y);
-	wlr_xdg_toplevel_set_size(client->toplevel, box.width, box.height);
+	client_set_size(client, box.width, box.height);
 	client->asked = box;
 }
 
@@ -1177,7 +1171,7 @@ static void client_ask_box(struct client *client, struct wlr_box box) {
  * asked for the arrangement would wait for one that never comes. */
 static void place(struct wm *wm, struct client *client, struct wlr_box tile) {
 	struct wlr_box buffer = tile_buffer(wm, client, tile);
-	struct wlr_surface *surface = client->toplevel->base->surface;
+	struct wlr_surface *surface = client_surface(client);
 	bool resized = buffer.width != surface->current.width
 		|| buffer.height != surface->current.height;
 	// The window is in the layout, and the configure that gives it the tile is
@@ -1437,7 +1431,7 @@ void client_set_state(struct wm *wm, struct client *client,
 		client_schedule_configure(client);
 		return;
 	}
-	if (!client->toplevel->base->initialized) {
+	if (client->toplevel != NULL && !client->toplevel->base->initialized) {
 		// A request before the client's first commit: there is no configure to
 		// answer it with (wlroots asserts on an uninitialized surface), and a
 		// window that has not mapped has no box for a state to take. The initial
@@ -1445,7 +1439,7 @@ void client_set_state(struct wm *wm, struct client *client,
 		// state asks again once it is on screen
 		return;
 	}
-	struct wlr_surface *surface = client->toplevel->base->surface;
+	struct wlr_surface *surface = client_surface(client);
 	if (client->state == WINDOW_NORMAL) {
 		client->restore = (struct wlr_box){ .x = client->group->node.x,
 			.y = client->group->node.y, .width = surface->current.width,
@@ -1459,10 +1453,19 @@ void client_set_state(struct wm *wm, struct client *client,
 		// The half a snap gave up its geometry for is not the state's box
 		client->snapped = false;
 	}
-	wlr_xdg_toplevel_set_fullscreen(client->toplevel,
-		state == WINDOW_FULLSCREEN);
-	wlr_xdg_toplevel_set_maximized(client->toplevel,
-		state == WINDOW_MAXIMIZED);
+	if (client->x11 != NULL) {
+		// The X11 side of the same two states: the window is told, and the WM
+		// gives it the box
+		wlr_xwayland_surface_set_fullscreen(client->x11,
+			state == WINDOW_FULLSCREEN);
+		wlr_xwayland_surface_set_maximized(client->x11,
+			state == WINDOW_MAXIMIZED, state == WINDOW_MAXIMIZED);
+	} else {
+		wlr_xdg_toplevel_set_fullscreen(client->toplevel,
+			state == WINDOW_FULLSCREEN);
+		wlr_xdg_toplevel_set_maximized(client->toplevel,
+			state == WINDOW_MAXIMIZED);
+	}
 	// A bar draws the two states as a button that is pressed, and the key that
 	// set them is not the only way in: `fullscreen` on the list is the same call
 	foreign_toplevel_update(client);

@@ -13,13 +13,90 @@ bool client_visible(struct wm *wm, struct client *client) {
 	return client->mapped && client->workspace == wm->workspace;
 }
 
+/* The difference between the two shells, in the three places everything else
+ * asks about: the surface, the name the rules and a bar read, and the title. An
+ * X11 window has the class and instance instead of an app_id — dwl's appid()
+ * takes the class and falls back to the instance, which is what a rule written
+ * for `XTerm` matches — and "" for a window that has said neither yet. */
+struct wlr_surface *client_surface(struct client *client) {
+	if (client->toplevel != NULL) {
+		return client->toplevel->base->surface;
+	}
+	return client->x11 != NULL ? client->x11->surface : NULL;
+}
+
+const char *client_app_id(struct client *client) {
+	if (client->toplevel != NULL) {
+		return client->toplevel->app_id != NULL ? client->toplevel->app_id : "";
+	}
+	if (client->x11 == NULL) {
+		return "";
+	}
+	if (client->x11->class != NULL) {
+		return client->x11->class;
+	}
+	return client->x11->instance != NULL ? client->x11->instance : "";
+}
+
+const char *client_title(struct client *client) {
+	if (client->toplevel != NULL) {
+		return client->toplevel->title != NULL ? client->toplevel->title : "";
+	}
+	if (client->x11 == NULL || client->x11->title == NULL) {
+		return "";
+	}
+	return client->x11->title;
+}
+
+/* A size, wherever the window lives. xdg-shell has a configure of its own for
+ * it; X11 has one ConfigureWindow message, and it carries the place as well, so
+ * the window is told both where the scene put it and how big it is — which is
+ * also what keeps an X11 client's own idea of where it is (its menus, its
+ * tooltips) in step with the tiling. */
+void client_set_size(struct client *client, int width, int height) {
+	if (client->toplevel != NULL) {
+		wlr_xdg_toplevel_set_size(client->toplevel, width, height);
+		return;
+	}
+	if (client->x11 != NULL) {
+		wlr_xwayland_surface_configure(client->x11, client->group->node.x,
+			client->group->node.y, width, height);
+	}
+}
+
+void client_send_close(struct client *client) {
+	if (client == NULL) {
+		return;
+	}
+	if (client->toplevel != NULL) {
+		wlr_xdg_toplevel_send_close(client->toplevel);
+	} else if (client->x11 != NULL) {
+		// WM_DELETE_WINDOW, which is the same request the xdg protocol's close
+		// is: the client decides, and saves what it has open
+		wlr_xwayland_surface_close(client->x11);
+	}
+}
+
 /* The window that opened this one, if it is one of ours: `set_transient_for`
  * names a toplevel, and the client list is the way back to the window the WM
  * knows — its workspace, its output, and the place the dialog belongs over. */
 struct client *client_parent(struct wm *wm, struct client *client) {
-	struct wlr_xdg_toplevel *parent = client->toplevel->parent;
 	struct client *other;
 
+	if (client->x11 != NULL) {
+		struct wlr_xwayland_surface *parent = client->x11->parent;
+		if (parent == NULL) {
+			return NULL;
+		}
+		wl_list_for_each(other, &wm->clients, link) {
+			if (other != client && other->x11 == parent) {
+				return other;
+			}
+		}
+		return NULL;
+	}
+
+	struct wlr_xdg_toplevel *parent = client->toplevel->parent;
 	if (parent == NULL) {
 		return NULL;
 	}
@@ -42,6 +119,23 @@ struct client *client_parent(struct wm *wm, struct client *client) {
  * so a rule in the config is still what decides about the windows that are not
  * dialogs. */
 bool client_is_dialog(struct client *client) {
+	if (client->x11 != NULL) {
+		// The same two questions through ICCCM's size hints: a transient for
+		// another window, or a fixed size (min and max equal on an axis)
+		if (client->x11->parent != NULL) {
+			return true;
+		}
+		xcb_size_hints_t *hints = client->x11->size_hints;
+		if (hints == NULL
+				|| !(hints->flags & XCB_ICCCM_SIZE_HINT_P_MIN_SIZE)
+				|| !(hints->flags & XCB_ICCCM_SIZE_HINT_P_MAX_SIZE)) {
+			return false;
+		}
+		return hints->min_width > 0 && hints->min_height > 0
+			&& (hints->min_width == hints->max_width
+				|| hints->min_height == hints->max_height);
+	}
+
 	const struct wlr_xdg_toplevel_state *state = &client->toplevel->current;
 
 	if (client->toplevel->parent != NULL) {
@@ -99,6 +193,12 @@ void client_set_tiled(struct client *client, bool tiled) {
 		return;
 	}
 	client->tiled = edges;
+	// X11 has no tiled state: a window is told a size, and whether it fills it
+	// is its own business. The field is still kept, because the rest of the WM
+	// reads it to know what the layout told the window
+	if (client->toplevel == NULL) {
+		return;
+	}
 	wlr_xdg_toplevel_set_tiled(client->toplevel, edges);
 }
 
@@ -204,9 +304,9 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	// tiling order where the file asks for it
 	client_attach(client->wm, client);
 	// A buffer is what gives the surface a size, and the effects are sized from it
+	struct wlr_surface *mapped_surface = client_surface(client);
 	wlr_log(WLR_DEBUG, "wet: client %d mapped (%dx%d)", client->id,
-		client->toplevel->base->surface->current.width,
-		client->toplevel->base->surface->current.height);
+		mapped_surface->current.width, mapped_surface->current.height);
 	client->mapped = true;
 	// A window a bar can see, from the moment it is on screen
 	foreign_toplevel_add(client);
@@ -252,6 +352,11 @@ void handle_client_map(struct wl_listener *listener, void *data) {
  * and the answer they get is the initial configure, which is sent at that commit
  * anyway. */
 void client_schedule_configure(struct client *client) {
+	// An X11 client is configured when it is given a size, and there is no
+	// pending request to answer: nothing to schedule
+	if (client->toplevel == NULL) {
+		return;
+	}
 	if (client->toplevel->base->initialized) {
 		wlr_xdg_surface_schedule_configure(client->toplevel->base);
 	}
@@ -266,7 +371,8 @@ static void handle_request_fullscreen(struct wl_listener *listener,
 		void *data) {
 	struct client *client = wl_container_of(listener, client,
 		request_fullscreen);
-	bool fullscreen = client->toplevel->requested.fullscreen;
+	bool fullscreen = client->x11 != NULL ? client->x11->fullscreen
+		: client->toplevel->requested.fullscreen;
 	if (fullscreen == (client->state == WINDOW_FULLSCREEN)) {
 		client_schedule_configure(client);
 		return;
@@ -281,7 +387,9 @@ static void handle_request_fullscreen(struct wl_listener *listener,
  * answered with the configure the protocol asks for anyway. */
 static void handle_request_maximize(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, request_maximize);
-	bool maximized = client->toplevel->requested.maximized;
+	bool maximized = client->x11 != NULL
+		? client->x11->maximized_horz || client->x11->maximized_vert
+		: client->toplevel->requested.maximized;
 
 	if (client->state == WINDOW_FULLSCREEN
 			|| maximized == (client->state == WINDOW_MAXIMIZED)) {
@@ -318,7 +426,7 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 	// changed, since the decorations are destroyed and rebuilt on every call and
 	// a client commits on every frame it draws
 	if (client->mapped) {
-		struct wlr_surface *surface = client->toplevel->base->surface;
+		struct wlr_surface *surface = client_surface(client);
 		bool has_effect = wlr_ext_background_effect_v1_get_surface_state(
 			surface) != NULL;
 		// A client that resizes (a terminal draws its own title bar, and a
@@ -383,7 +491,11 @@ struct client *client_for_toplevel(struct wm *wm,
  * reply goes out at the first commit instead, and again whenever the client asks
  * a second time. */
 void client_apply_decoration_mode(struct client *client) {
-	if (client->decoration == NULL || !client->toplevel->base->initialized) {
+	// X11 windows have no decoration protocol: what the WM draws is all there
+	// is, and the client's own frame is its own business (ICCCM's _MOTIF_WM_HINTS
+	// would be the place to ask, and nothing here does)
+	if (client->decoration == NULL || client->toplevel == NULL
+			|| !client->toplevel->base->initialized) {
 		return;
 	}
 	client->decoration_mode = wlr_xdg_toplevel_decoration_v1_set_mode(
@@ -451,8 +563,11 @@ void handle_client_initial_commit(struct wl_listener *listener, void *data) {
 	wlr_xdg_surface_schedule_configure(client->toplevel->base);
 }
 
-void handle_client_destroy(struct wl_listener *listener, void *data) {
-	struct client *client = wl_container_of(listener, client, destroy);
+/* The client is gone: its listeners, its place in the lists, its nodes. One body
+ * for the three ways that happens — an xdg toplevel destroyed, an X11 window
+ * destroyed, and an X11 surface dissociated before either — because everything
+ * after the listeners is the same window leaving. */
+static void client_destroy(struct client *client) {
 	// Before the window is gone from the list, so a bar sees `closed` and not a
 	// handle it can still press
 	foreign_toplevel_remove(client);
@@ -464,7 +579,11 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 		wl_list_remove(&client->decoration_destroy.link);
 		client->decoration_listeners_added = false;
 	}
-	wl_list_remove(&client->new_popup.link);
+	// Every listener that was added has to go, or wlroots asserts on the way
+	// out: a popup belongs to xdg-shell alone, the rest are on both surfaces
+	if (client->toplevel != NULL) {
+		wl_list_remove(&client->new_popup.link);
+	}
 	wl_list_remove(&client->map.link);
 	wl_list_remove(&client->unmap.link);
 	wl_list_remove(&client->commit.link);
@@ -476,6 +595,11 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 	// use-after-free waiting for the next title
 	wl_list_remove(&client->set_title.link);
 	wl_list_remove(&client->set_app_id.link);
+	if (client->x11 != NULL) {
+		// Removed even when this is the dissociate listener itself: the event is
+		// over, and the window's surface is about to go
+		wl_list_remove(&client->dissociate.link);
+	}
 
 	// Who takes over: the window that had the focus before this one is the head
 	// of the focus order once the dead one is out of it, and it is what moves
@@ -543,6 +667,22 @@ void handle_client_destroy(struct wl_listener *listener, void *data) {
 	free(client);
 }
 
+void handle_client_destroy(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, destroy);
+
+	client_destroy(client);
+}
+
+/* The X11 window's surface went away before its window did: an unmap, or the end
+ * of the session. The client goes with it — there is nothing left to draw, and
+ * every listener on that surface has to be off it before wlroots frees it, which
+ * is the assertion that took the compositor down the first time this ran. */
+static void handle_client_dissociate(struct wl_listener *listener, void *data) {
+	struct client *client = wl_container_of(listener, client, dissociate);
+
+	client_destroy(client);
+}
+
 /* The topmost window under a point in layout coordinates, and the surface inside
  * it: a popup or a subsurface belongs to its window and gets the pointer events.
  * The scene decides the order — the focused window was raised — so the node under
@@ -576,6 +716,14 @@ struct client *client_at(struct wm *wm, double lx, double ly,
 		// that draws its title bar above its buffer gets every pointer event a
 		// title bar too low — and a click at the bottom lands outside it
 		struct wlr_box box = client_box(client);
+		if (client->x11 != NULL) {
+			// One surface and no subsurfaces of its own: the scene puts it at
+			// the group's origin, and the same surface takes the event
+			*surface = client->x11->surface;
+			*sx = lx - gx + box.x;
+			*sy = ly - gy + box.y;
+			return client;
+		}
 		*surface = wlr_xdg_surface_surface_at(client->toplevel->base,
 			lx - gx + box.x, ly - gy + box.y, sx, sy);
 		return client;
@@ -669,6 +817,254 @@ void handle_new_toplevel(struct wl_listener *listener, void *data) {
 		return;
 	}
 
+	wm->spawn_pending = false;
+	control_reply(wm->control, "OK spawn_client %d\n", client->id);
+	control_reply_send(wm->control);
+}
+
+/* X11: the same window, from the other shell.
+ *
+ * Xwayland publishes an X window twice. `new_surface` comes when it learns of the
+ * window, and there is no wlr_surface yet; `associate` comes when the surface the
+ * window draws with exists, and it is the first moment there is something to put
+ * in the scene. So the client is made at the associate, and a window that goes
+ * away in between takes its watcher with it — the surface it never got is the
+ * reason not to make one at new_surface and fill it in later: everything this WM
+ * does with a window (its box, its frame, its place) reads the surface.
+ *
+ * An override-redirect window is not a client. A menu, a tooltip, a drag icon is
+ * what X11 calls a popup: placed by the program that opened it, and steered by
+ * nobody — a WM that tiled one would move a menu away from the window it belongs
+ * to. It is drawn where the program put it, above the windows, and the layout,
+ * the rules and the focus never see it.
+ */
+struct x11_pending {
+	struct wm *wm;
+	struct wlr_xwayland_surface *surface;
+	struct wl_listener associate;
+	struct wl_listener destroy;
+};
+
+struct x11_unmanaged {
+	struct wm *wm;
+	struct wlr_xwayland_surface *surface;
+	struct wlr_scene_tree *tree;
+	struct wl_listener set_geometry;
+	struct wl_listener destroy;
+};
+
+static void x11_client_create(struct wm *wm, struct wlr_xwayland_surface *xs);
+static void handle_xwayland_associate(struct wl_listener *listener, void *data);
+static void handle_xwayland_pending_destroy(struct wl_listener *listener,
+		void *data);
+
+static void handle_unmanaged_set_geometry(struct wl_listener *listener,
+		void *data) {
+	struct x11_unmanaged *unmanaged = wl_container_of(listener, unmanaged,
+		set_geometry);
+
+	wlr_scene_node_set_position(&unmanaged->tree->node,
+		unmanaged->surface->x, unmanaged->surface->y);
+}
+
+static void handle_unmanaged_destroy(struct wl_listener *listener,
+		void *data) {
+	struct x11_unmanaged *unmanaged = wl_container_of(listener, unmanaged,
+		destroy);
+
+	wl_list_remove(&unmanaged->set_geometry.link);
+	wl_list_remove(&unmanaged->destroy.link);
+	// The tree goes with the surface; the record is ours
+	free(unmanaged);
+}
+
+static void x11_unmanaged_create(struct wm *wm, struct wlr_xwayland_surface *xs) {
+	if (xs->surface == NULL) {
+		return;
+	}
+	struct x11_unmanaged *unmanaged = calloc(1, sizeof(*unmanaged));
+	if (unmanaged == NULL) {
+		return;
+	}
+	unmanaged->wm = wm;
+	unmanaged->surface = xs;
+	// A tree of its own at the root of the scene: a later tree is drawn above
+	// an earlier one, and this one is made when the menu appears, so it lands
+	// over the windows it belongs to
+	unmanaged->tree = wlr_scene_tree_create(&wm->scene->tree);
+	if (unmanaged->tree == NULL
+			|| wlr_scene_surface_create(unmanaged->tree, xs->surface) == NULL) {
+		free(unmanaged);
+		return;
+	}
+	wlr_scene_node_set_position(&unmanaged->tree->node, xs->x, xs->y);
+	unmanaged->set_geometry.notify = handle_unmanaged_set_geometry;
+	wl_signal_add(&xs->events.set_geometry, &unmanaged->set_geometry);
+	unmanaged->destroy.notify = handle_unmanaged_destroy;
+	wl_signal_add(&xs->events.destroy, &unmanaged->destroy);
+}
+
+static void handle_xwayland_associate(struct wl_listener *listener,
+		void *data) {
+	struct x11_pending *pending = wl_container_of(listener, pending,
+		associate);
+	struct wm *wm = pending->wm;
+	struct wlr_xwayland_surface *xs = pending->surface;
+
+	wl_list_remove(&pending->associate.link);
+	wl_list_remove(&pending->destroy.link);
+	bool override_redirect = xs->override_redirect;
+	free(pending);
+	if (override_redirect) {
+		x11_unmanaged_create(wm, xs);
+		return;
+	}
+	x11_client_create(wm, xs);
+}
+
+static void handle_xwayland_pending_destroy(struct wl_listener *listener,
+		void *data) {
+	struct x11_pending *pending = wl_container_of(listener, pending, destroy);
+
+	wl_list_remove(&pending->associate.link);
+	wl_list_remove(&pending->destroy.link);
+	free(pending);
+}
+
+void handle_xwayland_new_surface(struct wl_listener *listener, void *data) {
+	struct wm *wm = wl_container_of(listener, wm, xwayland_new_surface);
+	struct wlr_xwayland_surface *xs = data;
+
+	if (xs->surface != NULL) {
+		// A surface that is already there: nothing to wait for
+		if (xs->override_redirect) {
+			x11_unmanaged_create(wm, xs);
+		} else {
+			x11_client_create(wm, xs);
+		}
+		return;
+	}
+
+	struct x11_pending *pending = calloc(1, sizeof(*pending));
+	if (pending == NULL) {
+		return;
+	}
+	pending->wm = wm;
+	pending->surface = xs;
+	pending->associate.notify = handle_xwayland_associate;
+	wl_signal_add(&xs->events.associate, &pending->associate);
+	pending->destroy.notify = handle_xwayland_pending_destroy;
+	wl_signal_add(&xs->events.destroy, &pending->destroy);
+}
+
+void handle_xwayland_ready(struct wl_listener *listener, void *data) {
+	struct wm *wm = wl_container_of(listener, wm, xwayland_ready);
+	const char *name = wm->xwayland->display_name;
+
+	if (name == NULL) {
+		return;
+	}
+	// Everything this compositor starts — a binding, an `exec` line, a channel's
+	// spawn_client — inherits this process's environment. It is set when Xwayland
+	// is created (main.c), and again here: a server that was restarted is on a
+	// display name of its own
+	if (setenv("DISPLAY", name, 1) != 0) {
+		wlr_log(WLR_ERROR, "wet: cannot set DISPLAY for Xwayland");
+		return;
+	}
+	wlr_log(WLR_INFO, "wet: Xwayland on %s", name);
+}
+
+void handle_xwayland_destroy(struct wl_listener *listener, void *data) {
+	struct wm *wm = wl_container_of(listener, wm, xwayland_destroy);
+
+	// wlroots asserts on the way out that nothing listens any more, and this
+	// handler is one of the three listeners
+	wl_list_remove(&wm->xwayland_ready.link);
+	wl_list_remove(&wm->xwayland_new_surface.link);
+	wl_list_remove(&wm->xwayland_destroy.link);
+	wm->xwayland = NULL;
+}
+
+/* The window itself, once it has a surface. Everything below is what a Wayland
+ * toplevel gets in handle_new_toplevel(), listener for listener: the same map,
+ * commit, unmap and destroy, and the title and class where xdg-shell has the
+ * title and app_id. The differences are the ones the protocol makes — no initial
+ * commit to answer, because an X11 window is configured and not negotiated (its
+ * first size is the one in the arrange that follows the map), and no popups,
+ * because X11 has none: a menu is an override-redirect window, drawn above the
+ * windows and unmanaged. */
+static void x11_client_create(struct wm *wm, struct wlr_xwayland_surface *xs) {
+	struct wlr_surface *surface = xs->surface;
+	if (surface == NULL) {
+		return;
+	}
+
+	struct client *client = calloc(1, sizeof(*client));
+	if (client == NULL) {
+		return;
+	}
+	client->wm = wm;
+	client->id = ++wm->next_client_id;
+	client->x11 = xs;
+	// The window's own process, from _NET_WM_PID: the Wayland client behind an
+	// X11 surface is Xwayland, so the surface's credentials name one process for
+	// every X11 window there is and a spawn_client would answer with the wrong
+	// window
+	client->pid = xs->pid;
+
+	client->group = wlr_scene_tree_create(&wm->scene->tree);
+	if (client->group == NULL) {
+		free(client);
+		return;
+	}
+	// Before the scene's own nodes, as for a Wayland window
+	client->unmap.notify = handle_client_unmap;
+	wl_signal_add(&surface->events.unmap, &client->unmap);
+	// A tree of its own for the surface, under the group: the rest of the WM
+	// walks `scene_tree` for the window's buffers (the card, the corner radii)
+	client->scene_tree = wlr_scene_tree_create(client->group);
+	if (client->scene_tree == NULL
+			|| wlr_scene_surface_create(client->scene_tree, surface) == NULL) {
+		wl_list_remove(&client->unmap.link);
+		wlr_scene_node_destroy(&client->group->node);
+		free(client);
+		return;
+	}
+
+	client->map.notify = handle_client_map;
+	wl_signal_add(&surface->events.map, &client->map);
+	client->commit.notify = handle_client_commit;
+	wl_signal_add(&surface->events.commit, &client->commit);
+	client->destroy.notify = handle_client_destroy;
+	wl_signal_add(&xs->events.destroy, &client->destroy);
+	client->dissociate.notify = handle_client_dissociate;
+	wl_signal_add(&xs->events.dissociate, &client->dissociate);
+	client->request_fullscreen.notify = handle_request_fullscreen;
+	wl_signal_add(&xs->events.request_fullscreen, &client->request_fullscreen);
+	client->request_maximize.notify = handle_request_maximize;
+	wl_signal_add(&xs->events.request_maximize, &client->request_maximize);
+	client->set_title.notify = handle_client_set_title;
+	wl_signal_add(&xs->events.set_title, &client->set_title);
+	client->set_app_id.notify = handle_client_set_app_id;
+	wl_signal_add(&xs->events.set_class, &client->set_app_id);
+	// The rules get their chance at the title and the class, as for a Wayland
+	// window: `app_id XTerm` catches an xterm, `title` its window name
+	client->rules_pending = true;
+	wl_list_insert(&wm->clients, &client->link);
+	wl_list_insert(&wm->focus_order, &client->focus_link);
+
+	notify_preferred_scale(wm, surface);
+
+	wlr_log(WLR_DEBUG, "wet: client %d (X11 %s)", client->id,
+		client_app_id(client));
+
+	if (!wm->spawn_pending) {
+		return;
+	}
+	if (client->pid <= 0 || getpgid(client->pid) != wm->spawn_pgid) {
+		return;
+	}
 	wm->spawn_pending = false;
 	control_reply(wm->control, "OK spawn_client %d\n", client->id);
 	control_reply_send(wm->control);

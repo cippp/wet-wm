@@ -183,10 +183,8 @@ static void state_write(struct wm *wm) {
 
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
-		const char *app_id = client->toplevel->app_id != NULL
-			? client->toplevel->app_id : "";
-		const char *title = client->toplevel->title != NULL
-			? client->toplevel->title : "";
+		const char *app_id = client_app_id(client);
+		const char *title = client_title(client);
 		// Which screen is drawing it, which the workspace alone cannot say:
 		// the workspaces are global, so two windows on workspace 1 can be on
 		// two monitors. A window the layout does not put on any of them has

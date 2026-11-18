@@ -64,6 +64,7 @@
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_server_decoration.h>
+#include <wlr/xwayland/xwayland.h>
 #include <wlr/util/log.h>
 #include "control.h"
 
@@ -227,7 +228,19 @@ struct client {
 	// For signal_client: the test client changes its buffer on SIGUSR1, which
 	// is how a scenario changes the content without depending on time
 	pid_t pid;
+	// The window's own shell: a Wayland one (xdg-shell) or an X11 one, and
+	// exactly one of the two is set. An X11 window has no xdg toplevel to ask
+	// for its size, its app_id or its title, so every place that needs one of
+	// those asks client_surface(), client_app_id() and client_title() instead of
+	// the toplevel, and the branches that are xdg-only (a tiled state, a
+	// decoration, a popup, an initial configure) are the ones guarded on it
 	struct wlr_xdg_toplevel *toplevel;
+	struct wlr_xwayland_surface *x11;
+	// The X11 window's surface goes before the window does — at an unmap, and at
+	// the end of the session when Xwayland disconnects — and the client goes with
+	// it: every listener this WM put on the surface has to be off it by the time
+	// wlroots frees it, which is what this event is for
+	struct wl_listener dissociate;
 	// Server-side decorations: the client is told to drop its own frame, so the
 	// border this compositor draws is the only frame. The reply waits for the
 	// surface's first commit (see client_apply_decoration_mode()), and it is NULL
@@ -550,6 +563,13 @@ struct wm {
 
 	struct wl_listener new_toplevel;
 	bool new_toplevel_added;
+	// XWayland, started lazily: the server only runs once an X11 client
+	// connects, so a session that has none pays for a listener and a socket.
+	// NULL when wlroots has no XWayland support in this build
+	struct wlr_xwayland *xwayland;
+	struct wl_listener xwayland_ready;
+	struct wl_listener xwayland_new_surface;
+	struct wl_listener xwayland_destroy;
 	// A server-side decoration policy needs both protocols: foot and alacritty
 	// speak xdg-decoration, GTK speaks only the KDE one
 	struct wlr_xdg_decoration_manager_v1 *decoration_manager;
@@ -939,6 +959,20 @@ void restack(struct wm *wm);
 bool client_visible(struct wm *wm, struct client *client);
 void client_schedule_configure(struct client *client);
 bool cursor_manager_apply(struct wm *wm);
+/* The window wherever it lives: the xdg toplevel's surface or the X11 one's, and
+ * the name a rule matches and a bar shows, from the app_id or from the X11 class
+ * (the instance when the class is missing, which is what dwl's appid does). A
+ * window that has said neither answers "" */
+struct wlr_surface *client_surface(struct client *client);
+const char *client_app_id(struct client *client);
+const char *client_title(struct client *client);
+/* The one place a size goes to a client: xdg-shell's set_size for a Wayland
+ * window, a configure carrying the window's place for an X11 one — X11 has no
+ * "size only", and the place is where the scene moved it */
+void client_set_size(struct client *client, int width, int height);
+/* Closing a window: the protocol's own, which is what lets the client save
+ * whatever it has open */
+void client_send_close(struct client *client);
 
 /* wm.c */
 void spawn_command(const char *command);
@@ -992,6 +1026,11 @@ void handle_popup_new_child(struct wl_listener *listener, void *data);
 void handle_client_commit(struct wl_listener *listener, void *data);
 struct client *client_for_toplevel(struct wm *wm,
 		struct wlr_xdg_toplevel *toplevel);
+/* X11: a window Xwayland made. It is a client like any other once its surface
+ * exists (the associate event), which is when the public part of it is known */
+void handle_xwayland_new_surface(struct wl_listener *listener, void *data);
+void handle_xwayland_ready(struct wl_listener *listener, void *data);
+void handle_xwayland_destroy(struct wl_listener *listener, void *data);
 void client_apply_decoration_mode(struct client *client);
 void handle_decoration_request_mode(struct wl_listener *listener,
 		void *data);

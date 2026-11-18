@@ -142,6 +142,16 @@ static void client_paint_border(struct client *client) {
 void client_apply_focus(struct client *client) {
 	client_paint_border(client);
 	client_paint_shadow(client);
+	// X11 wants to be told, even though the keys do not depend on it: the seat
+	// hands them to the surface and Xwayland routes them to the X window it has
+	// told X is focused, so typing works without this — what does not is the
+	// window knowing (FocusIn, _NET_ACTIVE_WINDOW), which is what an X11 client
+	// draws its "I am focused" state from. Measured: an xterm types into its pty
+	// with this line removed, which is why the scenario does not test it
+	if (client->x11 != NULL) {
+		wlr_xwayland_surface_activate(client->x11,
+			client->wm->focused == client->id);
+	}
 	// The bar's entry says which window is in use (foreign-toplevel-management),
 	// and this is the one place the focus changes; the setter is a no-op when
 	// the bit is already what it asks for
@@ -188,6 +198,14 @@ void restack(struct wm *wm) {
  * types/xdg_shell/wlr_xdg_surface.c), and it falls back to the surface extents
  * for a client that never sets a geometry — which is every test client. */
 struct wlr_box client_box(struct client *client) {
+	if (client->x11 != NULL) {
+		// An X11 window has no window geometry of its own: the box is the
+		// surface, and the frame around it is this WM's
+		struct wlr_surface *x11_surface = client->x11->surface;
+		return (struct wlr_box){ .width = x11_surface->current.width,
+			.height = x11_surface->current.height };
+	}
+
 	struct wlr_xdg_surface *xdg = client->toplevel->base;
 	if (!wlr_box_empty(&xdg->geometry)) {
 		return xdg->geometry;
@@ -213,10 +231,17 @@ struct wlr_box client_box(struct client *client) {
  * surface coordinates, and the surface tree sits at (-geometry.x, -geometry.y)
  * (scene_xdg_surface_update_position()). */
 struct wlr_box client_frame_box(struct client *client) {
-	struct wlr_xdg_surface *xdg = client->toplevel->base;
 	struct wlr_box frame = client_box(client);
 	frame.x = 0;
 	frame.y = 0;
+
+	// An X11 window draws in one surface and has no extents to hang outside it:
+	// its frame is its box, and `extents` below would be the same box again
+	if (client->x11 != NULL) {
+		return frame;
+	}
+
+	struct wlr_xdg_surface *xdg = client->toplevel->base;
 
 	// `frame = geometry` is the other half of the same question, and it is the
 	// client's answer that differs: a toolkit insets its window inside a surface
@@ -265,7 +290,7 @@ struct wlr_box client_frame_box(struct client *client) {
 
 void client_apply_effects(struct client *client) {
 	struct wm *wm = client->wm;
-	struct wlr_surface *surface = client->toplevel->base->surface;
+	struct wlr_surface *surface = client_surface(client);
 	// The group is where the window box starts, not the surface: the scene puts
 	// the surface's own tree at (-geometry.x, -geometry.y) (see
 	// scene_xdg_surface_update_position() in types/scene/xdg_shell.c), so a node

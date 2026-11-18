@@ -202,6 +202,25 @@ if test_client != ''
 			timeout: 120,
 		)		endforeach
 
+	# XWayland: the one scenario whose client is outside the tree, an X11 program.
+	# It needs both halves — the Xwayland binary and an X11 client — and a machine
+	# with neither does not register the test instead of failing it
+	xterm_program = find_program('xterm', required: false)
+	xwayland_program = find_program('Xwayland', required: false)
+	if xterm_program.found() and xwayland_program.found()
+		test(
+			'xwayland',
+			python3,
+			args: [
+				files('test/xwayland.py'),
+				wet_exe.full_path(),
+				test_client,
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
+	endif
+
 	# The clipboard's client is wl-clipboard: it is the one program here that
 	# speaks wl_data_control and wp_primary_selection, and without it the
 	# scenario has nothing to copy with — a build that has no wl-clipboard skips

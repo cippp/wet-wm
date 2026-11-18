@@ -49,8 +49,8 @@ void capture_toplevel_add(struct client *client) {
 		return;
 	}
 	struct wlr_ext_foreign_toplevel_handle_v1_state state = {
-		.title = client->toplevel->title,
-		.app_id = client->toplevel->app_id,
+		.title = client_title(client),
+		.app_id = client_app_id(client),
 	};
 	struct wlr_ext_foreign_toplevel_handle_v1 *handle =
 		wlr_ext_foreign_toplevel_handle_v1_create(wm->capture.list, &state);
@@ -68,8 +68,8 @@ void capture_toplevel_update(struct client *client) {
 		return;
 	}
 	struct wlr_ext_foreign_toplevel_handle_v1_state state = {
-		.title = client->toplevel->title,
-		.app_id = client->toplevel->app_id,
+		.title = client_title(client),
+		.app_id = client_app_id(client),
 	};
 	wlr_ext_foreign_toplevel_handle_v1_update_state(client->capture_handle,
 		&state);

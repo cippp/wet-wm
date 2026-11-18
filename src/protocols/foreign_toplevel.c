@@ -49,7 +49,7 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
 static void handle_request_close(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, foreign_close);
 
-	wlr_xdg_toplevel_send_close(client->toplevel);
+	client_send_close(client);
 }
 
 static void handle_request_fullscreen(struct wl_listener *listener,
@@ -103,14 +103,10 @@ void foreign_toplevel_update(struct client *client) {
 	if (handle == NULL) {
 		return;
 	}
-	const char *title = client->toplevel->title;
-	const char *app_id = client->toplevel->app_id;
-	if (title != NULL) {
-		wlr_foreign_toplevel_handle_v1_set_title(handle, title);
-	}
-	if (app_id != NULL) {
-		wlr_foreign_toplevel_handle_v1_set_app_id(handle, app_id);
-	}
+	// Through the helpers: an X11 window has a class instead of an app_id, and
+	// a title that may not be there yet
+	wlr_foreign_toplevel_handle_v1_set_title(handle, client_title(client));
+	wlr_foreign_toplevel_handle_v1_set_app_id(handle, client_app_id(client));
 	wlr_foreign_toplevel_handle_v1_set_activated(handle,
 		client->id == client->wm->focused);
 	wlr_foreign_toplevel_handle_v1_set_fullscreen(handle,

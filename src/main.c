@@ -12,6 +12,11 @@
 void wm_fini(struct wm *wm) {
 	// The display destroys the clients below, and each one re-arranges
 	wm->shutting_down = true;
+	// XWayland first: it is a client of this display like any other, and its X11
+	// windows go through the same destroy path (this also ends the process)
+	if (wm->xwayland != NULL) {
+		wlr_xwayland_destroy(wm->xwayland);
+	}
 	// The windows that are closing are copies of clients the display is about
 	// to destroy: the nodes go with the scene, the entries are ours
 	struct fading_window *fading, *next;
@@ -328,6 +333,36 @@ int main(int argc, char **argv) {
 		// the devices the backend announces
 		wlr_seat_set_capabilities(wm.seat,
 			WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+	}
+
+	// XWayland, lazy: the server is started by the first X11 client that connects,
+	// so a session without one pays for a listener and a socket and nothing else.
+	// A wlroots built without XWayland answers NULL, and the compositor goes on
+	// without it — an X11 program then says it cannot open the display, which is
+	// the truth
+	wm.xwayland = wlr_xwayland_create(wm.display, compositor, true);
+	if (wm.xwayland != NULL) {
+		// The server is not running yet, but its display name is decided when the
+		// server object is made — and it has to be in the environment now, or the
+		// first X11 program is the one that would start the lazy server and finds
+		// no display to connect to instead (xterm: "DISPLAY is not set")
+		const char *display = wm.xwayland->display_name;
+		if (display != NULL && setenv("DISPLAY", display, 1) != 0) {
+			wlr_log(WLR_ERROR, "wet: cannot set DISPLAY for Xwayland");
+		}
+		wm.xwayland_ready.notify = handle_xwayland_ready;
+		wl_signal_add(&wm.xwayland->events.ready, &wm.xwayland_ready);
+		wm.xwayland_new_surface.notify = handle_xwayland_new_surface;
+		wl_signal_add(&wm.xwayland->events.new_surface,
+			&wm.xwayland_new_surface);
+		wm.xwayland_destroy.notify = handle_xwayland_destroy;
+		wl_signal_add(&wm.xwayland->events.destroy, &wm.xwayland_destroy);
+		// The clipboard and the primary selection travel through the seat, and
+		// so does the input focus: Xwayland is told which X window has it
+		wlr_xwayland_set_seat(wm.xwayland, wm.seat);
+	} else {
+		wlr_log(WLR_INFO, "wet: no XWayland in this build: X11 programs will "
+			"not start");
 	}
 
 	// The clipboard and the primary selection, which the seat holds: a terminal

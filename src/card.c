@@ -142,7 +142,7 @@ bool card_build(struct wm *wm, struct client *client) {
 
 	// The window's own extent is what the card's rect scales from: `--size` on
 	// the client, not the buffer, which a scaled surface makes larger
-	struct wlr_surface *surface = client->toplevel->base->surface;
+	struct wlr_surface *surface = client_surface(client);
 	int window_width = surface->current.width;
 	int window_height = surface->current.height;
 	if (window_width <= 0 || window_height <= 0) {
