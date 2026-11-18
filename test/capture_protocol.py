@@ -90,12 +90,25 @@ def toplevel_identifier(compositor, timeout=10):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         with open(compositor.log_path, "r", errors="replace") as log:
-            match = re.search(r"umbrella: toplevel (\S+)", log.read())
+            match = re.search(r"umbrella: toplevel identifier (\S+)",
+                              log.read())
         if match is not None:
             return match.group(1)
         time.sleep(0.05)
     raise fx.ScenarioError("no identifier was announced: %s"
                            % compositor.log_tail())
+
+
+def wait_for_log(compositor, needle, timeout=10):
+    """Waits for a line a client printed, which lands in the compositor's log."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with open(compositor.log_path, "r", errors="replace") as log:
+            if needle in log.read():
+                return
+        time.sleep(0.05)
+    raise fx.ScenarioError("never saw %r: %s"
+                           % (needle, compositor.log_tail()))
 
 
 def capture(compositor, identifier, path):
@@ -152,6 +165,15 @@ def main():
                   "%s in the capture, against the frame" % what)
         check(shot, 2, 2, FOCUSED, "the ring's corner colour")
         check(shot, SHOT_W // 2, SHOT_H // 2, MAGENTA, "the window's colour")
+
+        # The list follows the window: a title and an app_id set after the map
+        # reach the same entries the bar's list has, which is the same
+        # `capture_toplevel_update()` and not a second place to keep in step
+        compositor.client_command("title renamed")
+        compositor.client_command("app_id renamed.app")
+        compositor.ok("settle")
+        wait_for_log(compositor, "umbrella: toplevel title renamed")
+        wait_for_log(compositor, "umbrella: toplevel app_id renamed.app")
 
         # Half off the screen: the source renders the node, so the whole window
         # comes out. The compositor's own shot crops the frame it drew, so the
