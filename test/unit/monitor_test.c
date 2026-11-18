@@ -122,11 +122,78 @@ static void test_mode(void) {
 	CHECK("the custom rate is 60 Hz", MONITOR_CUSTOM_REFRESH == 60000);
 }
 
+/* What a `monitor` line with a mode in it is: a rule per name, the last line for
+ * a name winning, and a set that says no when it is full. */
+static void test_rules(void) {
+	struct monitor_rules set = {0};
+	struct monitor_rule rule = {0};
+
+	snprintf(rule.name, sizeof(rule.name), "HEADLESS-1");
+	rule.width = 640;
+	rule.height = 480;
+	rule.scale = 2;
+	rule.transform = 1;
+	CHECK("a rule is recorded", monitor_rules_set(&set, &rule));
+	CHECK("a name with a rule is found",
+			monitor_rules_find(&set, "HEADLESS-1") != NULL);
+	CHECK("a name without one is NULL", monitor_rules_find(&set, "DP-1") == NULL);
+
+	// The file may name a screen twice, and the parse warns: the last line is
+	// the one that counts, and the set holds one rule per name
+	rule.width = 1280;
+	CHECK("a second line for the same screen is taken",
+			monitor_rules_set(&set, &rule));
+	CHECK("one rule per name", set.count == 1);
+	CHECK("the last line wins",
+			monitor_rules_find(&set, "HEADLESS-1")->width == 1280);
+
+	// A truncated name would match nothing, or the wrong screen
+	struct monitor_rule long_name = {0};
+	memset(long_name.name, 'x', MONITOR_NAME_MAX);
+	CHECK("a name that does not fit is refused",
+			!monitor_rules_set(&set, &long_name));
+
+	struct monitor_rules full = {0};
+	for (int i = 0; i < MONITOR_RULES_MAX; i++) {
+		struct monitor_rule one = {0};
+		snprintf(one.name, sizeof(one.name), "OUT-%d", i);
+		CHECK("a rule fits", monitor_rules_set(&full, &one));
+	}
+	struct monitor_rule extra = {0};
+	snprintf(extra.name, sizeof(extra.name), "OUT-extra");
+	CHECK("a new name in a full set is refused",
+			!monitor_rules_set(&full, &extra));
+}
+
+/* The transform names are `wl_output_transform`'s values, spelled: the four
+ * rotations and the four that also flip the buffer. */
+static void test_transforms(void) {
+	int transform = -1;
+
+	CHECK("normal is 0",
+			monitor_transform_from_name("normal", &transform) && transform == 0);
+	CHECK("90 is 1",
+			monitor_transform_from_name("90", &transform) && transform == 1);
+	CHECK("270 is 3",
+			monitor_transform_from_name("270", &transform) && transform == 3);
+	CHECK("flipped-180 is 6",
+			monitor_transform_from_name("flipped-180", &transform)
+			&& transform == 6);
+	CHECK("a name nobody has is refused",
+			!monitor_transform_from_name("sideways", &transform));
+	CHECK("the names go back", strcmp(monitor_transform_name(1), "90") == 0);
+	CHECK("a number nobody has is normal",
+			strcmp(monitor_transform_name(-1), "normal") == 0
+			&& strcmp(monitor_transform_name(8), "normal") == 0);
+}
+
 int main(void) {
 	test_names();
 	test_guard();
 	test_revive();
 	test_mode();
+	test_rules();
+	test_transforms();
 
 	if (failures != 0) {
 		fprintf(stderr, "monitor: %d check(s) failed\n", failures);

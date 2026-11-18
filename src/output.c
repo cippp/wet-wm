@@ -563,7 +563,65 @@ static void output_enable(struct wm *wm, struct output *output) {
 	// preferred one, which is the answer dwl gives a monitor nobody configured.
 	// An output that already has a mode (a panel coming back from `monitor off`,
 	// which keeps its current mode through the DPMS commit) keeps it.
-	switch (monitor_mode_for(wlr_output->current_mode != NULL,
+	// The file's word for this screen comes first: a mode line is what the
+	// person asked for, and it outranks both "keep what it has" and "the
+	// preferred one". A screen with no line is the answer below
+	const struct monitor_rule *rule = monitor_rules_find(
+		&wm->config.monitor_rules, wlr_output->name);
+	if (rule != NULL) {
+		// A size that is one of the panel's own modes keeps that mode's refresh
+		// rate, which is the number the panel knows and a config line does not;
+		// anything else is a custom mode, with the rate the file asked for or
+		// the 60 Hz fallback every other custom mode here uses
+		struct wlr_output_mode *own = NULL;
+		if (rule->refresh == 0) {
+			struct wlr_output_mode *candidate;
+			wl_list_for_each(candidate, &wlr_output->modes, link) {
+				if (candidate->width == rule->width
+						&& candidate->height == rule->height) {
+					own = candidate;
+					break;
+				}
+			}
+		}
+		if (own != NULL) {
+			wlr_output_state_set_mode(&state, own);
+		} else if (rule->width > 0) {
+			wlr_output_state_set_custom_mode(&state, rule->width,
+				rule->height, rule->refresh > 0
+					? rule->refresh : MONITOR_CUSTOM_REFRESH);
+		} else {
+			// A line with only a scale or a transform: the mode is whatever
+			// this screen comes with, which is the answer above
+			switch (monitor_mode_for(wlr_output->current_mode != NULL,
+					wlr_output->width, wlr_output->height,
+					wlr_output->refresh)) {
+			case MONITOR_MODE_PREFERRED: {
+				struct wlr_output_mode *preferred =
+					wlr_output_preferred_mode(wlr_output);
+				if (preferred != NULL) {
+					wlr_output_state_set_mode(&state, preferred);
+				}
+				break;
+			}
+			case MONITOR_MODE_CUSTOM:
+				wlr_output_state_set_custom_mode(&state, wlr_output->width,
+					wlr_output->height, MONITOR_CUSTOM_REFRESH);
+				break;
+			case MONITOR_MODE_KEEP:
+				break;
+			}
+		}
+		// The line is the whole answer for the screen it names: what it does
+		// not say is 1 and `normal`, which is what a screen nobody touched has,
+		// so a reload and a restart agree
+		wlr_output_state_set_scale(&state,
+			(float)(rule->scale > 0 ? rule->scale : 1));
+		wlr_output_state_set_transform(&state, rule->transform >= 0
+			? (enum wl_output_transform)rule->transform
+			: WL_OUTPUT_TRANSFORM_NORMAL);
+	}
+	if (rule == NULL) switch (monitor_mode_for(wlr_output->current_mode != NULL,
 			wlr_output->width, wlr_output->height, wlr_output->refresh)) {
 	case MONITOR_MODE_PREFERRED: {
 		struct wlr_output_mode *mode = wlr_output_preferred_mode(wlr_output);
@@ -648,6 +706,37 @@ bool output_set_off(struct wm *wm, struct output *output, bool off) {
 	arrange_layers(wm, output->wlr_output);
 	arrange(wm);
 	return true;
+}
+
+/* The file's mode lines, for the screens that are drawing. Called at startup and
+ * on `reload`: a line that the screen already is is not committed again, so a
+ * reload does not modeset every panel to say the same thing. */
+void monitors_mode_apply(struct wm *wm) {
+	struct output *output;
+
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->off) {
+			continue;
+		}
+		const struct monitor_rule *rule = monitor_rules_find(
+			&wm->config.monitor_rules, output->wlr_output->name);
+		if (rule == NULL) {
+			continue;
+		}
+		struct wlr_output *wlr_output = output->wlr_output;
+		bool same = (rule->width == 0
+				|| (wlr_output->width == rule->width
+				&& wlr_output->height == rule->height
+				&& (rule->refresh <= 0
+					|| wlr_output->refresh == rule->refresh)))
+			&& wlr_output->scale == (float)(rule->scale > 0 ? rule->scale : 1)
+			&& (int)wlr_output->transform == (rule->transform >= 0
+				? rule->transform : WL_OUTPUT_TRANSFORM_NORMAL);
+		if (same) {
+			continue;
+		}
+		output_enable(wm, output);
+	}
 }
 
 void monitors_off_apply(struct wm *wm) {

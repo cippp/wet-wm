@@ -897,6 +897,9 @@ void monitor_off_name_set(struct wm *wm, const char *name, bool off);
 // left to draw: what a config line does at startup and on a reload, and what a
 // `monitor on` does not undo
 void monitors_off_apply(struct wm *wm);
+/* The file's `monitor = <name> <WxH>...` lines, for the screens that draw: at
+ * startup and on `reload`, and only where the screen is not already that. */
+void monitors_mode_apply(struct wm *wm);
 // The first output that draws: what a command reaches for when nothing names
 // one, because an output that is off commits no frames
 struct output *first_output(struct wm *wm);

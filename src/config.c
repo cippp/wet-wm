@@ -196,6 +196,9 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 		monitor_off_name_set(wm, config->monitors_off.names[i], true);
 	}
 	monitors_off_apply(wm);
+	// The other half of the same lines: a screen the file names a mode for is
+	// committed to it, and a line that the screen already is costs no modeset
+	monitors_mode_apply(wm);
 	// The cache is a node per output, not a value the renderer reads, so turning
 	// it on or off is a change to what exists; leaving it alone is not
 	if (config->blur_cache != wm->blur_cache) {

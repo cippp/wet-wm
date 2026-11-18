@@ -270,6 +270,11 @@ struct config {
 	// `monitor = <name> off`: the outputs that are to stay dark, one line each.
 	// The set, not a copy of the WM's: `lib/monitor` owns the names and the rules
 	struct monitor_names monitors_off;
+	// `monitor = <name> <WxH>[@<Hz>] [scale <n>] [transform <t>]`: what a screen
+	// is enabled with, one line per screen. A name with no line is enabled the
+	// way wlroots says (preferred), which is what a session without any of this
+	// does
+	struct monitor_rules monitor_rules;
 	// `rule = ...` lines, in the order the file gives them
 	struct rule rules[MAX_RULES];
 	int rules_count;

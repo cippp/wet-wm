@@ -168,6 +168,7 @@ static void test_every_key(void) {
 		"cursor_size = 32\n"
 		"exec = foot\n"
 		"monitor = eDP-1 off\n"
+		"monitor = DP-1 1920x1080@60 scale 1.5 transform 90\n"
 		"bind alt+return = spawn foot\n"
 		"bind alt+n = workspace 2\n"
 		"bind alt+shift+n = sendfollow 3\n"
@@ -221,6 +222,14 @@ static void test_every_key(void) {
 	CHECK("exec", config.autostart_count == 1
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
+	const struct monitor_rule *rule = monitor_rules_find(&config.monitor_rules,
+		"DP-1");
+	CHECK("a monitor mode", rule != NULL && rule->width == 1920
+			&& rule->height == 1080 && rule->refresh == 60000
+			&& rule->scale > 1.49 && rule->scale < 1.51
+			&& rule->transform == 1);
+	CHECK("a screen with no line has no rule",
+			monitor_rules_find(&config.monitor_rules, "HDMI-A-1") == NULL);
 	CHECK("a rule", config.rules_count == 1
 			&& strcmp(config.rules[0].app_id, "firefox") == 0
 			&& strcmp(config.rules[0].title, "Private Browsing") == 0

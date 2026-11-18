@@ -248,6 +248,23 @@ shot_dir = ~/Pictures
 # windows either.
 # monitor = eDP-1 off
 
+# Or what a screen is enabled with, which is the other half of the same line:
+# the mode, and optionally the scale and the rotation.
+#
+#   monitor = eDP-1 1920x1200 scale 1.5        a panel that is not at 1:1
+#   monitor = DP-1 2560x1440@144 transform 90 a monitor on its side, at 144 Hz
+#   monitor = DP-2 scale 1.25                  the mode the screen already has
+#
+# The size may be one of the panel's own modes (the refresh rate is then the
+# panel's) or any other size, which is a custom mode at the rate after `@`, or
+# 60 Hz. The scale is 0.5..4; the transform is normal, 90, 180, 270, flipped,
+# flipped-90, flipped-180 or flipped-270. The line is the whole answer for the
+# screen it names: what it does not say is 1 and `normal`, so a `reload` and a
+# restart agree, and a screen with no line is enabled the way wlroots says (its
+# preferred mode). `wlr-randr` changes the same three at runtime, and it is this
+# file that a session starts with.
+# monitor = eDP-1 1920x1200 scale 1.5
+
 # What a window gets, by what it says about itself: `rule = <app_id> "<title>"`
 # and then the actions, `float` or `tile` and `workspace <1..9>`. Both halves of
 # the match are substrings, and `*` is "anything" in either place — the title

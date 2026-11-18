@@ -214,7 +214,9 @@ static const struct key keys[] = {
 	{ "exec", KEY_EXEC, 0, 0, 0, 0, 0, 0,
 			"exec = <command of at most 127 characters>", false, true },
 	{ "monitor", KEY_MONITOR, 0, 0, 0, 0, 0, 0,
-			"monitor = <output name> off", false, true },
+			"monitor = <output name> off, or <output name> <WxH>[@<Hz>] "
+			"[scale <0.5..4>] [transform <normal|90|180|270|flipped...>]", false,
+			true },
 	{ "rule", KEY_RULE, 0, 0, 0, 0, 0, 0,
 			"rule = <app_id|*> \"<title|*>\" [float|tile] "
 			"[workspace <n>]", false, true },
@@ -974,6 +976,30 @@ static bool background_setting_parse(const char *value,
  * of a map key, NULL for a plain one. False with `err` naming what the line
  * should look like: a map key's own parse (a binding's chord, an action) writes
  * its own message, because those have more ways to be wrong than a range. */
+/* `WxH` or `WxH@Hz`, the mode a `monitor` line can start with. A whole number
+ * of hertz: 59.94 is a refresh rate no config line here writes, and a size with
+ * no rate keeps the rate the panel has for that size. */
+static bool monitor_size_parse(const char *word, struct monitor_rule *rule) {
+	char *end = NULL;
+
+	rule->width = (int)strtol(word, &end, 10);
+	if (end == word || (*end != 'x' && *end != 'X') || rule->width <= 0) {
+		return false;
+	}
+	rule->height = (int)strtol(end + 1, &end, 10);
+	if (rule->height <= 0) {
+		return false;
+	}
+	if (*end == '@') {
+		int refresh = (int)strtol(end + 1, &end, 10);
+		if (refresh <= 0) {
+			return false;
+		}
+		rule->refresh = refresh * 1000;
+	}
+	return *end == '\0';
+}
+
 static bool key_set(const struct key *key, const char *subkey, const char *value,
 		int line, struct config *config, struct warnings *warnings,
 		char *err, size_t errlen) {
@@ -1179,18 +1205,83 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		// `<name> off`: the panel that is on the other side of the room, and
 		// the words are the ones the channel's `monitor` takes. `on` is what a
 		// config file means when it says nothing, so writing it is an error that
-		// says what the line should look like
+		// says what the line should look like.
+		//
+		// Or `<name> [<WxH>[@<Hz>]] [scale <n>] [transform <t>]`: what the
+		// screen is enabled with, which is the other half of a mode — without it
+		// a session starts on the preferred mode and only `wlr-randr` can change
+		// it, and only until the next restart. The line is the whole answer for
+		// the screen it names: a scale it does not mention is 1, a transform it
+		// does not mention is `normal`, which is what a screen that was never
+		// touched already has — so a `reload` and a restart agree.
 		char name[MONITOR_NAME_MAX] = {0};
-		char state[16] = {0};
-		if (sscanf(value, "%63s %15s", name, state) != 2
-				|| strcmp(state, "off") != 0) {
+		int name_end = 0;
+		if (sscanf(value, "%63s%n", name, &name_end) != 1) {
 			break;
 		}
-		// The set says no when it is full, or when the name would not fit — a
-		// truncated name matches nothing, or the wrong output
-		if (!monitor_names_set(&config->monitors_off, name, true)) {
+		const char *cursor = value + name_end;
+
+		char first[32] = {0};
+		int step = 0;
+		if (sscanf(cursor, " %31s%n", first, &step) != 1) {
+			break;
+		}
+		if (strcmp(first, "off") == 0) {
+			// Nothing after it: `off` is a whole statement, and a line that says
+			// `off scale 2` is a mistake rather than two settings
+			if (cursor[step] != '\0') {
+				break;
+			}
+			// The set says no when it is full, or when the name would not fit —
+			// a truncated name matches nothing, or the wrong output
+			if (!monitor_names_set(&config->monitors_off, name, true)) {
+				snprintf(err, errlen, "more than %d monitor lines",
+						MONITOR_NAMES_MAX);
+				return false;
+			}
+			return true;
+		}
+
+		struct monitor_rule rule = {0};
+		rule.transform = -1;
+		snprintf(rule.name, sizeof(rule.name), "%s", name);
+		// The first word is the mode when it looks like one; the rest are
+		// `key value` pairs, and the mode may be left out entirely (a laptop
+		// panel that only needs a scale)
+		cursor += step;
+		bool ok = true;
+		if (strchr(first, 'x') != NULL || strchr(first, 'X') != NULL) {
+			ok = monitor_size_parse(first, &rule);
+		} else {
+			// Not a mode: put it back, the loop below reads it as a key
+			cursor -= step;
+		}
+		while (ok && *cursor != '\0') {
+			char key[32] = {0}, argument[32] = {0};
+			int pair = 0;
+			if (sscanf(cursor, " %31s %31s%n", key, argument, &pair) != 2) {
+				break;
+			}
+			cursor += pair;
+			if (strcmp(key, "scale") == 0) {
+				char *scale_end = NULL;
+				rule.scale = strtod(argument, &scale_end);
+				ok = scale_end != argument && *scale_end == '\0'
+					&& rule.scale >= 0.5 && rule.scale <= 4.0;
+			} else if (strcmp(key, "transform") == 0) {
+				ok = monitor_transform_from_name(argument, &rule.transform);
+			} else {
+				ok = false;
+			}
+		}
+		// A line that names nothing but the screen is a line with a typo in it,
+		// and the error says what the line should look like
+		if (!ok || (rule.width == 0 && rule.scale == 0 && rule.transform < 0)) {
+			break;
+		}
+		if (!monitor_rules_set(&config->monitor_rules, &rule)) {
 			snprintf(err, errlen, "more than %d monitor lines",
-					MONITOR_NAMES_MAX);
+					MONITOR_RULES_MAX);
 			return false;
 		}
 		return true;
@@ -1711,6 +1802,24 @@ void config_dump(const struct config *config,
 			for (int m = 0; m < config->monitors_off.count; m++) {
 				fprintf(out, "monitor = %s off\n",
 						config->monitors_off.names[m]);
+			}
+			for (int m = 0; m < config->monitor_rules.count; m++) {
+				const struct monitor_rule *mode = &config->monitor_rules.list[m];
+				fprintf(out, "monitor = %s", mode->name);
+				if (mode->width > 0) {
+					fprintf(out, " %dx%d", mode->width, mode->height);
+				}
+				if (mode->refresh > 0) {
+					fprintf(out, "@%d", mode->refresh / 1000);
+				}
+				if (mode->scale > 0) {
+					fprintf(out, " scale %g", mode->scale);
+				}
+				if (mode->transform >= 0) {
+					fprintf(out, " transform %s",
+							monitor_transform_name(mode->transform));
+				}
+				fprintf(out, "\n");
 			}
 			break;
 		case KEY_RULE:
