@@ -59,6 +59,7 @@ void wm_fini(struct wm *wm) {
 	if (wm->capture.toplevels != NULL) {
 		wl_list_remove(&wm->capture.capture_request.link);
 	}
+	output_management_fini(wm);
 	control_destroy(wm->control);
 	if (wm->cursor_mgr != NULL) {
 		wlr_xcursor_manager_destroy(wm->cursor_mgr);
@@ -440,6 +441,13 @@ int main(int argc, char **argv) {
 	// compositor's own `shot`: that crops the frame it drew (src/shoot.c), which
 	// needs no second render, while this one renders the window's node again
 	if (!capture_init(&wm)) {
+		goto error_allocator;
+	}
+
+	// wlr-output-management-v1: the screens over the socket, which is what
+	// `wlr-randr` reads and changes. The protocol is wlroots'; the place a client
+	// gives a screen and the refusal to leave the session with none are here
+	if (!output_management_init(&wm)) {
 		goto error_allocator;
 	}
 

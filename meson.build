@@ -106,6 +106,7 @@ sources = files(
 	'src/protocols/text_input.c',
 	'src/protocols/foreign_toplevel.c',
 	'src/protocols/capture.c',
+	'src/output_management.c',
 	'src/protocols/system_bell.c',
 )
 
@@ -261,6 +262,23 @@ if test_client != ''
 				wet_exe.full_path(),
 				test_client,
 				grim,
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
+	endif
+
+	# wlr-randr is the client of wlr-output-management: a build without it skips
+	# the scenario instead of failing
+	wlr_randr = find_program('wlr-randr', required: false)
+	if wlr_randr.found()
+		test(
+			'output_management',
+			python3,
+			args: [
+				files('test/output_management.py'),
+				wet_exe.full_path(),
+				wlr_randr,
 			],
 			suite: 'gpu',
 			timeout: 120,

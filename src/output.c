@@ -246,6 +246,16 @@ void handle_output_commit(struct wl_listener *listener, void *data) {
 			&& !wm->shutting_down) {
 		output_place(wm, output);
 	}
+	// What a client can see of an output changed: a mode, a scale, a transform,
+	// or the screen being enabled or switched off. Every other commit is a frame
+	// and says nothing new to `wlr-randr`
+	if (event->state != NULL && (event->state->committed
+			& (WLR_OUTPUT_STATE_MODE
+			| WLR_OUTPUT_STATE_SCALE | WLR_OUTPUT_STATE_TRANSFORM
+			| WLR_OUTPUT_STATE_ENABLED
+			| WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED)) != 0) {
+		output_management_publish(wm);
+	}
 
 	bool settling = wm->settle_pending && output->wlr_output == wm->settle_output;
 	bool dumping = wm->dump_pending && output->wlr_output == wm->dump_output;
@@ -339,6 +349,7 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	}
 	// Whatever is left closes the gap, so the desktop still starts at 0,0
 	layout_place_outputs(wm);
+	output_management_publish(wm);
 	// The screen that went away might have been the only one drawing: a panel
 	// that is still here and was switched off comes back, or the session is left
 	// with windows nothing can show
@@ -457,7 +468,12 @@ static void layout_place_outputs(struct wm *wm) {
 			continue;
 		}
 		struct wlr_box box;
-		wlr_output_layout_add(wm->output_layout, output->wlr_output, x, 0);
+		// A screen a client placed keeps that place, and the order carries on
+		// from its right edge: `--pos` is the one thing the protocol can say
+		// that this model did not have
+		wlr_output_layout_add(wm->output_layout, output->wlr_output,
+			output->placed ? output->placed_x : x,
+			output->placed ? output->placed_y : 0);
 		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
 		x = box.x + box.width;
 	}
@@ -693,6 +709,8 @@ static void handle_output_request_state(struct wl_listener *listener, void *data
 	wlr_output_state_finish(&state);
 }
 
+/* Every new screen is a head a client is told about, in the place the order
+ * gives it. */
 void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	struct output *output = calloc(1, sizeof(*output));
 	if (output == NULL) {
@@ -754,6 +772,7 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 		// It is off and drawing nothing: `state` gets the line here, because
 		// nothing is arranged for an output that never joined the layout
 		runtime_changed(wm);
+		output_management_publish(wm);
 		return;
 	}
 
@@ -780,6 +799,7 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	// A panel that stayed on only because it was the only screen goes dark now
 	// that there is another one, which is what its config line said all along
 	monitors_off_apply(wm);
+	output_management_publish(wm);
 }
 
 void handle_new_output(struct wl_listener *listener, void *data) {

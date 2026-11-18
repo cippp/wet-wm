@@ -46,6 +46,7 @@
 #include <wlr/types/wlr_ext_foreign_toplevel_list_v1.h>
 #include <wlr/types/wlr_ext_image_capture_source_v1.h>
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
+#include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -121,6 +122,13 @@ struct output {
 	// and out of the scene, so nothing is drawn on it and the pointer cannot
 	// reach it, and still here — `on` puts it back in its place in the order
 	bool off;
+
+	// A place a client gave the screen (wlr-output-management's `--pos`): the
+	// order places the other screens around this one instead of moving it. A
+	// configuration that repeats the place the screen already has is not this,
+	// so applying a mode does not freeze the layout
+	bool placed;
+	int placed_x, placed_y;
 
 	// Where the output sits in the layout, as of the last time it was placed.
 	// Compared on every frame commit: an output whose size changed (a mode set)
@@ -384,6 +392,17 @@ struct text_input {
 	struct wlr_text_input_manager_v3 *manager;
 };
 
+/* The screens a client reads and changes (wlr-output-management-unstable-v1),
+ * which is what `wlr-randr` speaks. The protocol's objects are wlroots'; what is
+ * here is the answer to "what is the configuration now" and what to do with the
+ * one a client sends. */
+struct output_management {
+	struct wm *wm;
+	struct wlr_output_manager_v1 *manager;
+	struct wl_listener apply;
+	struct wl_listener test;
+};
+
 /* Screenshots asked for over the socket: ext-image-copy-capture, the sources an
  * output and a window are photographed through, and the toplevel list that names
  * the window. The handles live on the clients, one each. */
@@ -419,6 +438,7 @@ struct wm {
 	struct text_input text_input;
 	struct foreign_toplevels foreign;
 	struct capture capture;
+	struct output_management output_management;
 	struct system_bell system_bell;
 	struct control *control;
 
@@ -861,6 +881,14 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output);
 void handle_new_output(struct wl_listener *listener, void *data);
 // `monitor <name> off`: out of the layout and out of the scene, still here
 bool output_set_off(struct wm *wm, struct output *output, bool off);
+
+/* The screens over the socket (src/output_management.c): the global, the
+ * configuration a client reads, and what a client's configuration does. Publishes
+ * when an output comes or goes, or when a mode, a scale, a transform or an
+ * enabled state changes. */
+bool output_management_init(struct wm *wm);
+void output_management_fini(struct wm *wm);
+void output_management_publish(struct wm *wm);
 // Whether that name is one the session keeps switched off, on this run or in
 // the config file. An output that comes back on a cable starts from here
 bool monitor_off_named(struct wm *wm, const char *name);
