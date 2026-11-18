@@ -203,11 +203,15 @@ if test_client != ''
 		)		endforeach
 
 	# XWayland: the one scenario whose client is outside the tree, an X11 program.
-	# It needs both halves — the Xwayland binary and an X11 client — and a machine
-	# with neither does not register the test instead of failing it
+	# It needs the Xwayland binary, a client (xterm) and x11-utils, which reads the
+	# geometry and the active window back from the X server; a machine without
+	# them does not register the test instead of failing it
 	xterm_program = find_program('xterm', required: false)
 	xwayland_program = find_program('Xwayland', required: false)
-	if xterm_program.found() and xwayland_program.found()
+	xwininfo_program = find_program('xwininfo', required: false)
+	xprop_program = find_program('xprop', required: false)
+	if xterm_program.found() and xwayland_program.found() \
+			and xwininfo_program.found() and xprop_program.found()
 		test(
 			'xwayland',
 			python3,
@@ -219,6 +223,26 @@ if test_client != ''
 			suite: 'gpu',
 			timeout: 120,
 		)
+		# The clipboard across the two shells: an X11 client on one side, the
+		# wl-clipboard programs on the other. Both sides are outside the tree, so
+		# the test is only registered when all of them are here
+		wl_copy_program = find_program('wl-copy', required: false)
+		wl_paste_program = find_program('wl-paste', required: false)
+		xclip_program = find_program('xclip', required: false)
+		if wl_copy_program.found() and wl_paste_program.found() \
+				and xclip_program.found()
+			test(
+				'xwayland_clipboard',
+				python3,
+				args: [
+					files('test/xwayland_clipboard.py'),
+					wet_exe.full_path(),
+					test_client,
+				],
+				suite: 'gpu',
+				timeout: 120,
+			)
+		endif
 	endif
 
 	# The clipboard's client is wl-clipboard: it is the one program here that

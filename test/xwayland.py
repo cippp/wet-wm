@@ -16,11 +16,18 @@ box, type into it, close it. One property each:
   Wayland client shows;
 * it is drawn where the layout put it, at the size the layout gave it: the tile is
   the whole output, and the capture is the terminal's background from corner to
-  corner;
+  corner — *and the X server agrees*, which is a different claim: `xwininfo` reads
+  the window's own geometry, so this is the configure arriving and not only the
+  scene drawing the surface where it looks good;
+* it is the active window as X11 means it: `xprop -root _NET_ACTIVE_WINDOW` names
+  it, which is the property the WM sets from the focus it gave the window;
 * the keyboard reaches it: the three keys typed come out of the terminal's own
   pty, in order, which is only possible if the seat's focus is the X11 surface and
   Xwayland was told which X window that surface is (ICCCM's focus is a message,
   not a state the X server can read);
+* a move is a move for X too: out of the layout and placed at (100, 50), both the
+  capture and `xwininfo` say (100, 50) — the window the server has is the window
+  on the screen, not a picture of it;
 * closing it closes it: `Super+q` is this WM's close, and an X11 window gets
   WM_DELETE_WINDOW from it and exits.
 
@@ -30,15 +37,23 @@ what proves the typing arrived is the text, not the pixels an echo would leave.
 
 Mutations caught: a client that is never made for an X11 surface (the window never
 appears, and `wait_mapped` fails); a focus that never activates the X window (the
-keys arrive at the surface and the X server's focus is still the root window, so
-nothing is typed); a close that goes to the xdg path only (the terminal stays up).
+active window is still whatever X had, and `_NET_ACTIVE_WINDOW` names nothing); a
+place that is only moved in the scene and not configured (the capture moves and
+`xwininfo` does not); a close that goes to the xdg path only (the terminal stays
+up).
 
-Skipped when the machine has no Xwayland or no xterm: this is the one scenario
-that needs a program outside the tree.
+The one thing the keys do not prove is the activation: with
+`wlr_xwayland_surface_activate()` removed they still arrive, because the seat
+hands them to the surface and Xwayland routes them. `_NET_ACTIVE_WINDOW` is what
+that call is measured by.
+
+Skipped when the machine has no Xwayland, no xterm or no x11-utils: this is the one
+scenario that needs programs outside the tree.
 """
 
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -100,6 +115,56 @@ def wait_for_text(path):
     raise fx.ScenarioError("the terminal never typed: %s does not exist" % path)
 
 
+def x_tool(compositor, program, *args):
+    """A tool from x11-utils, against this session's Xwayland.
+
+    The display name is the compositor's, asked for on the channel: it is the
+    answer to the question a person would ask with `echo $DISPLAY`, and this
+    process does not share that environment. No `XAUTHORITY`: the server is
+    started without one (measured: `xwininfo` connects with `DISPLAY` alone).
+    """
+    display = compositor.ok("xwayland")[0].split()[1]
+    env = dict(os.environ, DISPLAY=display,
+               XDG_RUNTIME_DIR=compositor.runtime)
+    result = subprocess.run([program] + list(args), capture_output=True,
+                            text=True, env=env, timeout=20)
+    if result.returncode != 0:
+        raise fx.ScenarioError("%s failed: %s"
+                               % (program, result.stderr.strip()))
+    return result.stdout
+
+
+def window_box(compositor, title):
+    """Where the X server has the window, and its id: what a WM has told X."""
+    out = x_tool(compositor, "xwininfo", "-name", title)
+    fields = {}
+    for line in out.splitlines():
+        # The first line is `xwininfo: Window id: 0x... "title"`; the rest are
+        # `Key: value`
+        if line.startswith("xwininfo: "):
+            line = line[len("xwininfo: "):]
+        key, _, value = line.partition(":")
+        fields[key.strip()] = value.strip()
+    try:
+        box = tuple(int(fields[key]) for key in (
+            "Absolute upper-left X", "Absolute upper-left Y", "Width",
+            "Height"))
+        # `0x40000c "wetx11"`: the id and the name it was found by
+        return box, fields["Window id"].split()[0]
+    except KeyError:
+        raise fx.ScenarioError("xwininfo did not say where the window is: %r"
+                               % out)
+
+
+def active_window(compositor):
+    """The WM's own focus, written where X11 clients read it."""
+    out = x_tool(compositor, "xprop", "-root", "_NET_ACTIVE_WINDOW")
+    if "#" not in out:
+        raise fx.ScenarioError("xprop did not say which window is active: %r"
+                               % out)
+    return out.rsplit("#", 1)[1].strip()
+
+
 def wait_for_close(compositor, id):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
@@ -112,9 +177,10 @@ def wait_for_close(compositor, id):
 
 
 def main():
-    if shutil.which("Xwayland") is None or shutil.which("xterm") is None:
-        print("xwayland: skipped, no Xwayland or xterm on this machine")
-        return
+    for program in ("Xwayland", "xterm", "xwininfo", "xprop"):
+        if shutil.which(program) is None:
+            print("xwayland: skipped, %s is not on this machine" % program)
+            return
 
     directory = tempfile.mkdtemp()
     reader = os.path.join(directory, "read.sh")
@@ -161,6 +227,22 @@ def main():
                      (5, HEIGHT - 5), (WIDTH - 5, HEIGHT - 5)):
             check_pixel(shot, x, y, "the terminal at %d,%d" % (x, y), TERMINAL)
 
+        # And the box is not only where the scene drew it: the X server has the
+        # window at the tile, which is what a configure is for — an X11 window
+        # that was never configured keeps the size it asked for
+        box, window = window_box(compositor, "wetx11")
+        if box != (0, 0, WIDTH, HEIGHT):
+            raise fx.ScenarioError("the X server has the window at %r, expected"
+                                   " (0, 0, %d, %d)" % (box, WIDTH, HEIGHT))
+
+        # The window is the active one as X11 means it: _NET_ACTIVE_WINDOW, which
+        # is set from the focus this WM gave it. Typing works without it (the seat
+        # hands the keys to the surface), so this is the measurement the
+        # activation has
+        if active_window(compositor) != window:
+            raise fx.ScenarioError("the active window is %s, expected %s"
+                                   % (active_window(compositor), window))
+
         # The typing arrives in the terminal, which means the seat's focus is the
         # X11 surface and the X server's is the window
         for keycode in TYPED:
@@ -169,6 +251,25 @@ def main():
         if got != TEXT:
             raise fx.ScenarioError("the terminal read %r, expected %r"
                                    % (got, TEXT))
+
+        # A move is a ConfigureWindow for an X11 window: out of the layout and
+        # somewhere else, the window the server knows moves with it — this is the
+        # call a drag makes, and X is told from the same place the scene moves
+        compositor.ok("key super+f")
+        compositor.ok("move 1 100 50")
+        if not (" float " in (client_line(compositor, 1) or "")):
+            raise fx.ScenarioError("the window is not floating after Super+f: %r"
+                                   % client_line(compositor, 1))
+        box, _ = window_box(compositor, "wetx11")
+        if box[:2] != (100, 50) or box[2:] != (WIDTH, HEIGHT):
+            raise fx.ScenarioError("the X server has the moved window at %r,"
+                                   " expected (100, 50, %d, %d)"
+                                   % (box, WIDTH, HEIGHT))
+        # Not the window's top-left corner: that is the terminal's first cell, the
+        # one with the cursor in it
+        moved = frame(compositor)
+        check_pixel(moved, 300, 200, "the window where it was moved", TERMINAL)
+        check_pixel(moved, 5, 5, "the screen where it was", BACKGROUND)
 
         # And the WM's close is the window's: WM_DELETE_WINDOW, which xterm takes
         compositor.ok("key super+q")

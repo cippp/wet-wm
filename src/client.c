@@ -966,7 +966,7 @@ void handle_xwayland_ready(struct wl_listener *listener, void *data) {
 	}
 	// Everything this compositor starts — a binding, an `exec` line, a channel's
 	// spawn_client — inherits this process's environment. It is set when Xwayland
-	// is created (main.c), and again here: a server that was restarted is on a
+	// is created (main.c) and again here, for a server that was restarted on a
 	// display name of its own
 	if (setenv("DISPLAY", name, 1) != 0) {
 		wlr_log(WLR_ERROR, "wet: cannot set DISPLAY for Xwayland");

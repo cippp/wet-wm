@@ -335,17 +335,19 @@ int main(int argc, char **argv) {
 			WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
 	}
 
-	// XWayland, lazy: the server is started by the first X11 client that connects,
-	// so a session without one pays for a listener and a socket and nothing else.
-	// A wlroots built without XWayland answers NULL, and the compositor goes on
-	// without it — an X11 program then says it cannot open the display, which is
-	// the truth
-	wm.xwayland = wlr_xwayland_create(wm.display, compositor, true);
+	// XWayland, started with the compositor: dwl's choice, and the one that keeps
+	// the two clipboards in step. Lazy would spare a Wayland-only session one
+	// process, and it loses what was copied before the first X11 client connected:
+	// the xwm only learns about a Wayland selection from the seat's change, and
+	// there is no xwm to hear it while the server is not running. A wlroots built
+	// without XWayland answers NULL, and the compositor goes on without it — an
+	// X11 program then says it cannot open the display, which is the truth
+	wm.xwayland = wlr_xwayland_create(wm.display, compositor, false);
 	if (wm.xwayland != NULL) {
-		// The server is not running yet, but its display name is decided when the
-		// server object is made — and it has to be in the environment now, or the
-		// first X11 program is the one that would start the lazy server and finds
-		// no display to connect to instead (xterm: "DISPLAY is not set")
+		// The environment gets it before the server is up: a program this
+		// compositor starts inherits it, and every one of them is a client of this
+		// session's Xwayland (a lazy server would never start otherwise, which is
+		// what `xterm: DISPLAY is not set` was)
 		const char *display = wm.xwayland->display_name;
 		if (display != NULL && setenv("DISPLAY", display, 1) != 0) {
 			wlr_log(WLR_ERROR, "wet: cannot set DISPLAY for Xwayland");
@@ -534,6 +536,7 @@ int main(int argc, char **argv) {
 		goto error_allocator;
 	}
 	control_add_command(wm.control, "outputs", cmd_outputs, &wm);
+	control_add_command(wm.control, "xwayland", cmd_xwayland, &wm);
 	control_add_command(wm.control, "output_dpms", cmd_output_dpms, &wm);
 	control_add_command(wm.control, "spawn_client", cmd_spawn_client, &wm);
 	control_add_command(wm.control, "settle", cmd_settle, &wm);

@@ -321,9 +321,13 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 	if (height < 1) {
 		height = 1;
 	}
-	client_set_size(client, width, height);
+	// The place first: an X11 window is configured with both, and the configure
+	// `client_set_position()` sends carries the size the window has now — the one
+	// `client_set_size()` below asks for is the last word, and it carries the
+	// place the scene just took
 	client_set_position(client, wm->grab_geo.x + (wm->grab_left ? dx : 0),
 		wm->grab_geo.y + (wm->grab_top ? dy : 0));
+	client_set_size(client, width, height);
 }
 
 void handle_cursor_motion(struct wl_listener *listener, void *data) {
@@ -1016,6 +1020,17 @@ void place_client(struct wm *wm, struct client *client) {
  * applies (its output_configure_scene loop over the popups). */
 void client_set_position(struct client *client, int x, int y) {
 	wlr_scene_node_set_position(&client->group->node, x, y);
+	// X11 has no "move": a window is where the server was told to put it, so a
+	// move is a ConfigureWindow, and this is the one place the scene moves a
+	// window. The size is the one the window has — a resize asks for its own
+	// through client_set_size(), which carries the place with it — and telling X
+	// is what keeps a menu, a tooltip or a dialog the client places relative to
+	// itself where the window is, rather than at the corner the tiling left
+	if (client->x11 != NULL) {
+		struct wlr_surface *surface = client_surface(client);
+		wlr_xwayland_surface_configure(client->x11, x, y,
+			surface->current.width, surface->current.height);
+	}
 	popups_unconstrain(client);
 	// The one place the group is moved is also the one place a window changes
 	// screen: a bar shows the windows of the screen it is on

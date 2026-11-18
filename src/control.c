@@ -1428,6 +1428,28 @@ void cmd_outputs(struct control *control, int argc, char **argv, void *data) {
 	control_reply_ok(control, argv[0]);
 }
 
+/* xwayland: the display X11 programs connect to, which is the value in this
+ * compositor's own environment. Xwayland is started lazily, so the name is the
+ * only thing that exists before the first X11 program; a scenario that wants to
+ * drive one (`xwininfo`, `xclip`) needs the name to start it, and asking here is
+ * what a person does with `echo $DISPLAY` — the variable is not in anybody else's
+ * environment.
+ *
+ * A build without Xwayland answers with an error instead of a name: the caller is
+ * about to try something that cannot work. */
+void cmd_xwayland(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (wm->xwayland == NULL) {
+		control_reply_err(control, argv[0],
+			"this build has no Xwayland");
+		return;
+	}
+	const char *display = wm->xwayland->display_name;
+	control_reply(control, "xwayland %s\n", display != NULL ? display : "-");
+	control_reply_ok(control, argv[0]);
+}
+
 /*
  * output_dpms <name>
  *
