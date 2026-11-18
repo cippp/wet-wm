@@ -452,6 +452,15 @@ struct wm {
 	// file: `cursor_theme` empty is the system's theme
 	char cursor_theme[CURSOR_THEME];
 	int cursor_size;
+	// Key autorepeat, from the file: the delay in ms before the first repeat and
+	// the rate in Hz after it, which is what every keyboard is given
+	int repeat_delay;
+	int repeat_rate;
+	// The pointer's scroll, as a multiplier on what the device reports: 1 is what
+	// libinput sent
+	float scroll_speed;
+	// Whether a scroll over a window gives it the keyboard focus
+	bool focus_on_scroll;
 	// The window the pointer is over, for the focus a click gives, 0 for none,
 	// and whether the point was over one of its surfaces rather than over a
 	// decoration (a border, a shadow): over a surface the client gets the events
@@ -1149,6 +1158,15 @@ void handle_cursor_motion_absolute(struct wl_listener *listener,
 		void *data);
 void handle_cursor_button(struct wl_listener *listener, void *data);
 void handle_cursor_axis(struct wl_listener *listener, void *data);
+// A scroll as the seat hears it: the one place it is scaled and the one place it
+// can take the focus, so a pointer event and the channel's command are one rule
+void seat_scroll(struct wm *wm, uint32_t time_msec,
+		enum wl_pointer_axis orientation, double delta,
+		int32_t delta_discrete, enum wl_pointer_axis_source source,
+		enum wl_pointer_axis_relative_direction relative_direction);
+// The config's autorepeat, on every keyboard that exists: at its creation and on
+// a reload, since the numbers are the keyboard's and not the file's
+void keyboards_repeat_apply(struct wm *wm);
 void handle_cursor_frame(struct wl_listener *listener, void *data);
 void workspace_switch(struct wm *wm, int index);
 void workspace_move(struct wm *wm, struct client *client, int index);
@@ -1291,6 +1309,7 @@ void cmd_animations(struct control *control, int argc, char **argv,
 void cmd_reload(struct control *control, int argc, char **argv, void *data);
 void cmd_layout(struct control *control, int argc, char **argv,
 		void *data);
+void cmd_scroll(struct control *control, int argc, char **argv, void *data);
 void cmd_pointer(struct control *control, int argc, char **argv,
 		void *data);
 

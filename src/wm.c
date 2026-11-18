@@ -350,12 +350,42 @@ void handle_cursor_button(struct wl_listener *listener, void *data) {
 	pointer_button(wm, event->time_msec, event->button, event->state);
 }
 
+/* A scroll, from any source: the deltas the file asks for, and — when it asks for
+ * that too — the window under the pointer taking the focus the way a click gives
+ * it. One function because the channel's `scroll` command and a real pointer
+ * event have to obey the same rule, and because the rule is what a scenario
+ * drives: a headless fixture has no wheel to turn. */
+void seat_scroll(struct wm *wm, uint32_t time_msec,
+		enum wl_pointer_axis orientation, double delta,
+		int32_t delta_discrete, enum wl_pointer_axis_source source,
+		enum wl_pointer_axis_relative_direction relative_direction) {
+	if (wm->focus_on_scroll && wm->cursor_mode == CURSOR_PASSTHROUGH) {
+		double sx = 0, sy = 0, lx = 0, ly = 0;
+		struct wlr_surface *surface = NULL;
+		struct layer_surface *layer = NULL;
+		struct client *client = client_at(wm, wm->pointer_x, wm->pointer_y,
+			&surface, &sx, &sy);
+		// A menu or a panel over the window is what the wheel is turned in: the
+		// window behind it does not take the keyboard for that
+		if (client != NULL && client->mapped && client->id != wm->focused
+				&& layer_surface_at(wm, wm->pointer_x, wm->pointer_y, &lx, &ly,
+					&layer) == NULL) {
+			wm_set_focus(wm, client->id);
+		}
+	}
+	// One multiplier on both halves of the event: the pixel delta and the wheel
+	// notches a client counts, or a scaled scroll is a different distance in each
+	double speed = wm->scroll_speed;
+	wlr_seat_pointer_notify_axis(wm->seat, time_msec, orientation,
+		delta * speed, (int32_t)(delta_discrete * speed), source,
+		relative_direction);
+}
+
 void handle_cursor_axis(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, cursor_axis);
 	struct wlr_pointer_axis_event *event = data;
-	wlr_seat_pointer_notify_axis(wm->seat, event->time_msec,
-		event->orientation, event->delta, event->delta_discrete,
-		event->source, event->relative_direction);
+	seat_scroll(wm, event->time_msec, event->orientation, event->delta,
+		event->delta_discrete, event->source, event->relative_direction);
 }
 
 void handle_cursor_frame(struct wl_listener *listener, void *data) {
@@ -774,7 +804,9 @@ void keyboard_create(struct wm *wm, struct wlr_input_device *device) {
 	wlr_keyboard_set_keymap(wlr_keyboard, keymap);
 	xkb_keymap_unref(keymap);
 	xkb_context_unref(context);
-	wlr_keyboard_set_repeat_info(wlr_keyboard, 25, 600);
+	// The file's numbers, which are 25 Hz after 600 ms unless it says otherwise
+	wlr_keyboard_set_repeat_info(wlr_keyboard, wm->repeat_rate,
+		wm->repeat_delay);
 
 	keyboard->wm = wm;
 	keyboard->wlr_keyboard = wlr_keyboard;
@@ -787,6 +819,17 @@ void keyboard_create(struct wm *wm, struct wlr_input_device *device) {
 	wl_list_insert(&wm->keyboards, &keyboard->link);
 
 	wlr_seat_set_keyboard(wm->seat, wlr_keyboard);
+}
+
+/* The autorepeat numbers are the keyboard's and not the file's, so a reload that
+ * changes them has to walk the keyboards; a keyboard that arrives later is given
+ * them where it is created. */
+void keyboards_repeat_apply(struct wm *wm) {
+	struct keyboard *keyboard;
+	wl_list_for_each(keyboard, &wm->keyboards, link) {
+		wlr_keyboard_set_repeat_info(keyboard->wlr_keyboard, wm->repeat_rate,
+			wm->repeat_delay);
+	}
 }
 
 void handle_new_input(struct wl_listener *listener, void *data) {

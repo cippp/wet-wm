@@ -162,6 +162,19 @@ mod = super
 # cursor_theme = Adwaita
 # cursor_size = 32
 
+# The keyboard's autorepeat: the delay in ms before the first repeat, and the
+# rate in Hz after it. 600 and 25 are the defaults and what this compositor has
+# always done; `repeat_rate = 0` is a keyboard that repeats nothing.
+# repeat_delay = 600
+# repeat_rate = 25
+
+# A multiplier on the wheel: 2 scrolls twice as far for the same turn, 0.5 half.
+# 1, the default, is what the device reports. And whether a scroll over a window
+# gives it the focus the way a click does — off by default, because the pointer
+# moving is not a decision about what the keyboard types into.
+# scroll_speed = 1
+# focus_on_scroll = 0
+
 # Whether the defaults above exist at all. 1, the default, is the table just
 # described; 0 leaves this file's `bind` lines and nothing else, so a key that is
 # not written here does nothing at all — the lines below are the whole table.

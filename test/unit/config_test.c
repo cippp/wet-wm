@@ -166,6 +166,10 @@ static void test_every_key(void) {
 		"new_window = bottom\n"
 		"cursor_theme = Bibata-Modern-Classic\n"
 		"cursor_size = 32\n"
+		"repeat_delay = 300\n"
+		"repeat_rate = 40\n"
+		"scroll_speed = 2.5\n"
+		"focus_on_scroll = 1\n"
 		"exec = foot\n"
 		"monitor = eDP-1 off\n"
 		"monitor = DP-1 1920x1080@60 scale 1.5 transform 90\n"
@@ -219,6 +223,20 @@ static void test_every_key(void) {
 	CHECK("cursor_theme", strcmp(config.cursor_theme,
 			"Bibata-Modern-Classic") == 0);
 	CHECK("cursor_size", config.cursor_size == 32);
+	CHECK("repeat_delay", config.repeat_delay == 300);
+	CHECK("repeat_rate", config.repeat_rate == 40);
+	CHECK("scroll_speed", config.scroll_speed > 2.49f
+			&& config.scroll_speed < 2.51f);
+	CHECK("focus_on_scroll", config.focus_on_scroll);
+	/* The numbers the compositor had compiled in before the file could name
+	 * them: a file that says nothing keeps the 25 Hz after 600 ms it always
+	 * had, and a wheel that is not scaled and does not move the focus */
+	struct config plain;
+	config_defaults(&plain);
+	CHECK("the default repeat", plain.repeat_rate == 25
+			&& plain.repeat_delay == 600);
+	CHECK("the default scroll", plain.scroll_speed > 0.99f
+			&& plain.scroll_speed < 1.01f && !plain.focus_on_scroll);
 	CHECK("exec", config.autostart_count == 1
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
@@ -474,6 +492,10 @@ static void test_dump_round_trip(void) {
 		"new_window = bottom\n"
 		"cursor_theme = Bibata-Modern-Classic\n"
 		"cursor_size = 32\n"
+		"repeat_delay = 300\n"
+		"repeat_rate = 40\n"
+		"scroll_speed = 2.5\n"
+		"focus_on_scroll = 1\n"
 		"exec = foot\n"
 		"monitor = eDP-1 off\n"
 		"bind alt+return = spawn foot -e sh\n"

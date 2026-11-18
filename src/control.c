@@ -492,6 +492,45 @@ void cmd_pointer_release(struct control *control, int argc, char **argv,
 }
 
 /*
+ * scroll <vertical|horizontal> <delta> [<discrete>]
+ *
+ * A wheel turn at the point the pointer is on: the same `seat_scroll()` a real
+ * pointer event goes through, so the file's `scroll_speed` and the focus it can
+ * give are testable without a device. The delta is the distance a client is told
+ * — the protocol's unit, `15` for one notch — and the discrete count is in the
+ * protocol's other unit, 120 per notch, which is the one `wlr_pointer_axis_event`
+ * carries and libinput scales by `WLR_POINTER_AXIS_DISCRETE_STEP`. The count
+ * defaults to the notches the delta would be.
+ */
+void cmd_scroll(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 3 && argc != 4) {
+		control_reply_err(control, argv[0],
+			"usage: %s <vertical|horizontal> <delta> [<discrete>]", argv[0]);
+		return;
+	}
+	enum wl_pointer_axis orientation;
+	if (strcmp(argv[1], "vertical") == 0) {
+		orientation = WL_POINTER_AXIS_VERTICAL_SCROLL;
+	} else if (strcmp(argv[1], "horizontal") == 0) {
+		orientation = WL_POINTER_AXIS_HORIZONTAL_SCROLL;
+	} else {
+		control_reply_err(control, argv[0], "%s is not an axis", argv[1]);
+		return;
+	}
+	double delta = atof(argv[2]);
+	// The notches: one per 15 px, counted in the 120s the protocol counts them
+	// in — a click that is not 120 is a fraction of one, and a seat that sends
+	// one where a click is 120 sends nothing at all to a client that reads clicks
+	int32_t discrete = argc == 4 ? (int32_t)atoi(argv[3])
+		: (int32_t)(delta / 15 * WLR_POINTER_AXIS_DISCRETE_STEP);
+	seat_scroll(wm, 0, orientation, delta, discrete,
+		WL_POINTER_AXIS_SOURCE_WHEEL, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+	control_reply_ok(control, argv[0]);
+}
+
+/*
  * wait_popups <count>
  *
  * Answers when exactly that many popups are alive: a scenario that opens or

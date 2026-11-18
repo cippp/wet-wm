@@ -111,6 +111,19 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	if (cursor_changed && wm->cursor_mgr != NULL) {
 		cursor_manager_apply(wm);
 	}
+	// Autorepeat is the keyboard's, so a change walks the keyboards that exist;
+	// one that arrives later is given the numbers where it is created
+	bool repeat_changed = wm->repeat_rate != config->repeat_rate
+		|| wm->repeat_delay != config->repeat_delay;
+	wm->repeat_delay = config->repeat_delay;
+	wm->repeat_rate = config->repeat_rate;
+	if (repeat_changed) {
+		keyboards_repeat_apply(wm);
+	}
+	// The scroll's two settings are read when a scroll happens, so there is
+	// nothing to apply here: the next wheel turn is the next answer
+	wm->scroll_speed = config->scroll_speed;
+	wm->focus_on_scroll = config->focus_on_scroll;
 	wm->gradient = config->gradient;
 	wm->gradient_angle = config->gradient_angle;
 	wm->gradient_from = config->gradient_from;

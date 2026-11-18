@@ -221,6 +221,18 @@ struct config {
 	// The pointer: the theme's name (empty is the system's) and its size in px
 	char cursor_theme[CURSOR_THEME];
 	int cursor_size;
+	// Key autorepeat: the delay before the first repeat in ms, and the rate in
+	// Hz after it. 0 is no autorepeat, which is what a keyboard with the
+	// feature off does
+	int repeat_delay;
+	int repeat_rate;
+	// A multiplier on what the pointer reports: `2` scrolls twice as far for the
+	// same wheel turn. 1 is what libinput sent, which is what a session that
+	// says nothing scrolls at
+	float scroll_speed;
+	// Whether a scroll over a window gives it the focus, as a click does. Off:
+	// the pointer moving is not a decision about what has the keyboard
+	bool focus_on_scroll;
 	// The shadow's colour, and the colour it takes when its window has the
 	// focus: 0xRRGGBB, like every other colour in the file
 	uint32_t shadow_color;

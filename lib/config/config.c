@@ -122,6 +122,23 @@ static const struct key keys[] = {
 			"cursor_theme = <name, a word>", false, true },
 	{ "cursor_size", KEY_INT, offsetof(struct config, cursor_size), 0, 0, 256,
 			24, 0, "cursor_size = <px 8..256>", false, true },
+	// Autorepeat: the delay before the first repeat, and the rate after it. 25 Hz
+	// after 600 ms is what this compositor has always done — the two numbers
+	// were in `keyboard_create()` — and `repeat_rate = 0` is a keyboard that
+	// repeats nothing
+	{ "repeat_delay", KEY_INT, offsetof(struct config, repeat_delay), 0, 0,
+			5000, 600, 0, "repeat_delay = <ms 0..5000>", false, true },
+	{ "repeat_rate", KEY_INT, offsetof(struct config, repeat_rate), 0, 0, 1000,
+			25, 0, "repeat_rate = <Hz 0..1000, 0 repeats nothing>", false, true },
+	// The pointer's scroll, scaled: a wheel that scrolls too far, or a touchpad
+	// that scrolls too little, is one number, and 1 is what libinput sent
+	{ "scroll_speed", KEY_FLOAT, offsetof(struct config, scroll_speed), 0, 0, 20,
+			1, 0, "scroll_speed = <factor 0..20>", false, true },
+	// A scroll over a window takes it, the way a click does. Off: a wheel turned
+	// over a window is a wheel turned *in* that window, and the keyboard moving
+	// with it is a session that changes what it types into without a click
+	{ "focus_on_scroll", KEY_BOOL, offsetof(struct config, focus_on_scroll), 0, 0,
+			1, 0, 0, "focus_on_scroll = <0|1>", false, true },
 	{ "workspace", KEY_NAMES, offsetof(struct config, names), 0, 0, 0, 0, 0,
 			"workspace <1..9> = <name>", true, true },
 	{ "mod", KEY_MODIFIERS, offsetof(struct config, mod_key), 0, 0, 0,

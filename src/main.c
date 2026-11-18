@@ -521,6 +521,7 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "key_release", cmd_key_release, &wm);
 	control_add_command(wm.control, "key_send", cmd_key_send, &wm);
 	control_add_command(wm.control, "pointer", cmd_pointer, &wm);
+	control_add_command(wm.control, "scroll", cmd_scroll, &wm);
 	control_add_command(wm.control, "pointer_press", cmd_pointer_press, &wm);
 	control_add_command(wm.control, "pointer_motion", cmd_pointer_motion, &wm);
 	control_add_command(wm.control, "pointer_release", cmd_pointer_release,
