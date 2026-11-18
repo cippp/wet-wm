@@ -118,6 +118,7 @@ void foreign_toplevel_update(struct client *client) {
 	wlr_foreign_toplevel_handle_v1_set_maximized(handle,
 		client->state == WINDOW_MAXIMIZED);
 	foreign_toplevel_sync_output(client);
+	capture_toplevel_update(client);
 }
 
 /* A mapped window, which is what a list is of. A window that unmaps and maps
@@ -147,6 +148,7 @@ void foreign_toplevel_add(struct client *client) {
 	client->foreign_maximize.notify = handle_request_maximize;
 	wl_signal_add(&handle->events.request_maximize,
 		&client->foreign_maximize);
+	capture_toplevel_add(client);
 	foreign_toplevel_update(client);
 }
 
@@ -162,6 +164,7 @@ void foreign_toplevel_remove(struct client *client) {
 	// button on
 	wlr_foreign_toplevel_handle_v1_destroy(client->foreign);
 	client->foreign = NULL;
+	capture_toplevel_remove(client);
 	client->foreign_output = NULL;
 }
 

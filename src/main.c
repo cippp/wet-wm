@@ -56,6 +56,9 @@ void wm_fini(struct wm *wm) {
 	if (wm->system_bell.manager != NULL) {
 		wl_list_remove(&wm->system_bell.ring.link);
 	}
+	if (wm->capture.toplevels != NULL) {
+		wl_list_remove(&wm->capture.capture_request.link);
+	}
 	control_destroy(wm->control);
 	if (wm->cursor_mgr != NULL) {
 		wlr_xcursor_manager_destroy(wm->cursor_mgr);
@@ -428,6 +431,15 @@ int main(int argc, char **argv) {
 	// second renderer with a second opinion
 	if (wlr_screencopy_manager_v1_create(wm.display) == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot create the screencopy manager");
+		goto error_allocator;
+	}
+
+	// ext-image-copy-capture: the same screenshot, over the protocol that came
+	// after wlr-screencopy, and the one a program can name a *window* with
+	// (`grim -T`), instead of a whole output only. Nothing here is used by the
+	// compositor's own `shot`: that crops the frame it drew (src/shoot.c), which
+	// needs no second render, while this one renders the window's node again
+	if (!capture_init(&wm)) {
 		goto error_allocator;
 	}
 

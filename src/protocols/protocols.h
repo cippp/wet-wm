@@ -42,6 +42,11 @@ bool foreign_toplevel_init(struct wm *wm);
 /* xdg-system-bell-v1: a window rings the bell; there is nothing here to ring. */
 bool system_bell_init(struct wm *wm);
 
+/* ext-image-copy-capture-v1: a screenshot a program asks for, of an output or —
+ * through ext-foreign-toplevel-image-capture-source-v1 and the identifiers of
+ * ext-foreign-toplevel-list-v1 — of one window (`grim -T`). */
+bool capture_init(struct wm *wm);
+
 /* The text input focus, sent to the inputs that own the surface: the window
  * with the focus, or none. Called from wm_set_focus(). */
 void text_input_set_focus(struct wm *wm, struct wlr_surface *surface);

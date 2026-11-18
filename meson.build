@@ -105,6 +105,7 @@ sources = files(
 	'src/protocols/toplevel_icon.c',
 	'src/protocols/text_input.c',
 	'src/protocols/foreign_toplevel.c',
+	'src/protocols/capture.c',
 	'src/protocols/system_bell.c',
 )
 
@@ -243,6 +244,20 @@ if test_client != ''
 			python3,
 			args: [
 				files('test/screencopy.py'),
+				wet_exe.full_path(),
+				test_client,
+				grim,
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
+		# The same client, asking for a window instead of an output:
+		# ext-image-copy-capture, which is the only protocol that can name one
+		test(
+			'capture_protocol',
+			python3,
+			args: [
+				files('test/capture_protocol.py'),
 				wet_exe.full_path(),
 				test_client,
 				grim,

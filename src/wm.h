@@ -43,6 +43,9 @@
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_ext_background_effect_v1.h>
+#include <wlr/types/wlr_ext_foreign_toplevel_list_v1.h>
+#include <wlr/types/wlr_ext_image_capture_source_v1.h>
+#include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -208,6 +211,11 @@ struct client {
 	struct wl_listener foreign_close;
 	struct wl_listener foreign_fullscreen;
 	struct wl_listener foreign_maximize;
+	// The same window in ext-foreign-toplevel-list, which is the list a
+	// screenshot program reads to learn the identifier it then names in `grim
+	// -T`. A second handle for a second protocol, NULL until the window maps
+	struct wlr_ext_foreign_toplevel_handle_v1 *capture_handle;
+	struct wl_listener capture_handle_destroy;
 	// For signal_client: the test client changes its buffer on SIGUSR1, which
 	// is how a scenario changes the content without depending on time
 	pid_t pid;
@@ -376,6 +384,16 @@ struct text_input {
 	struct wlr_text_input_manager_v3 *manager;
 };
 
+/* Screenshots asked for over the socket: ext-image-copy-capture, the sources an
+ * output and a window are photographed through, and the toplevel list that names
+ * the window. The handles live on the clients, one each. */
+struct capture {
+	struct wm *wm;
+	struct wlr_ext_foreign_toplevel_list_v1 *list;
+	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1 *toplevels;
+	struct wl_listener capture_request;
+};
+
 struct system_bell {
 	struct wm *wm;
 	struct wlr_xdg_system_bell_v1 *manager;
@@ -400,6 +418,7 @@ struct wm {
 	struct toplevel_icon toplevel_icon;
 	struct text_input text_input;
 	struct foreign_toplevels foreign;
+	struct capture capture;
 	struct system_bell system_bell;
 	struct control *control;
 
@@ -1166,11 +1185,20 @@ bool client_is_dialog(struct client *client);
 struct client *client_parent(struct wm *wm, struct client *client);
 
 /* The list of windows a bar reads (src/protocols/foreign_toplevel.c): a handle
+ * per mapped window, made at the map and destroyed with it; the same window in
+ * the ext list a screenshot program reads is made and destroyed there too
+ * (src/protocols/capture.c)
  * per mapped window, updated while it lives, gone with it */
 void foreign_toplevel_add(struct client *client);
 void foreign_toplevel_update(struct client *client);
 void foreign_toplevel_sync_output(struct client *client);
 void foreign_toplevel_remove(struct client *client);
+
+/* The window in ext-foreign-toplevel-list (src/protocols/capture.c), in step
+ * with the bar's handle: same lifecycle, same moments. */
+void capture_toplevel_add(struct client *client);
+void capture_toplevel_update(struct client *client);
+void capture_toplevel_remove(struct client *client);
 void client_set_fullscreen(struct wm *wm, struct client *client,
 		bool fullscreen);
 void client_set_tiled(struct client *client, bool tiled);
