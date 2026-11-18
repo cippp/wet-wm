@@ -223,6 +223,23 @@ if test_client != ''
 			suite: 'gpu',
 			timeout: 120,
 		)
+		# An X11 menu, which is drawn and has to be clickable: the menu is the
+		# program's own, opened at the X level with xdotool, and what the test
+		# asks the compositor is where the pointer landed
+		xdotool_program = find_program('xdotool', required: false)
+		if xdotool_program.found()
+			test(
+				'xwayland_menu',
+				python3,
+				args: [
+					files('test/xwayland_menu.py'),
+					wet_exe.full_path(),
+					test_client,
+				],
+				suite: 'gpu',
+				timeout: 120,
+			)
+		endif
 		# The clipboard across the two shells: an X11 client on one side, the
 		# wl-clipboard programs on the other. Both sides are outside the tree, so
 		# the test is only registered when all of them are here

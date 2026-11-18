@@ -849,6 +849,7 @@ struct x11_unmanaged {
 	struct wm *wm;
 	struct wlr_xwayland_surface *surface;
 	struct wlr_scene_tree *tree;
+	struct wl_list link; // wm->unmanaged
 	struct wl_listener set_geometry;
 	struct wl_listener destroy;
 };
@@ -874,6 +875,7 @@ static void handle_unmanaged_destroy(struct wl_listener *listener,
 
 	wl_list_remove(&unmanaged->set_geometry.link);
 	wl_list_remove(&unmanaged->destroy.link);
+	wl_list_remove(&unmanaged->link);
 	// The tree goes with the surface; the record is ours
 	free(unmanaged);
 }
@@ -898,10 +900,39 @@ static void x11_unmanaged_create(struct wm *wm, struct wlr_xwayland_surface *xs)
 		return;
 	}
 	wlr_scene_node_set_position(&unmanaged->tree->node, xs->x, xs->y);
+	wl_list_insert(&wm->unmanaged, &unmanaged->link);
 	unmanaged->set_geometry.notify = handle_unmanaged_set_geometry;
 	wl_signal_add(&xs->events.set_geometry, &unmanaged->set_geometry);
 	unmanaged->destroy.notify = handle_unmanaged_destroy;
 	wl_signal_add(&xs->events.destroy, &unmanaged->destroy);
+}
+
+/* The pointer over a menu: the one place an unmanaged X11 window takes input.
+ * The scene answers which node is under the point in the window's own tree, and
+ * the rest is the xwm's question — a window that punches holes in itself with an
+ * input shape makes the point over a hole a point on nothing. */
+struct wlr_surface *x11_unmanaged_surface_at(struct wm *wm, double lx,
+		double ly, double *sx, double *sy) {
+	struct x11_unmanaged *unmanaged;
+
+	wl_list_for_each(unmanaged, &wm->unmanaged, link) {
+		if (unmanaged->surface->surface == NULL) {
+			continue;
+		}
+		double nx = 0, ny = 0;
+		if (wlr_scene_node_at(&unmanaged->tree->node, lx, ly, &nx, &ny)
+				== NULL) {
+			continue;
+		}
+		if (!wlr_xwayland_surface_point_accepts_input(unmanaged->surface,
+				nx, ny)) {
+			continue;
+		}
+		*sx = nx;
+		*sy = ny;
+		return unmanaged->surface->surface;
+	}
+	return NULL;
 }
 
 static void handle_xwayland_associate(struct wl_listener *listener,

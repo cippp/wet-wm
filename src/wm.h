@@ -583,6 +583,11 @@ struct wm {
 	struct wlr_scene_tree *layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY + 1];
 	struct wl_list layer_surfaces; // struct layer_surface.link
 	struct wl_list clients;
+	// The X11 windows that are not clients: a menu, a tooltip, a drag icon, drawn
+	// where its program put it and above the windows. They are not windows in this
+	// WM's sense — no layout, no rules, no focus — but the pointer has to be able
+	// to land on one, or an X11 menu is a picture
+	struct wl_list unmanaged;
 	// The focus order: every window in the order it was last focused, the head
 	// being the one that has the focus now
 	struct wl_list focus_order;
@@ -1029,6 +1034,11 @@ struct client *client_for_toplevel(struct wm *wm,
 /* X11: a window Xwayland made. It is a client like any other once its surface
  * exists (the associate event), which is when the public part of it is known */
 void handle_xwayland_new_surface(struct wl_listener *listener, void *data);
+/* The surface of an override-redirect X11 window under a point, if any: what the
+ * pointer goes to when no window and no layer surface is there. NULL when the
+ * point is on none of them, or inside the window but outside its input region */
+struct wlr_surface *x11_unmanaged_surface_at(struct wm *wm, double lx,
+		double ly, double *sx, double *sy);
 void handle_xwayland_ready(struct wl_listener *listener, void *data);
 void handle_xwayland_destroy(struct wl_listener *listener, void *data);
 void client_apply_decoration_mode(struct client *client);

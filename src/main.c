@@ -193,6 +193,7 @@ int main(int argc, char **argv) {
 	wm.wm_mode = wm_mode;
 	wl_list_init(&wm.outputs);
 	wl_list_init(&wm.clients);
+	wl_list_init(&wm.unmanaged);
 	wl_list_init(&wm.focus_order);
 	wl_list_init(&wm.keyboards);
 	wl_list_init(&wm.layer_surfaces);

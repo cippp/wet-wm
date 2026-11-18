@@ -96,6 +96,12 @@ void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 		// screen is a picture nothing can click
 		surface = layer_surface_at(wm, lx, ly, &sx, &sy, &layer_surface);
 	}
+	if (surface == NULL) {
+		// ...and an X11 menu is the other picture: an override-redirect window is
+		// not a client, so it is in neither list above, and a menu lying over its
+		// terminal leaves the point under it a point no surface hears about
+		surface = x11_unmanaged_surface_at(wm, lx, ly, &sx, &sy);
+	}
 	wm->pointer_layer = layer_surface != NULL ? layer_surface->id : 0;
 	wm->pointer_on_surface = surface != NULL;
 
