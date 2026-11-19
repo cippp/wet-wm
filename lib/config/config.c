@@ -62,6 +62,9 @@ enum key_type {
 	KEY_PATH,
 	// A word or a name with no spaces in it: the cursor's theme
 	KEY_STRING,
+	// The rest of the line, as written and with no expansion: a font pattern
+	// takes a family with a space in it (`DejaVu Sans Mono:size=12`)
+	KEY_FONT,
 	KEY_BIND,
 	KEY_EXEC,
 	KEY_MONITOR,
@@ -99,6 +102,12 @@ static const struct key keys[] = {
 	// the effect off, as every other 0 is
 	{ "notify_timeout", KEY_INT, offsetof(struct config, notify_timeout), 0, 0,
 			60000, 4000, 0, "notify_timeout = <ms 0..60000>", false, true },
+	// The font the toast is drawn with, as fontconfig reads it (`fc-match`
+	// prints the same string, resolved). No line is the one compiled in, which
+	// is why this stays empty rather than naming it here
+	{ "font", KEY_FONT, offsetof(struct config, font),
+			sizeof(((struct config *)0)->font), 0, 0, 0, 0,
+			"font = <pattern, e.g. DejaVu Sans Mono:size=12>", false, true },
 	// The border is the one effect that exists by default: it is what says
 	// who has the focus
 	{ "border", KEY_INT, offsetof(struct config, border_width), 0, 0, 64,
@@ -296,6 +305,7 @@ void config_defaults(struct config *config) {
 				(enum frame_box)key->def_a;
 			break;
 		case KEY_STRING:
+		case KEY_FONT:
 			// Nothing: a string starts empty, and empty is "the file said
 			// nothing", which is what the default is
 			break;
@@ -1091,9 +1101,11 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		snprintf((char *)(base + key->offset), key->offset2, "%s", value);
 		return true;
 	}
+	case KEY_FONT:
 	case KEY_PATH: {
-		// A path is the rest of the line, spaces and all: `~/Pictures/wet shots`
-		// is a directory, not a line written wrong
+		// A path and a font pattern are the rest of the line, spaces and all:
+		// `~/Pictures/wet shots` is a directory, and `DejaVu Sans Mono:size=12`
+		// is a font, not a line written wrong
 		size_t length = strlen(value);
 		if (length == 0 || (size_t)key->offset2 <= length) {
 			break;
@@ -1750,6 +1762,7 @@ void config_dump(const struct config *config,
 					*(const enum frame_box *)(base + key->offset)));
 			break;
 		case KEY_STRING:
+		case KEY_FONT:
 		case KEY_PATH: {
 			// Only when the file named one: an empty name is "nothing", and a
 			// line that says nothing is not a line the dump has to write

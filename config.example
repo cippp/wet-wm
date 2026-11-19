@@ -34,6 +34,12 @@ snap = 0
 # screen. 0 is the effect off — the message is a log line and nothing is drawn.
 notify_timeout = 4000
 
+# The font that message is drawn with, as fontconfig reads it (`fc-match` prints
+# the same string, resolved). No line is the one compiled in, monospace:size=12.
+# A pattern takes a family with a space in it, which is why this value is the rest
+# of the line and not one word like every other name here.
+# font = DejaVu Sans Mono:size=12
+
 # The layout the compositor starts in: tile, float or monocle. Float is the
 # default, and the layout of every window nobody has asked for tiling yet. Every
 # workspace starts in it, and each one keeps its own afterwards — `layout` on the

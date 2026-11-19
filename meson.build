@@ -234,6 +234,18 @@ if test_client != ''
 			suite: 'gpu',
 			timeout: 120,
 		)
+		# The font, which is the one setting whose value is prose: a pattern
+		# with a space in it, which no other key here takes
+		test(
+			'notify_font',
+			python3,
+			args: [
+				files('test/notify_font.py'),
+				wet_exe.full_path(),
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
 	endif
 
 	# XWayland: the one scenario whose client is outside the tree, an X11 program.

@@ -166,6 +166,10 @@ static void test_every_key(void) {
 		"new_window = bottom\n"
 		"cursor_theme = Bibata-Modern-Classic\n"
 		"cursor_size = 32\n"
+		"notify_timeout = 2500\n"
+		/* The one value here that is prose: a pattern takes a family with a
+		 * space in it, which is why the key is the rest of the line */
+		"font = DejaVu Sans Mono:style=Bold:size=12\n"
 		"repeat_delay = 300\n"
 		"repeat_rate = 40\n"
 		"scroll_speed = 2.5\n"
@@ -225,6 +229,9 @@ static void test_every_key(void) {
 	CHECK("cursor_theme", strcmp(config.cursor_theme,
 			"Bibata-Modern-Classic") == 0);
 	CHECK("cursor_size", config.cursor_size == 32);
+	CHECK("notify_timeout", config.notify_timeout == 2500);
+	CHECK("font, spaces and all", strcmp(config.font,
+			"DejaVu Sans Mono:style=Bold:size=12") == 0);
 	CHECK("repeat_delay", config.repeat_delay == 300);
 	CHECK("repeat_rate", config.repeat_rate == 40);
 	CHECK("scroll_speed", config.scroll_speed > 2.49f
@@ -511,6 +518,10 @@ static void test_dump_round_trip(void) {
 		"new_window = bottom\n"
 		"cursor_theme = Bibata-Modern-Classic\n"
 		"cursor_size = 32\n"
+		"notify_timeout = 2500\n"
+		/* The one value here that is prose: a pattern takes a family with a
+		 * space in it, which is why the key is the rest of the line */
+		"font = DejaVu Sans Mono:style=Bold:size=12\n"
 		"repeat_delay = 300\n"
 		"repeat_rate = 40\n"
 		"scroll_speed = 2.5\n"

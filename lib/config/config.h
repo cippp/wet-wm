@@ -110,6 +110,10 @@ enum binding_action {
 
 /* How long the directory a screenshot is written to may be */
 #define SHOT_DIR 256
+/* A font pattern long enough for a family, a style and a size with a space in
+ * it (`DejaVu Sans Mono:style=Bold:size=12`), which is the whole reason the key
+ * is not KEY_STRING */
+#define FONT_NAME 128
 
 /* The modifiers a binding may name, and the only ones a lookup looks at: Caps
  * Lock is a lock and not something a key is written with, and a Num Lock that
@@ -192,6 +196,10 @@ struct config {
 	// How long the toast stays on screen, in ms. 0 is the effect switched off:
 	// nothing is drawn and the message is only logged
 	int notify_timeout;
+	// The font the WM's own messages are drawn with, as an fcft/fontconfig
+	// pattern. Empty is the one compiled in, which is what a file that says
+	// nothing gets
+	char font[FONT_NAME];
 	// The layout the file starts in; `layout tile` on the channel and a `layout`
 	// binding change it at runtime
 	enum layout layout;

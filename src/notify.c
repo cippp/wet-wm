@@ -22,10 +22,11 @@
  * says. Text is the whole reason this file exists: a box with no message in it
  * would be a rectangle, and the message is what a person needs to read. */
 
-/* One font for the session, the way a bar has one: the first consumer of text in
- * this WM, and a font pattern is what the rest of the desktop takes (`fc-match`
- * reads the same string). A file key can come when something else wants a second
- * font — today it would be a setting with one value */
+/* The font a file that says nothing gets, the way a bar has one: the first
+ * consumer of text in this WM, and the pattern is the one the rest of the
+ * desktop takes (`fc-match` reads the same string). `font` in the config is the
+ * same thing, read when a message is drawn rather than at start-up, because the
+ * config is loaded after this module is initialized */
 #define NOTIFY_FONT "monospace:size=12"
 
 /* The message's own look: a dark plate and light letters, the way every toast
@@ -85,6 +86,32 @@ static const struct wlr_buffer_impl notify_buffer_impl = {
 };
 
 static struct fcft_font *font;
+// What `font` was made from: a message that comes after a `font` line, or after
+// a reload that changed it, is drawn with the new pattern and the old one goes
+static char font_name[FONT_NAME];
+
+/* The message's font, loaded on demand: the compile-time default when the file
+ * says nothing, and whatever it says otherwise. A pattern that does not
+ * resolve keeps the font that was there — a broken line is not a reason to have
+ * no message at all — and says so */
+static bool notify_use_font(const char *name) {
+	if (font != NULL && strcmp(name, font_name) == 0) {
+		return true;
+	}
+	const char *names[] = { name };
+	struct fcft_font *next = fcft_from_name(1, names, NULL);
+	if (next == NULL) {
+		wlr_log(WLR_ERROR, "wet: no font matches `%s`, keeping `%s`", name,
+			font_name[0] == '\0' ? NOTIFY_FONT : font_name);
+		return font != NULL;
+	}
+	if (font != NULL) {
+		fcft_destroy(font);
+	}
+	font = next;
+	snprintf(font_name, sizeof(font_name), "%s", name);
+	return true;
+}
 
 /* UTF-8 to the codepoints fcft takes. Written here and not with `mbrtoc32()`
  * because that one reads the locale, and a compositor's messages are UTF-8
@@ -292,6 +319,11 @@ void notify_show(struct wm *wm, const char *text) {
 	}
 
 #ifdef HAVE_FCFT
+	const char *name = wm->config.font[0] != '\0' ? wm->config.font
+		: NOTIFY_FONT;
+	if (!notify_use_font(name)) {
+		return;
+	}
 	struct wlr_buffer *buffer = notify_draw(text);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the message: %s", text);
@@ -329,9 +361,9 @@ bool notify_init(struct wm *wm) {
 	if (!fcft_init(FCFT_LOG_COLORIZE_NEVER, NULL, FCFT_LOG_CLASS_ERROR)) {
 		return false;
 	}
-	const char *names[] = { NOTIFY_FONT };
-	font = fcft_from_name(1, names, NULL);
-	if (font == NULL) {
+	// The compiled default, so a build with a font can say it has one before the
+	// config is read; a `font` line replaces it when the first message comes
+	if (!notify_use_font(NOTIFY_FONT)) {
 		fcft_fini();
 		return false;
 	}
