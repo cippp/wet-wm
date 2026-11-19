@@ -41,6 +41,36 @@ void perf_timer_release(struct wm *wm, struct perf_timer *slot) {
 	}
 }
 
+/* A commit that failed took the frame with it: no page flip was armed, so the
+ * frame event that would bring the next frame never arrives, and the screen
+ * keeps the last buffer — the pointer included, since it is drawn with it —
+ * until something else damages the output. Input is not affected, and a
+ * workspace switch repairs it because switching damages everything: that is the
+ * shape of the "the screen stopped, one key brings it back" freeze. So the frame
+ * is asked for here, one refresh later, and the failure is logged once a second
+ * instead of at the rate the compositor draws */
+static void output_commit_failed(struct output *output) {
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (now.tv_sec != output->last_failure.tv_sec) {
+		wlr_log(WLR_ERROR, "wet: %s: a frame did not commit, asking for the "
+			"next one", output->wlr_output->name);
+	}
+	output->last_failure = now;
+
+	if (output->retry != NULL && output->wlr_output->enabled) {
+		wl_event_source_timer_update(output->retry, 16);
+	}
+}
+
+static int output_retry(void *data) {
+	struct output *output = data;
+
+	wl_event_source_timer_update(output->retry, 0);
+	wlr_output_schedule_frame(output->wlr_output);
+	return 0;
+}
+
 void handle_output_frame(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, frame);
 	struct wm *wm = output->wm;
@@ -70,6 +100,7 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 		slot->measuring = true;
 	}
 	if (!wlr_scene_output_commit(output->scene_output, &options)) {
+		output_commit_failed(output);
 		return;
 	}
 
@@ -338,6 +369,10 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 		wlr_scene_node_destroy(&output->background_tree->node);
 	}
 	wl_list_remove(&output->request_state.link);
+	if (output->retry != NULL) {
+		wl_event_source_remove(output->retry);
+		output->retry = NULL;
+	}
 	wl_list_remove(&output->frame.link);
 	wl_list_remove(&output->commit.link);
 	wl_list_remove(&output->destroy.link);
@@ -883,6 +918,11 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	if (output->background_tree != NULL) {
 		wlr_scene_node_lower_to_bottom(&output->background_tree->node);
 	}
+
+	// A timer, not a frame: a commit that failed is retried a frame later,
+	// outside the frame handler it failed in
+	output->retry = wl_event_loop_add_timer(
+		wl_display_get_event_loop(wm->display), output_retry, output);
 
 	output->frame.notify = handle_output_frame;
 	wl_signal_add(&wlr_output->events.frame, &output->frame);

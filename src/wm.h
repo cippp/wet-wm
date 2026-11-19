@@ -141,6 +141,12 @@ struct output {
 	struct perf_timer perf_timers[PERF_TIMERS];
 	int perf_next;
 
+	// A commit that failed leaves this output with no page flip armed, so the
+	// frame event that brings the next frame never comes: this timer asks for
+	// one again, and `last_failure` keeps the log to a line a second
+	struct wl_event_source *retry;
+	struct timespec last_failure;
+
 	struct wl_listener frame;
 	struct wl_listener commit;
 	struct wl_listener destroy;
