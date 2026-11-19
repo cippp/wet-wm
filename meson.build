@@ -132,6 +132,7 @@ sources = files(
 	'src/runtime.c',
 	'src/ls.c',
 	'src/notify.c',
+	'src/text.c',
 	'src/notify_dbus.c',
 	'src/protocols/clipboard.c',
 	'src/protocols/activation.c',
