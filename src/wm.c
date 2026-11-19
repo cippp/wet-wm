@@ -1729,7 +1729,18 @@ void client_set_state(struct wm *wm, struct client *client,
 	foreign_toplevel_update(client);
 
 	if (state == WINDOW_NORMAL) {
-		client_ask_box(client, client->restore);
+		// The saved box is for the windows the layout does not place: a
+		// floating one, or every window of a workspace laid out floating
+		// (arrange() leaves those alone, so it is theirs to keep). A window
+		// the layout places gets its box from arrange(), and asking the saved
+		// one first is a configure arrange() undoes before either is sent —
+		// with both in the same pass the client is told the size it already
+		// has, so it has nothing to commit, and the ack `place()` waits for
+		// (and the channel's reply behind it) never comes
+		if (client->floating
+				|| current_workspace(wm)->layout == LAYOUT_FLOAT) {
+			client_ask_box(client, client->restore);
+		}
 		arrange(wm);
 	} else {
 		// Maximized and fullscreen are states of their own, and a window that
@@ -1747,6 +1758,11 @@ void client_set_state(struct wm *wm, struct client *client,
 	// others: with `smart_border` their frames are drawn for a count this one
 	// has just changed, and the layout they were given is the same
 	effects_refresh_frames(wm);
+	// `state` has a word for this, and it is the file a bar reads: a tiled
+	// window that goes back to normal is laid out again and `arrange()` writes
+	// it, but maximize and fullscreen keep the box they were given and take no
+	// such step, so the state is what has nothing else to write it
+	runtime_changed(wm);
 	if (wm->wm_mode) {
 		wlr_log(WLR_DEBUG, "wet: client %d state %d", client->id,
 			(int)state);
