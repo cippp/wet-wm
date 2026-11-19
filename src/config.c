@@ -100,6 +100,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->smart_border = config->smart_border;
 	wm->float_ontop = config->float_ontop;
 	wm->new_window = config->new_window;
+	wm->placement = config->placement;
 	// The pointer's theme: a manager is one theme at one size, so a change is a
 	// new one — before the input exists the manager is made from these values,
 	// and a reload makes it again

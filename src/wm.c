@@ -928,22 +928,6 @@ bool wm_input_init(struct wm *wm) {
 	return true;
 }
 
-/* The screen a window belongs to when it is a dialog: the one its parent is on,
- * because a question about a window is answered where that window is. The
- * pointer's output is the fallback, which is what a window with no parent gets. */
-static struct wlr_output *dialog_output(struct wm *wm, struct client *client) {
-	struct client *parent = client_parent(wm, client);
-
-	if (parent != NULL) {
-		struct output *output = output_of_client(wm, parent);
-		if (output != NULL) {
-			return output->wlr_output;
-		}
-	}
-	return wlr_output_layout_output_at(wm->output_layout, wm->pointer_x,
-		wm->pointer_y);
-}
-
 /* How many floating windows are on this screen already: the number of steps a
  * new one is moved by, dwl's count over the monitor's floats. */
 static int floating_on(struct wm *wm, struct wlr_output *wlr_output,
@@ -963,61 +947,209 @@ static int floating_on(struct wm *wm, struct wlr_output *wlr_output,
 	return count;
 }
 
-/* Where a window that is not tiled appears: floating and cascaded, 40 px off the
- * one before it, and in the output the pointer is over — dwl's selmon, because
- * the screen a person is looking at is the one they started the program on. With
- * one output, or a pointer off the layout, that is the whole layout's box, which
- * is what it was before there was a second screen. This stays the whole
- * placement when the layout is floating.
+/* The output a floating window is placed on: the one its parent is on when it is
+ * a dialog, otherwise the one the pointer is over — dwl's selmon, because the
+ * screen a person is looking at is the one they started the program on. NULL when
+ * the pointer is off the layout, which is what the first output that draws
+ * answers. */
+static struct output *place_output(struct wm *wm, struct client *client) {
+	if (client_is_dialog(client)) {
+		struct client *parent = client_parent(wm, client);
+		struct output *output = parent != NULL
+			? output_of_client(wm, parent) : NULL;
+		if (output != NULL) {
+			return output;
+		}
+	}
+	struct wlr_output *at_point = wlr_output_layout_output_at(
+		wm->output_layout, wm->pointer_x, wm->pointer_y);
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->wlr_output == at_point) {
+			return output;
+		}
+	}
+	return first_output(wm);
+}
+
+/* The area a floating window is placed in: the output's usable box, so a panel
+ * is not a place for a window to hide, and the whole layout when the output has
+ * not said what it reserves yet. */
+static struct wlr_box place_area(struct wm *wm, struct output *output) {
+	struct wlr_box box = {0};
+
+	if (output != NULL) {
+		if (output->usable.width > 0 && output->usable.height > 0) {
+			return output->usable;
+		}
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+		if (box.width > 0 && box.height > 0) {
+			return box;
+		}
+	}
+	wlr_output_layout_get_box(wm->output_layout, NULL, &box);
+	return box;
+}
+
+/* How much of a window at (x, y) the windows already on this output would cover:
+ * the number `automatic` compares, in pixels. Everything visible counts, tiled or
+ * floating — a tiled window is as much in the way of a question as another one. */
+static int covered_area(struct wm *wm, struct client *client,
+		struct output *output, struct wlr_box box) {
+	int covered = 0;
+	struct client *other;
+
+	wl_list_for_each(other, &wm->clients, link) {
+		if (other == client || !client_visible(wm, other)
+				|| output_of_client(wm, other) != output) {
+			continue;
+		}
+		// The scene's node is the surface's corner and the frame is drawn
+		// outside it, so the box that takes up room starts a border to the left
+		// and above it
+		int other_border = client_border(other);
+		struct wlr_box frame = client_frame_box(other);
+		frame.x = other->group->node.x - other_border;
+		frame.y = other->group->node.y - other_border;
+		frame.width += 2 * other_border;
+		frame.height += 2 * other_border;
+		struct wlr_box overlap;
+		if (wlr_box_intersection(&overlap, &box, &frame)) {
+			covered += overlap.width * overlap.height;
+		}
+	}
+	return covered;
+}
+
+/* The emptiest place for a window: a grid over the area, and the spot whose
+ * windows it would cover least. A tie goes to the one nearest the middle, so an
+ * empty screen puts the window in the centre and the answer is the same on every
+ * run — a placement that depends on the scan order is a placement nobody can
+ * describe. */
+static void automatic_place(struct wm *wm, struct client *client,
+		struct output *output, struct wlr_box area, int width, int height,
+		int *out_x, int *out_y) {
+	const int step = 20;
+	int right = area.x + area.width - width;
+	int bottom = area.y + area.height - height;
+	int middle_x = area.x + area.width / 2;
+	int middle_y = area.y + area.height / 2;
+	int best = -1;
+	int best_distance = 0;
+
+	for (int y = area.y; ; y += step) {
+		if (y > bottom) {
+			y = bottom;
+		}
+		for (int x = area.x; ; x += step) {
+			if (x > right) {
+				x = right;
+			}
+			struct wlr_box spot = { .x = x, .y = y, .width = width,
+				.height = height };
+			int covered = covered_area(wm, client, output, spot);
+			int dx = x + width / 2 - middle_x;
+			int dy = y + height / 2 - middle_y;
+			int distance = dx * dx + dy * dy;
+			if (best < 0 || covered < best
+					|| (covered == best && distance < best_distance)) {
+				best = covered;
+				best_distance = distance;
+				*out_x = x;
+				*out_y = y;
+			}
+			if (x >= right) {
+				break;
+			}
+		}
+		if (y >= bottom) {
+			break;
+		}
+	}
+}
+
+/* Where a floating window appears, inside the area of its output and never
+ * hanging off it: the cascade this WM has always had, the pointer's corner, the
+ * middle, or the emptiest spot. The place is the *frame's* — the border is part
+ * of the window on screen — and a window too big for the area is asked for the
+ * size that fits first: half a window off the edge of the screen is not a window
+ * a person can use, and placing it there hides the rest of it for good.
  *
  * A dialog is the exception, and it is the one that matters: the corner a cascade
  * starts in is not where a question goes — gcr's "Authentication required"
  * opened at the top-left of the screen reads as part of the wallpaper — so a
  * dialog is centered on its parent's screen, and each one already there pushes
- * the next one a step down-right so two prompts are two prompts. dwl centers its
- * floats for the same reason (its map handler: cap, center, then cascade). */
+ * the next one a step down-right so two prompts are two prompts. `placement` is
+ * about the windows a person put on screen, not about the questions a program
+ * asks. dwl centers its floats for the same reason (its map handler: cap, center,
+ * then cascade). */
 void place_client(struct wm *wm, struct client *client) {
-	struct wlr_box box;
-	struct wlr_output *wlr_output = client_is_dialog(client)
-		? dialog_output(wm, client)
-		: wlr_output_layout_output_at(wm->output_layout, wm->pointer_x,
-			wm->pointer_y);
-	wlr_output_layout_get_box(wm->output_layout, wlr_output, &box);
-	if (box.width <= 0 || box.height <= 0) {
-		wlr_output_layout_get_box(wm->output_layout, NULL, &box);
-	}
-	if (box.width <= 0 || box.height <= 0) {
+	struct output *output = place_output(wm, client);
+	struct wlr_box area = place_area(wm, output);
+	if (area.width <= 0 || area.height <= 0) {
 		return;
 	}
+
+	int border = client_decorated(client) ? wm->border_width : 0;
+	struct wlr_surface *surface = client_surface(client);
+	int width = surface->current.width;
+	int height = surface->current.height;
+	int fit_width = area.width - 2 * border;
+	int fit_height = area.height - 2 * border;
+	if (fit_width < 1) {
+		fit_width = 1;
+	}
+	if (fit_height < 1) {
+		fit_height = 1;
+	}
+	if (width > fit_width || height > fit_height) {
+		width = width > fit_width ? fit_width : width;
+		height = height > fit_height ? fit_height : height;
+		client_set_size(client, width, height);
+	}
+
 	const int step = 40;
-	if (!client_is_dialog(client)) {
+	int x, y;
+	if (client_is_dialog(client)) {
+		// The middle, plus a step for each dialog already on the screen: two
+		// prompts are two prompts, not the same one twice
+		int offset = floating_on(wm, output->wlr_output, client) * step;
+		x = area.x + (area.width - width) / 2 + offset;
+		y = area.y + (area.height - height) / 2 + offset;
+	} else if (wm->placement == PLACEMENT_CURSOR) {
+		x = wm->pointer_x;
+		y = wm->pointer_y;
+	} else if (wm->placement == PLACEMENT_CENTER) {
+		x = area.x + (area.width - width) / 2;
+		y = area.y + (area.height - height) / 2;
+	} else if (wm->placement == PLACEMENT_AUTOMATIC && output != NULL) {
+		// The grid is the frame's, which is what the other windows' frames are
+		// compared against
+		automatic_place(wm, client, output, area, width + 2 * border,
+			height + 2 * border, &x, &y);
+	} else {
 		int offset = ((client->id - 1) % 8) * step;
-		client_set_position(client, box.x + offset, box.y + offset);
-		return;
+		x = area.x + offset;
+		y = area.y + offset;
 	}
-	// The box the client asked for: a dialog is a size the client decided, and
-	// the center is the middle of the screen it lands on
-	struct wlr_surface *asked_surface = client_surface(client);
-	int width = asked_surface->current.width;
-	int height = asked_surface->current.height;
-	int offset = floating_on(wm, wlr_output, client) * step;
-	int x = box.x + (box.width - width) / 2 + offset;
-	int y = box.y + (box.height - height) / 2 + offset;
-	// The last step may not fit, and half a question off the edge of the screen
-	// is worse than one moved back onto it
-	if (width > 0 && x + width > box.x + box.width) {
-		x = box.x + box.width - width;
+
+	int frame_width = width + 2 * border;
+	int frame_height = height + 2 * border;
+	if (x + frame_width > area.x + area.width) {
+		x = area.x + area.width - frame_width;
 	}
-	if (height > 0 && y + height > box.y + box.height) {
-		y = box.y + box.height - height;
+	if (y + frame_height > area.y + area.height) {
+		y = area.y + area.height - frame_height;
 	}
-	if (x < box.x) {
-		x = box.x;
+	if (x < area.x) {
+		x = area.x;
 	}
-	if (y < box.y) {
-		y = box.y;
+	if (y < area.y) {
+		y = area.y;
 	}
-	client_set_position(client, x, y);
+	// x and y are the frame's corner; the group's node is the surface's, and
+	// the border is drawn outside it, to the left and above
+	client_set_position(client, x + border, y + border);
 }
 
 /* Where a window's box starts — and the one place the group is moved, so that the

@@ -55,6 +55,8 @@ enum key_type {
 	KEY_BACKGROUND,
 	// `master`, `top` or `bottom`: where a window that maps joins the layout
 	KEY_NEW_WINDOW,
+	// `cascade`, `cursor`, `center` or `automatic`: where a floating window goes
+	KEY_PLACEMENT,
 	// `extents` or `geometry`: what the ring around a window goes around
 	KEY_FRAME,
 	// A path, `~` and `$HOME` expanded by the reader: the rest of the line, so a
@@ -125,9 +127,15 @@ static const struct key keys[] = {
 	// Where a window that maps joins the tiling order: at the head of the list,
 	// which is the master column (what this WM has always done), after the master
 	// column, or at the end
-	{ "new_window", KEY_NEW_WINDOW, offsetof(struct config, new_window), 0, 0,
-			0, NEW_WINDOW_MASTER, 0, "new_window = <master|top|bottom>", false,
+	{ "new_window", KEY_NEW_WINDOW, offsetof(struct config, new_window), 0, 0, 0,
+			NEW_WINDOW_MASTER, 0, "new_window = <master|top|bottom>", false,
 			true },
+	// Where a floating window appears. `cascade` is what this WM has always done
+	// (dwl's placement), so a file that says nothing keeps it; the others are
+	// about a screen with a window already on it
+	{ "placement", KEY_PLACEMENT, offsetof(struct config, placement), 0, 0, 0,
+			PLACEMENT_CASCADE, 0,
+			"placement = <cascade|cursor|center|automatic>", false, true },
 	// The pointer's theme and its size. No line is the system's theme (wlroots
 	// asks XCURSOR_THEME), and 24 is dwl's size
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
@@ -299,6 +307,10 @@ void config_defaults(struct config *config) {
 		case KEY_NEW_WINDOW:
 			*(enum new_window *)(base + key->offset) =
 				(enum new_window)key->def_a;
+			break;
+		case KEY_PLACEMENT:
+			*(enum placement *)(base + key->offset) =
+				(enum placement)key->def_a;
 			break;
 		case KEY_FRAME:
 			*(enum frame_box *)(base + key->offset) =
@@ -611,6 +623,13 @@ static const char *const new_window_names[] = {
 	[NEW_WINDOW_BOTTOM] = "bottom",
 };
 
+static const char *const placement_names[] = {
+	[PLACEMENT_CASCADE] = "cascade",
+	[PLACEMENT_CURSOR] = "cursor",
+	[PLACEMENT_CENTER] = "center",
+	[PLACEMENT_AUTOMATIC] = "automatic",
+};
+
 static const char *const frame_names[] = {
 	[FRAME_EXTENTS] = "extents",
 	[FRAME_GEOMETRY] = "geometry",
@@ -677,6 +696,26 @@ const char *new_window_to_name(enum new_window place) {
 		return "?";
 	}
 	return new_window_names[place];
+}
+
+bool placement_from_name(const char *name, enum placement *placement) {
+	for (size_t i = 0;
+			i < sizeof(placement_names) / sizeof(placement_names[0]); i++) {
+		if (strcmp(name, placement_names[i]) == 0) {
+			*placement = (enum placement)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *placement_to_name(enum placement placement) {
+	if (placement < 0
+			|| (size_t)placement >= sizeof(placement_names)
+				/ sizeof(placement_names[0])) {
+		return "?";
+	}
+	return placement_names[placement];
 }
 
 const char *layout_to_name(enum layout layout) {
@@ -1080,6 +1119,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum new_window *)(base + key->offset) = place;
+		return true;
+	}
+	case KEY_PLACEMENT: {
+		enum placement placement;
+		if (!placement_from_name(value, &placement)) {
+			break;
+		}
+		*(enum placement *)(base + key->offset) = placement;
 		return true;
 	}
 	case KEY_FRAME: {
@@ -1760,6 +1807,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, frame_to_name(
 					*(const enum frame_box *)(base + key->offset)));
+			break;
+		case KEY_PLACEMENT:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, placement_to_name(
+					*(const enum placement *)(base + key->offset)));
 			break;
 		case KEY_STRING:
 		case KEY_FONT:

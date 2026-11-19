@@ -54,6 +54,18 @@ layout = tile
 # above. A number outside 1..9 or a name that is not a layout refuses the file.
 # layout 2 = monocle
 
+# Where a window that floats on its own appears — one nobody opened as a dialog
+# of another window. Whatever the answer, the window is on the screen: its place
+# is clamped into the output's usable area, frame included, and a window bigger
+# than that area is asked for the size that fits first.
+#   cascade    the corner, 40 px further per window: dwl's placement, the default
+#   cursor     the frame's corner at the pointer
+#   center     the middle of the output's usable area
+#   automatic  the emptiest spot on a 20 px grid, ties going to the middle
+# A dialog is not placed by this line: it is centred on its parent's output,
+# each prompt already there pushing the next one a step down-right.
+# placement = cursor
+
 # A floating window is drawn above the tiled ones even when it does not have the
 # focus: the dialog you are reading, the video kept in a corner, the polkit
 # prompt. 0, the default, is the stack that follows the focus, where the window

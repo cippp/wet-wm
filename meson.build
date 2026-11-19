@@ -206,7 +206,7 @@ if test_client != ''
 		'layer_input', 'popup_panel', 'text_input_focus',
 		'layer_notification', 'maximize_early', 'float_ontop',
 		'default_binds', 'shadow_options', 'send_follow', 'new_window',
-		'input', 'monitor_description', 'monitor_position']
+		'input', 'monitor_description', 'monitor_position', 'placement']
 		test(
 			scenario,
 			python3,

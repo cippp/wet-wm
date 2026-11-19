@@ -751,6 +751,9 @@ struct wm {
 	// Where a window that maps joins the tiling order: the head of the list (the
 	// master column), after the master column, or the end
 	enum new_window new_window;
+	// Where a window that floats on its own appears (`placement` in the file).
+	// A dialog is not this: it goes in the middle of its parent's screen
+	enum placement placement;
 	// The focused window's border as a gradient: the angle in degrees (CSS's
 	// convention, 0 is bottom to top, 90 is left to right) and the two stops,
 	// 0xRRGGBB. An unfocused window keeps a solid colour: the gradient is what

@@ -59,6 +59,19 @@ enum new_window {
 	NEW_WINDOW_BOTTOM,
 };
 
+/* Where a window that floats on its own appears: the cascade this WM has always
+ * had (each one a step off the one before it), at the pointer, in the middle of
+ * the screen, or in the emptiest place the layout can find. A dialog is not
+ * any of these: it goes in the middle of its parent's screen and offsets from
+ * the other dialogs, because the corner a cascade starts in is not where a
+ * question goes */
+enum placement {
+	PLACEMENT_CASCADE,
+	PLACEMENT_CURSOR,
+	PLACEMENT_CENTER,
+	PLACEMENT_AUTOMATIC,
+};
+
 /* What the ring around a window goes around, and the two answers are two
  * different clients' shapes. `extents` is everything the client paints: a window
  * that draws its own title bar in subsurfaces above its buffer (foot, and every
@@ -164,7 +177,7 @@ enum layout {
 };
 /* How many settings the key table declares. Only the parallel `origin` array
  * below is sized by it: the table is the count, and a row is one setting. */
-#define CONFIG_KEY_MAX 40
+#define CONFIG_KEY_MAX 48
 
 /* Where each value came from: the line in the file or the entry in the env
  * string, 0 when nothing named it and the compiled default stands. The dump
@@ -229,6 +242,9 @@ struct config {
 	bool float_ontop;
 	// Where a window that maps joins the tiling order
 	enum new_window new_window;
+	// Where a window that floats on its own appears: cascaded (the default,
+	// dwl's own placement), at the pointer, centred, or in the emptiest spot
+	enum placement placement;
 	// The pointer: the theme's name (empty is the system's) and its size in px
 	char cursor_theme[CURSOR_THEME];
 	int cursor_size;
@@ -374,6 +390,8 @@ bool key_from_name(const char *name, xkb_keysym_t *sym);
  * `layout` action and the channel's command alike. */
 bool new_window_from_name(const char *name, enum new_window *place);
 const char *new_window_to_name(enum new_window place);
+bool placement_from_name(const char *name, enum placement *placement);
+const char *placement_to_name(enum placement placement);
 bool frame_from_name(const char *name, enum frame_box *frame);
 const char *frame_to_name(enum frame_box frame);
 bool shot_target_from_name(const char *name, enum shot_target *target);
