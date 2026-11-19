@@ -1519,6 +1519,19 @@ static struct client *tiled_from(struct wm *wm, struct wl_list *start,
 	return NULL;
 }
 
+/* Whether the layout draws this window in the master column: the first tiled
+ * window of its output. The head of `wm->clients` is not the same thing — a
+ * floating window joins there under `new_window = master`, and the layout skips
+ * it — so this is what asks the layout's own question. */
+bool client_is_master(struct wm *wm, struct client *client) {
+	if (client->floating || client->state != WINDOW_NORMAL) {
+		return false;
+	}
+	struct output *output = output_of_client(wm, client);
+	return output != NULL
+		&& tiled_from(wm, wm->clients.next, output) == client;
+}
+
 /* dwl's zoom(): the focused window takes the master column, and when it holds it
  * already, the next tiled one does — so the key walks the stack through the
  * master instead of doing nothing on the second press. The list is what the

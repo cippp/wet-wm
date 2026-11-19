@@ -619,7 +619,10 @@ static void client_destroy(struct client *client) {
 			break;
 		}
 	}
-	bool was_master = wm->clients.next == &client->link;
+	// The master column, not the head of the list: a floating window joins at the
+	// head under `new_window = master` and is never the master, so promoting
+	// someone when it closes moves a tiled window that never lost its place
+	bool was_master = client_is_master(wm, client);
 
 	wl_list_remove(&client->focus_link);
 	wl_list_remove(&client->link);

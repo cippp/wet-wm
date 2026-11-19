@@ -990,6 +990,9 @@ void restack(struct wm *wm);
 bool client_visible(struct wm *wm, struct client *client);
 void client_schedule_configure(struct client *client);
 bool cursor_manager_apply(struct wm *wm);
+// Whether the layout draws this window in the master column (a floating one is
+// never there, whatever the head of the list is)
+bool client_is_master(struct wm *wm, struct client *client);
 /* The window wherever it lives: the xdg toplevel's surface or the X11 one's, and
  * the name a rule matches and a bar shows, from the app_id or from the X11 class
  * (the instance when the class is missing, which is what dwl's appid does). A
