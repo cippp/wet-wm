@@ -31,11 +31,14 @@
 #include "wm.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 /* A string built a piece at a time: the state of a session with a few dozen
  * windows is a few kilobytes, and a growable buffer is less code than counting
@@ -364,6 +367,35 @@ static void settings_watch_start(struct wm *wm) {
 	wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
 }
 
+/* The directory is one session's, and `flock` on `wet/lock` is what says so: held
+ * for the session's life and released when the process ends. A second session
+ * started from inside one — `~/wet` in a terminal, which is how the wayland
+ * backend is tried — inherits `$XDG_RUNTIME_DIR` and so the same `wet/`: without
+ * the lock the two would share `state` and `settings`, and the settings watcher
+ * would answer the other session's write-back with its own, once a second and
+ * forever (measured: a real session and a nested one, both rewriting
+ * `settings`). The fd is `O_CLOEXEC` because the lock is the session's: a client
+ * it starts, and Xwayland, would otherwise inherit it and keep the directory
+ * taken after the session is gone. A lock that cannot be made is not a reason to
+ * keep the files away from the session that could have had them. */
+static int owner_fd = -1;
+
+static bool runtime_owner_claim(const char *directory) {
+	char path[PATH_MAX];
+
+	snprintf(path, sizeof(path), "%s/lock", directory);
+	int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (fd < 0) {
+		return true;
+	}
+	if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+		close(fd);
+		return false;
+	}
+	owner_fd = fd;
+	return true;
+}
+
 void runtime_start(struct wm *wm) {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
 	char directory[PATH_MAX];
@@ -380,6 +412,11 @@ void runtime_start(struct wm *wm) {
 	snprintf(directory, sizeof(directory), "%s/wet", runtime);
 	if (mkdir(directory, 0700) != 0 && errno != EEXIST) {
 		wlr_log(WLR_ERROR, "wet: %s: %s", directory, strerror(errno));
+		return;
+	}
+	if (!runtime_owner_claim(directory)) {
+		wlr_log(WLR_INFO, "wet: another session owns %s: this one runs on "
+			"its config file and writes no state or settings", directory);
 		return;
 	}
 	// Only now: an empty path is what says there is no file to write, so a
