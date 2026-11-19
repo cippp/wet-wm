@@ -28,11 +28,15 @@ box, type into it, close it. One property each:
 * a move is a move for X too: out of the layout and placed at (100, 50), both the
   capture and `xwininfo` say (100, 50) — the window the server has is the window
   on the screen, not a picture of it;
-* a size it asks for itself is granted where the window is its own: once floating,
-  xterm resizes itself (its window operations, `CSI 8 ; rows ; cols t`), the X
-  server has the new size, the window stays where it was moved, and the screen has
-  the background below its new bottom edge — a tiled window's ask is the layout's
-  to refuse, so the two branches are told apart by the same escape sequence;
+* the box it asks for itself is granted where the window is its own: once
+  floating, xterm resizes and moves itself (its window operations, `CSI 8 ; rows ;
+  cols t` and `CSI 3 ; x ; y t`), the X server has the new box, the screen has the
+  window at the corner it asked for with the background below its new bottom
+  edge, and it is still floating rather than back in the layout;
+* a state owns the box: maximized, the same asks are refused — the window is the
+  output, and a second line typed into it (the escapes were live a moment ago,
+  so this is the ask arriving) leaves it there, still maximized. A tiled window's
+  ask is refused the same way, by the layout;
 * and it appears at once: an X11 window asks for its geometry before it maps
   (a ConfigureRequest, which ICCCM says the WM answers), and a client that is
   not answered waits for the ConfigureNotify that never comes — libXt gives up
@@ -48,9 +52,11 @@ Mutations caught: a client that is never made for an X11 surface (the window nev
 appears, and `wait_mapped` fails); a focus that never activates the X window (the
 active window is still whatever X had, and `_NET_ACTIVE_WINDOW` names nothing); a
 place that is only moved in the scene and not configured (the capture moves and
-`xwininfo` does not); a floating window whose own resize is dropped
-(`wait_for_size` fails: it keeps the box the layout gave it); a close that goes to
-the xdg path only (the terminal stays up).
+`xwininfo` does not); a floating window whose own geometry is dropped
+(`wait_for_size` fails: it keeps the box the layout gave it, and the X server
+keeps its corner); a maximized window that takes the box it asks for (it is at
+(40, 60) with a window's size instead of the output); a close that goes to the
+xdg path only (the terminal stays up).
 
 The one thing the keys do not prove is the activation: with
 `wlr_xwayland_surface_activate()` removed they still arrive, because the seat
@@ -87,15 +93,24 @@ CONFIG = "layout = tile\nborder = 0\ngaps = 0\nout_gaps = 0\n"
 TYPED = (35, 23, 28)
 TEXT = "hi"
 
+# The box the xterm asks for itself, once per typed line: 20 rows by 100 columns,
+# at (40, 60). The size is the client's, so the pixel checks below are done against
+# the box `xwininfo` reports rather than a number computed here
+ASKED_X, ASKED_Y = 40, 60
+
 # A terminal that types one line into a file: the pty's reader, and the proof that
-# what was typed arrived in the X11 window. The escape sequence after the write is
-# xterm's own resize request (XTWINOPS, `CSI 8 ; rows ; cols t`): the line has been
-# read by then, so the scenario knows the window is about to ask for a new size
+# what was typed arrived in the X11 window. The escapes after the write are xterm's
+# own geometry requests (XTWINOPS): `CSI 8 ; rows ; cols t` resizes and `CSI 3 ; x ;
+# y t` moves, both as a ConfigureRequest to the WM. The line has been read by then,
+# so the scenario knows the window is about to ask — and it asks once per line, so
+# the same asks can be repeated under another state
 READER = """\
 #!/bin/sh
-read line
-printf %s "$line" > "$1"
-printf '\\033[8;20;100t'
+for i in 1 2; do
+	read line
+	printf %s "$line" > "$1"
+	printf '\\033[8;20;100t\\033[3;40;60t'
+done
 cat > /dev/null
 """
 
@@ -312,26 +327,51 @@ def main():
             raise fx.ScenarioError("the terminal read %r, expected %r"
                                    % (got, TEXT))
 
-        # A floating window's geometry is its own, so a size it asks for is
-        # granted: xterm resizes itself, the X server has the new size, and the
-        # window stays where it was moved instead of rejoining the layout — a
-        # tiled window's ask is the layout's to refuse, and this is the branch a
-        # floating one takes
+        # A floating window's geometry is its own, so both the size and the
+        # position it asks for are granted: xterm resizes and moves itself, the X
+        # server has the new box, and the window is still floating instead of
+        # rejoining the layout. The position is the half a configure can grant
+        # without the scene following it, so it is measured where the screen has
+        # the window and not only where the client thinks it is
         box = wait_for_size(compositor, "wetx11", (WIDTH, HEIGHT))
-        if box[:2] != (100, 50):
-            raise fx.ScenarioError("the resized window moved to %r: it was at "
-                                   "(100, 50)" % (box,))
+        if box[:2] != (ASKED_X, ASKED_Y):
+            raise fx.ScenarioError("the window asked to move to (%d, %d) and the"
+                                   " X server has %r" % (ASKED_X, ASKED_Y, box))
         if " float " not in (client_line(compositor, 1) or ""):
-            raise fx.ScenarioError("the window left the layout after resizing "
-                                   "itself: %r" % client_line(compositor, 1))
-        # And the screen has it at that size: below its new bottom edge is the
-        # background it used to cover
+            raise fx.ScenarioError("the window left the layout after applying "
+                                   "its own box: %r" % client_line(compositor, 1))
+        # And the screen has it at the box it asked for: the corner it moved to
+        # (not its first cell, which holds the cursor — the second row is empty),
+        # and below its new bottom edge the background it used to cover
         resized = frame(compositor)
         below = box[1] + box[3] + 10
+        check_pixel(resized, box[0] + 30, box[1] + 30, "the window at the corner "
+                    "it asked for", TERMINAL)
         check_pixel(resized, box[0] + 10, below, "the screen below the resized "
                     "window", BACKGROUND)
         check_pixel(resized, box[0] + box[2] // 2, box[1] + box[3] // 2,
                     "the resized window", TERMINAL)
+
+        # A state owns the box, so the same asks from a maximized window are
+        # refused: the window fills the output, and a second line typed into it
+        # makes it ask again — the escapes were live a moment ago, so what
+        # follows is the ask arriving and not the escape being ignored
+        compositor.ok("key super+shift+m")
+        box, _ = window_box(compositor, "wetx11")
+        if box != (0, 0, WIDTH, HEIGHT):
+            raise fx.ScenarioError("the maximized window is at %r, expected "
+                                   "(0, 0, %d, %d)" % (box, WIDTH, HEIGHT))
+        for keycode in TYPED:
+            compositor.ok("key_send %d" % keycode)
+        compositor.ok("settle")
+        time.sleep(0.3)
+        box, _ = window_box(compositor, "wetx11")
+        if box != (0, 0, WIDTH, HEIGHT):
+            raise fx.ScenarioError("a maximized window took the box it asked "
+                                   "for: the X server has %r" % (box,))
+        if " maximized " not in (client_line(compositor, 1) or ""):
+            raise fx.ScenarioError("the window left its state after asking for "
+                                   "a box: %r" % client_line(compositor, 1))
 
         # And the WM's close is the window's: WM_DELETE_WINDOW, which xterm takes
         compositor.ok("key super+q")

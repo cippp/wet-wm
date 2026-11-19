@@ -1664,7 +1664,8 @@ void client_apply_configure_request(struct wm *wm, struct client *client,
 		return;
 	}
 	if (client->floating) {
-		client_set_position(client, box.x, box.y);
+		// Its box, where it asked for it: client_ask_box() is the one place the
+		// scene moves a window and X is told, so the position needs no second call
 		client_ask_box(client, box);
 		return;
 	}
