@@ -1189,18 +1189,27 @@ static void client_ask_box(struct client *client, struct wlr_box box) {
 /* One window, given a tile: the size it is configured to and where its group
  * goes. Only a window whose size really changes has a commit to wait for — a
  * configure with the size it already has needs no ack, and the command that
- * asked for the arrangement would wait for one that never comes. */
+ * asked for the arrangement would wait for one that never comes. The size to
+ * compare against is the one last configured, not the one the client drew: a
+ * client that rounds itself to its own grid (foot) draws smaller than its box,
+ * so compared against the drawing every arrange would look like a resize. */
 static void place(struct wm *wm, struct client *client, struct wlr_box tile) {
 	struct wlr_box buffer = tile_buffer(wm, client, tile);
-	struct wlr_surface *surface = client_surface(client);
-	bool resized = buffer.width != surface->current.width
-		|| buffer.height != surface->current.height;
+	bool resized = buffer.width != client->configured_width
+		|| buffer.height != client->configured_height;
 	// The window is in the layout, and the configure that gives it the tile is
 	// the one that says so: a client that rounds itself to its own grid (foot)
 	// stops doing it, and fills the box it is given
 	client_set_tiled(client, true);
 	client_ask_box(client, buffer);
 	if (resized && !client->arrange_pending) {
+		// The commit that acks is the first one the client makes after the
+		// configure, and the count is of the commits handled so far — except
+		// when the arrange itself runs inside that client's own commit: the
+		// commit is counted once this handler returns and cannot answer what it
+		// caused
+		client->arrange_ack = client->commit_count
+			+ (wm->arranging_client == client->id ? 1 : 0);
 		client->arrange_pending = true;
 		wm->arrange_pending++;
 	}

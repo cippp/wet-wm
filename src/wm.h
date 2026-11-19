@@ -274,6 +274,16 @@ struct client {
 	// `layout` configured this window and is waiting for the commit that acks
 	// the configure, so the command can answer when the geometry is in place
 	bool arrange_pending;
+	// The size the last configure carried. A client that rounds itself down
+	// draws smaller than the box it was given and is asked for the same size
+	// again on every arrange; a configure that repeats it is one the client
+	// has nothing to answer (see place())
+	int configured_width, configured_height;
+	// The first commit that can be the ack of the configure above waited for:
+	// the arrange that runs while the client's own commit is being handled (the
+	// map) sends a configure from inside that commit, and that one is already
+	// past by the time it could answer it (see place())
+	unsigned arrange_ack;
 	// Whether the scene is drawing this surface's backdrop blur (F3): the client
 	// set the object, so this compositor keeps no whole-surface blur of its own,
 	// and only a commit that changes this answer has to rebuild the decorations
@@ -610,6 +620,10 @@ struct wm {
 	// How many of those configures are still unanswered, and whether a `layout`
 	// command is waiting for them
 	int arrange_pending;
+	// The window whose own commit the arrange is running inside (the map), or
+	// 0: the configure it is sent is older than the commit being handled, so
+	// the commit after that one is the first that can answer it
+	int arranging_client;
 	bool arrange_reply_pending;
 	// The command whose reply waits for those acks (`layout`, `gaps`)
 	char arrange_reply[32];

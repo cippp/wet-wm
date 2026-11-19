@@ -29,8 +29,11 @@ property each:
   test can tell the two apart: the unfocused window's last pixel before its
   border is still red.
 
-The mutation is the fix itself: build the frame from the surface again and the
-first assertion finds wallpaper where the border was.
+There are two mutations, one per half of the fix: build the frame from the
+surface again and the first assertion finds wallpaper where the border was;
+tell whether a configure changes anything by the size the client drew instead of
+the one it was configured with, and the second `layout tile` hangs — the client
+has nothing to commit for a configure it already has, so the ack never arrives.
 """
 
 import os
@@ -81,6 +84,11 @@ def main():
         compositor.ok("spawn_client %s --size %dx%d --color 0000ff --shrink %dx%d"
                       % (CLIENT, WIN_W, WIN_H, SHRINK_W, SHRINK_H))
         compositor.ok("wait_mapped 2")
+        compositor.ok("layout tile")
+        # The same sizes again, which is what the next arrange asks for anyway.
+        # A client that draws shorter than its box looks like a resize against
+        # what it drew, and the ack for a configure that repeats the size it
+        # already has never comes: this command would wait out its timeout
         compositor.ok("layout tile")
 
         # `layout tile` answers at the commit that acks its sizes, so what is

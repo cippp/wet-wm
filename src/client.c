@@ -54,6 +54,8 @@ const char *client_title(struct client *client) {
  * also what keeps an X11 client's own idea of where it is (its menus, its
  * tooltips) in step with the tiling. */
 void client_set_size(struct client *client, int width, int height) {
+	client->configured_width = width;
+	client->configured_height = height;
 	if (client->toplevel != NULL) {
 		wlr_xdg_toplevel_set_size(client->toplevel, width, height);
 		return;
@@ -323,7 +325,11 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	// A tiled window takes its place in the layout, and the others make room:
 	// the cascade is only where an unplaced window would land
 	if (current_workspace(client->wm)->layout != LAYOUT_FLOAT) {
+		// This handler runs inside the commit that maps the surface, so the
+		// configure the arrange sends belongs before it (see place())
+		client->wm->arranging_client = client->id;
 		arrange(client->wm);
+		client->wm->arranging_client = 0;
 	}
 	client_apply_effects(client);
 	// A new window fades in, if the compositor was asked to animate them
@@ -409,7 +415,7 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 
 	client->commit_count++;
 
-	if (client->arrange_pending) {
+	if (client->arrange_pending && client->commit_count > client->arrange_ack) {
 		// Its ack of the configure: the window is the size the layout asked for
 		client->arrange_pending = false;
 		if (--wm->arrange_pending == 0 && wm->arrange_reply_pending) {
