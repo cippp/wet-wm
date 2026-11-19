@@ -28,6 +28,12 @@ The mutation is the `runtime_changed()` at the end of `client_set_state()`: with
 it the first read still says `normal` and the scenario times out. Reverting the
 saved-box condition instead hangs the channel, and a scenario that never gets an
 answer is a failure too.
+
+A state is not a setting: `settings` is the live file a session reads back, and a
+maximize has no reason to rewrite it — the bytes would be the same and the moment
+would not, which is a change anyone watching that file sees. The file is read
+before the first maximize and after it, and the mutation is that state write going
+back through `runtime_changed()`.
 """
 
 import os
@@ -62,6 +68,14 @@ def read_state(compositor, client):
     return None
 
 
+def read_settings(compositor):
+    """The live settings file: its bytes and the moment it was written."""
+    path = os.path.join(compositor.runtime, "wet", "settings")
+    with open(path, "rb") as file:
+        written = os.stat(path).st_mtime_ns
+        return file.read(), written
+
+
 def expect(compositor, client, want, what):
     """Polls the file only: any other command could be what wrote it."""
     deadline = time.monotonic() + 10
@@ -86,6 +100,7 @@ def main():
                                 % (CLIENT, WIN_W, WIN_H), control=True)
         compositor.ok("wait_mapped 1")
         expect(compositor, 1, "normal", "the window that just mapped")
+        settings = read_settings(compositor)
 
         # Super+Shift+m, and the file alone says so
         compositor.ok("key super+shift+m")
@@ -95,6 +110,9 @@ def main():
         # back — the file says which one is on screen now
         compositor.ok("key super+shift+f")
         expect(compositor, 1, "fullscreen", "a fullscreen window")
+        if read_settings(compositor) != settings:
+            raise fx.ScenarioError("maximize and fullscreen rewrote the settings "
+                                   "file: a state is not a setting")
         compositor.ok("key super+shift+f")
         expect(compositor, 1, "maximized", "the window back from fullscreen")
 

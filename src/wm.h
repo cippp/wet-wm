@@ -1372,6 +1372,7 @@ void runtime_start(struct wm *wm);
  * setting. Writing is cheap and idempotent, so the calls are wherever the change
  * happens rather than in a frame */
 void runtime_changed(struct wm *wm);
+void runtime_state_changed(struct wm *wm);
 /* Where the state file is: the same name the compositor writes, for a reader that
  * is not a compositor */
 bool runtime_state_path(char *buffer, size_t size);

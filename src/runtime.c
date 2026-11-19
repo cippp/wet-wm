@@ -441,3 +441,14 @@ void runtime_changed(struct wm *wm) {
 	state_write(wm);
 	settings_write(wm);
 }
+
+/* Only the state file. A window that maximizes or goes fullscreen changes what
+ * `state` says and nothing the session's config holds, and `settings` is the
+ * live file a session reads back: rewriting it for a window is a rename of the
+ * same bytes with a new mtime, a change anyone watching that file would see. */
+void runtime_state_changed(struct wm *wm) {
+	if (wm->state_path[0] == '\0' || wm->shutting_down) {
+		return;
+	}
+	state_write(wm);
+}

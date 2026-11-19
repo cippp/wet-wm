@@ -1761,8 +1761,9 @@ void client_set_state(struct wm *wm, struct client *client,
 	// `state` has a word for this, and it is the file a bar reads: a tiled
 	// window that goes back to normal is laid out again and `arrange()` writes
 	// it, but maximize and fullscreen keep the box they were given and take no
-	// such step, so the state is what has nothing else to write it
-	runtime_changed(wm);
+	// such step, so the state is what has nothing else to write it. The state
+	// alone: the config this window has not touched is not written again
+	runtime_state_changed(wm);
 	if (wm->wm_mode) {
 		wlr_log(WLR_DEBUG, "wet: client %d state %d", client->id,
 			(int)state);
