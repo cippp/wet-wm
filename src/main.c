@@ -146,14 +146,53 @@ static int config_dump_main(void) {
 	return 0;
 }
 
+static void usage(const char *program) {
+	fprintf(stderr,
+		"usage: %s [-d] [-s command] [--test] [-l | --ls] "
+		"[--dump-config] [-h | --help]\n\n"
+		"With no arguments it is a session: the backend WLR_BACKENDS names "
+		"(drm, wayland\n"
+		"or x11), the seat's input, and a control channel at\n"
+		"$XDG_RUNTIME_DIR/umbrella-wm.sock.\n\n"
+		"  -d             the debug log: every command, client and frame\n"
+		"  -s command     a program to start once the socket is there, run "
+		"the way\n"
+		"                 a binding's command is (through /bin/sh, in a "
+		"session of\n"
+		"                 its own), like dwl's -s\n"
+		"  --test         the headless fixture a scenario drives: an output "
+		"of its own,\n"
+		"                 no input, nothing a person can see, and "
+		"$UMBRELLA_CONTROL\n"
+		"                 as the channel\n"
+		"  -l, --ls       the state of the running session — "
+		"$XDG_RUNTIME_DIR/wet/state\n"
+		"                 — as the screens, their workspaces and their "
+		"windows, then\n"
+		"                 exits\n"
+		"  --dump-config  the config that would be read, in the file's own "
+		"syntax, then\n"
+		"                 exits\n",
+		program);
+}
+
 int main(int argc, char **argv) {
 	bool debug = false;
 	bool test_mode = false;
 	bool dump_config = false;
 	bool ls = false;
+	// dwl's -s: a program started with the session, once the socket a client
+	// needs is listening
+	const char *startup_command = NULL;
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "-d") == 0) {
 			debug = true;
+		} else if (strcmp(argv[i], "-h") == 0
+				|| strcmp(argv[i], "--help") == 0) {
+			usage(argv[0]);
+			return 0;
+		} else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
+			startup_command = argv[++i];
 		} else if (strcmp(argv[i], "--test") == 0) {
 			test_mode = true;
 		} else if (strcmp(argv[i], "--dump-config") == 0) {
@@ -161,18 +200,7 @@ int main(int argc, char **argv) {
 		} else if (strcmp(argv[i], "--ls") == 0 || strcmp(argv[i], "-l") == 0) {
 			ls = true;
 		} else {
-			fprintf(stderr, "usage: %s [-d] [--test] [--dump-config] "
-				"[--ls]\n\n"
-				"No arguments is a session: the backend WLR_BACKENDS "
-				"names, the seat's input, a control channel at\n"
-				"$XDG_RUNTIME_DIR/umbrella-wm.sock. `--test` is the "
-				"headless fixture a scenario drives: an output of its own,\n"
-				"no input, nothing a person can see, and `$UMBRELLA_CONTROL` "
-				"as the channel. `--dump-config` prints the config that "
-				"would be read, and exits. `--ls` prints the state of the "
-				"running\nsession — $XDG_RUNTIME_DIR/wet/state — as the "
-				"screens, their workspaces and their windows, and exits.\n",
-				argv[0]);
+			usage(argv[0]);
 			return 1;
 		}
 	}
@@ -654,8 +682,13 @@ int main(int argc, char **argv) {
 	runtime_start(&wm);
 
 	// The config's `exec` lines: after the socket, because a program that starts
-	// with the compositor has to be able to connect to it
+	// with the compositor has to be able to connect to it. `-s` is the same
+	// thing from the command line, and goes after them, the way a line appended
+	// to the file would
 	config_autostart(&wm);
+	if (startup_command != NULL) {
+		spawn_command(startup_command);
+	}
 
 	wl_display_run(wm.display);
 

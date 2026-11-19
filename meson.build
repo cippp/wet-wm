@@ -208,7 +208,7 @@ if test_client != ''
 			' is relative to the build directory when a scenario runs')
 	endif
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
-		'config_autostart', 'config_wallpaper',
+		'config_autostart', 'config_wallpaper', 'startup_command',
 		'config_duplicate_bind', 'tiled_state', 'protocols',
 		'workspace_swap', 'dialog', 'toplevel_list',
 		'fullscreen', 'maximize', 'gaps', 'snap', 'tile_smaller',
