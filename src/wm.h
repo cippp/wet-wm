@@ -471,6 +471,8 @@ struct wm {
 	bool wm_mode;
 	struct wlr_cursor *cursor;
 	struct wlr_xcursor_manager *cursor_mgr;
+	// `wl_pointer.set_cursor`, the image a client (a game) draws for itself
+	struct wl_listener request_set_cursor;
 	// The theme and the size the manager above was made for, straight from the
 	// file: `cursor_theme` empty is the system's theme
 	char cursor_theme[CURSOR_THEME];
@@ -993,6 +995,9 @@ bool cursor_manager_apply(struct wm *wm);
 // Whether the layout draws this window in the master column (a floating one is
 // never there, whatever the head of the list is)
 bool client_is_master(struct wm *wm, struct client *client);
+// The cursor image a client sets for itself, from the seat: called where the
+// seat is made, in a session and in the fixture alike
+void cursor_image_init(struct wm *wm);
 /* The window wherever it lives: the xdg toplevel's surface or the X11 one's, and
  * the name a rule matches and a bar shows, from the app_id or from the X11 class
  * (the instance when the class is missing, which is what dwl's appid does). A

@@ -45,6 +45,9 @@ void wm_fini(struct wm *wm) {
 	if (wm->new_input_added) {
 		wl_list_remove(&wm->new_input.link);
 	}
+	if (wm->seat != NULL) {
+		wl_list_remove(&wm->request_set_cursor.link);
+	}
 	if (wm->clipboard.started) {
 		// The seat asserts on the way out that nobody listens any more
 		wl_list_remove(&wm->clipboard.request_selection.link);
@@ -343,6 +346,9 @@ int main(int argc, char **argv) {
 		wlr_seat_set_capabilities(wm.seat,
 			WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
 	}
+	// The image a client draws for its own pointer: the event is the seat's, and
+	// a session and the fixture both have one
+	cursor_image_init(&wm);
 
 	// XWayland, started with the compositor: dwl's choice, and the one that keeps
 	// the two clipboards in step. Lazy would spare a Wayland-only session one

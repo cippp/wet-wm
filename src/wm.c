@@ -897,6 +897,52 @@ bool cursor_manager_apply(struct wm *wm) {
 	return true;
 }
 
+/* The cursor a client draws for itself: `wl_pointer.set_cursor` hands the
+ * compositor a surface — or nothing, to hide the pointer — and this event is the
+ * one place it arrives. A game is what asks: SDL makes a crosshair and hides the
+ * system one, and without this the shape of the last window the pointer was over
+ * stays on screen, which is a text cursor in the middle of a battlefield (measured
+ * with 0ad). dwl's setcursor() is the same three answers: the surface replaces the
+ * theme image, nothing hides the pointer, and only the client the pointer is over
+ * may change it — a drag the WM is doing keeps its own image until it ends. */
+static void handle_request_set_cursor(struct wl_listener *listener, void *data) {
+	struct wm *wm = wl_container_of(listener, wm, request_set_cursor);
+	struct wlr_seat_pointer_request_set_cursor_event *event = data;
+
+	if (wm->cursor_mode != CURSOR_PASSTHROUGH) {
+		wlr_log(WLR_DEBUG, "wet: cursor image from a client while the WM "
+			"has the pointer");
+		return;
+	}
+	if (event->seat_client != wm->seat->pointer_state.focused_client) {
+		// Xwayland is one of these: it asks to hide the pointer on behalf of
+		// an X11 window, and the X11 cursor reaches the screen through
+		// `xwm_set_cursor()` and `wlr_xwayland_set_cursor()`, not through the
+		// seat — the same division dwl has
+		wlr_log(WLR_DEBUG, "wet: cursor image from a client with no "
+			"pointer focus: %s",
+			event->surface != NULL ? "a surface" : "hidden");
+		return;
+	}
+	wlr_log(WLR_DEBUG, "wet: cursor image from the focused client: %s",
+		event->surface != NULL ? "a surface" : "hidden");
+	// The fixture has no cursor to draw on (cursor_shape.c says the same about
+	// the theme), but the answer is the same one a session gives
+	if (wm->cursor != NULL) {
+		wlr_cursor_set_surface(wm->cursor, event->surface, event->hotspot_x,
+			event->hotspot_y);
+	}
+}
+
+/* The seat has the event in the fixture too, where there is no cursor: the
+ * answer is the same one a session gives, and what a scenario reads is that
+ * answer (and, in a session, the pointer). */
+void cursor_image_init(struct wm *wm) {
+	wm->request_set_cursor.notify = handle_request_set_cursor;
+	wl_signal_add(&wm->seat->events.request_set_cursor,
+		&wm->request_set_cursor);
+}
+
 bool wm_input_init(struct wm *wm) {
 	wm->cursor = wlr_cursor_create();
 	if (wm->cursor == NULL) {

@@ -54,6 +54,15 @@ layout = tile
 # above. A number outside 1..9 or a name that is not a layout refuses the file.
 # layout 2 = monocle
 
+# Where a window that maps joins the tiling order. The layout walks the list
+# from its head, so the head is the master column:
+#   master  the new window takes the master column: what this compositor has
+#           always done, and the default
+#   top     the first row of the stack, after the master column
+#   bottom  the last row of the stack: a window opened from a terminal leaves
+#           the terminal where it is
+new_window = master
+
 # Where a window that floats on its own appears — one nobody opened as a dialog
 # of another window. Whatever the answer, the window is on the screen: its place
 # is clamped into the output's usable area, frame included, and a window bigger
