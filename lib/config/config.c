@@ -57,6 +57,8 @@ enum key_type {
 	KEY_NEW_WINDOW,
 	// `cascade`, `cursor`, `center` or `automatic`: where a floating window goes
 	KEY_PLACEMENT,
+	// `float`, `all` or `none`: where a title bar of the WM's own is drawn
+	KEY_TITLEBAR,
 	// `extents` or `geometry`: what the ring around a window goes around
 	KEY_FRAME,
 	// A path, `~` and `$HOME` expanded by the reader: the rest of the line, so a
@@ -114,6 +116,10 @@ static const struct key keys[] = {
 	// who has the focus
 	{ "border", KEY_INT, offsetof(struct config, border_width), 0, 0, 64,
 			BORDER_WIDTH, 0, "border = <px 0..64>", false, true },
+	// ...and the floating window's, which a float may go without entirely: with
+	// a title bar there is something else to drag it by. -1 is `border`'s width
+	{ "float_border", KEY_INT, offsetof(struct config, float_border), 0, -1, 64,
+			-1, 0, "float_border = <px 0..64, -1 for border>", false, true },
 	// dwl's default, and the reason the option exists: the only tiled window
 	// on an output is the desktop, and a frame around the desktop is a frame
 	// around the screen. `smart_border = 0` keeps the border there
@@ -138,6 +144,25 @@ static const struct key keys[] = {
 			"placement = <cascade|cursor|center|automatic>", false, true },
 	// The pointer's theme and its size. No line is the system's theme (wlroots
 	// asks XCURSOR_THEME), and 24 is dwl's size
+	// A title bar of the WM's own, on the floating windows by default: it is what
+	// makes a float movable without a key, and a tiled window has no pixel to
+	// spare. `all` draws it on the tiled ones too; `none` is the border alone,
+	// which is what this compositor had before it drew a title
+	{ "titlebar", KEY_TITLEBAR, offsetof(struct config, titlebar), 0, 0, 0,
+			TITLEBAR_FLOAT, 0, "titlebar = <float|all|none>", false, true },
+	// The bar's height, 0 being the font's line plus the padding above and
+	// below it: a file that sets a height does not have to know the font's
+	{ "titlebar_height", KEY_INT, offsetof(struct config, titlebar_height), 0,
+			0, 512, 0, 0, "titlebar_height = <px 0..512, 0 for the font's>",
+			false, true },
+	// The two buttons at the bar's right end, coloured rather than drawn: an
+	// icon set is a decision not taken, and two colours read at a glance
+	{ "titlebar_close_color", KEY_COLOR,
+			offsetof(struct config, titlebar_close_color), 0, 0, 0,
+			0xc05050, 0, "titlebar_close_color = <#RRGGBB>", false, true },
+	{ "titlebar_max_color", KEY_COLOR,
+			offsetof(struct config, titlebar_max_color), 0, 0, 0,
+			0x4f9d5a, 0, "titlebar_max_color = <#RRGGBB>", false, true },
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
 			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
 			"cursor_theme = <name, a word>", false, true },
@@ -311,6 +336,10 @@ void config_defaults(struct config *config) {
 		case KEY_PLACEMENT:
 			*(enum placement *)(base + key->offset) =
 				(enum placement)key->def_a;
+			break;
+		case KEY_TITLEBAR:
+			*(enum titlebar *)(base + key->offset) =
+				(enum titlebar)key->def_a;
 			break;
 		case KEY_FRAME:
 			*(enum frame_box *)(base + key->offset) =
@@ -630,6 +659,12 @@ static const char *const placement_names[] = {
 	[PLACEMENT_AUTOMATIC] = "automatic",
 };
 
+static const char *const titlebar_names[] = {
+	[TITLEBAR_FLOAT] = "float",
+	[TITLEBAR_ALL] = "all",
+	[TITLEBAR_NONE] = "none",
+};
+
 static const char *const frame_names[] = {
 	[FRAME_EXTENTS] = "extents",
 	[FRAME_GEOMETRY] = "geometry",
@@ -696,6 +731,26 @@ const char *new_window_to_name(enum new_window place) {
 		return "?";
 	}
 	return new_window_names[place];
+}
+
+bool titlebar_from_name(const char *name, enum titlebar *titlebar) {
+	for (size_t i = 0;
+			i < sizeof(titlebar_names) / sizeof(titlebar_names[0]); i++) {
+		if (titlebar_names[i] != NULL && strcmp(name, titlebar_names[i]) == 0) {
+			*titlebar = (enum titlebar)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *titlebar_to_name(enum titlebar titlebar) {
+	if (titlebar < 0
+			|| (size_t)titlebar >= sizeof(titlebar_names)
+				/ sizeof(titlebar_names[0])) {
+		return "?";
+	}
+	return titlebar_names[titlebar];
 }
 
 bool placement_from_name(const char *name, enum placement *placement) {
@@ -1127,6 +1182,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum placement *)(base + key->offset) = placement;
+		return true;
+	}
+	case KEY_TITLEBAR: {
+		enum titlebar titlebar;
+		if (!titlebar_from_name(value, &titlebar)) {
+			break;
+		}
+		*(enum titlebar *)(base + key->offset) = titlebar;
 		return true;
 	}
 	case KEY_FRAME: {
@@ -1812,6 +1875,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, placement_to_name(
 					*(const enum placement *)(base + key->offset)));
+			break;
+		case KEY_TITLEBAR:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, titlebar_to_name(
+					*(const enum titlebar *)(base + key->offset)));
 			break;
 		case KEY_STRING:
 		case KEY_FONT:

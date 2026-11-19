@@ -58,7 +58,9 @@ CYAN = (0, 255, 255)
 
 # A tiling layout and no decorations: the boxes are the layout's, so a window out
 # of it is visible as a box of its own
-CONFIG = "layout = tile\nborder = 0\ngaps = 0\nout_gaps = 0\n"
+CONFIG = ("layout = tile\nborder = 0\ngaps = 0\nout_gaps = 0\n"
+          # The title bar has a scenario of its own; these boxes are the frame's
+          "titlebar = none\n")
 
 
 def state(compositor):

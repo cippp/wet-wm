@@ -58,6 +58,8 @@ SHOT_W, SHOT_H = WIN_W + 2 * BORDER, WIN_H + 2 * BORDER
 
 CONFIG = """\
 layout = float
+# The bar is tested on its own (test/titlebar.py): these pixels are the frame's
+titlebar = none
 border = %d
 background = #00ff00
 """ % BORDER

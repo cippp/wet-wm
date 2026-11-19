@@ -1,0 +1,309 @@
+/*
+ * The title bar: the strip above a floating window that names it, and the only
+ * thing there is to drag the window by. Its background and buttons are scene
+ * rects, the title is the text module's line, and every node lives in the
+ * window's group, so moving the window moves the bar with it.
+ *
+ * The colours are the border's: `border_focus`/`border_unfocused` fill the bar,
+ * exactly what the ring around the window is painted with, so the focus is said
+ * once and the bar and the ring cannot disagree. The text is that same colour's
+ * opposite — white ink on a dark bar, black on a light one — because a bar
+ * painted with a red border and lettered in the same red says nothing.
+ */
+#include "wm.h"
+
+#include "text.h"
+
+/* The air above and below the line, and the inset of the buttons from the bar's
+ * edges. The bar's height is the font's line plus twice this, unless the file
+ * names a height of its own */
+#define TITLEBAR_PAD 6
+/* A font-less build has no line to size the bar from, and the bar is still what
+ * a float is dragged by: this is its height then */
+#define TITLEBAR_MIN 24
+/* Between the bar's left edge and the first letter */
+#define TITLEBAR_TEXT_PAD 8
+/* The focused border's colour, as `effects.c` draws it: the bar is the ring */
+#define TITLEBAR_FOCUS 0x005478
+
+/* Whether this window gets a bar at all, and how tall it is: the answer every
+ * piece of geometry in this file and in place_client() starts from. A fullscreen
+ * window is the screen and has no bar; a maximized one keeps its bar, so the
+ * double click that filled the screen is also what empties it again. What the
+ * border does is not asked: the bar is a handle, not a decoration, so
+ * `smart_border` and a border of 0 do not take it away. */
+int client_titlebar(struct client *client) {
+	struct wm *wm = client->wm;
+	if (wm->titlebar == TITLEBAR_NONE
+			|| client->state == WINDOW_FULLSCREEN) {
+		return 0;
+	}
+	if (wm->titlebar == TITLEBAR_FLOAT && !client->floating) {
+		return 0;
+	}
+	if (wm->titlebar_height > 0) {
+		return wm->titlebar_height;
+	}
+	int line = text_height(text_font(wm->config.font));
+	return line > 0 ? line + 2 * TITLEBAR_PAD : TITLEBAR_MIN;
+}
+
+/* The bar's box in the window's own coordinates: the group's origin is the
+ * corner of the window's box, and the bar is above it and exactly as wide. It is
+ * drawn outside the box, like the border, which is why nothing else has to know
+ * about it — the layout makes room at the top instead */
+static struct wlr_box titlebar_box(struct client *client, int height) {
+	struct wlr_box window = client_frame_box(client);
+	return (struct wlr_box){
+		.x = 0,
+		.y = -height,
+		.width = window.width,
+		.height = height,
+	};
+}
+
+/* The bar's background: the focused ring's colour, or the resting one */
+static uint32_t titlebar_background(struct wm *wm, bool focused) {
+	if (!focused) {
+		return wm->border_unfocused;
+	}
+	// `gradient_from` is the stop the focused ring starts at, and the one it is
+	// painted with when there is no gradient
+	return wm->gradient ? wm->gradient_from : TITLEBAR_FOCUS;
+}
+
+/* Ink that reads on that background: white on a dark bar, black on a light one.
+ * A bar that is not in use is lettered more quietly than one that is — the same
+ * "this is the window you are in" the ring says, said again in the text */
+static uint32_t titlebar_ink(uint32_t background, bool focused) {
+	int luminance = (299 * ((background >> 16) & 0xff)
+		+ 587 * ((background >> 8) & 0xff)
+		+ 114 * (background & 0xff)) / 1000;
+	uint32_t alpha = focused ? 0xff : 0x99;
+	// No ink is a colour: black with an alpha is what a dark bar's text is
+	if (luminance > 140) {
+		return alpha << 24;
+	}
+	return (alpha << 24) | 0xffffff;
+}
+
+static int button_side(int height);
+
+static struct wlr_scene_rect *titlebar_button_at(struct client *client,
+		int index) {
+	if (index < 0 || index >= 2) {
+		return NULL;
+	}
+	return client->titlebar_button[index];
+}
+
+/* The line of text, redrawn when the window renames itself or when the focus
+ * changes what colour it is. The buffer is as wide as the room between the bar's
+ * left edge and the buttons, so a long title ends in an ellipsis instead of
+ * running under a button; the node stays where it was put and only the picture
+ * changes */
+static void titlebar_draw_text(struct client *client, bool force) {
+	struct wm *wm = client->wm;
+	if (client->titlebar_text_node == NULL) {
+		return;
+	}
+	const char *title = client_title(client);
+	bool focused = wm->focused == client->id;
+	if (!force && focused == client->titlebar_title_focused
+			&& strcmp(client->titlebar_title, title) == 0) {
+		return;
+	}
+	snprintf(client->titlebar_title, sizeof(client->titlebar_title), "%s",
+		title);
+	client->titlebar_title_focused = focused;
+
+	int height = client_titlebar(client);
+	struct wlr_box box = titlebar_box(client, height);
+	int buttons = client->titlebar_button[0] != NULL ? 2 * button_side(height)
+		: 0;
+	int width = box.width - buttons - 2 * TITLEBAR_TEXT_PAD;
+	if (width < 1) {
+		return;
+	}
+	uint32_t ink = titlebar_ink(titlebar_background(wm, focused), focused);
+	struct wlr_buffer *buffer = text_draw(text_font(wm->config.font), title,
+		ink, 0x00000000, 0, width);
+	if (buffer == NULL) {
+		return;
+	}
+	wlr_scene_buffer_set_buffer(client->titlebar_text_node, buffer);
+	wlr_buffer_drop(buffer);
+}
+
+/* How wide a button is: the bar's height less the air it keeps at its edges, so
+ * the two of them sit inside the bar rather than being the bar */
+static int button_side(int height) {
+	int side = height - 2 * TITLEBAR_PAD;
+	return side < 8 ? height : side;
+}
+
+/* The two buttons at the right end: close first, then max, which puts close at
+ * the corner where every bar a person has used puts it */
+static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
+	struct wm *wm = client->wm;
+	int side = button_side(box.height);
+	int top = box.y + (box.height - side) / 2;
+	const uint32_t colours[2] = { wm->titlebar_close_color,
+		wm->titlebar_max_color };
+	for (int i = 0; i < 2; i++) {
+		int x = box.width - (i + 1) * side;
+		if (x < 0) {
+			break;
+		}
+		float colour[4];
+		color_rgba(colours[i], colour);
+		client->titlebar_button[i] = wlr_scene_rect_create(client->group,
+			side, side, colour);
+		if (client->titlebar_button[i] != NULL) {
+			wlr_scene_node_set_position(&client->titlebar_button[i]->node,
+				x, top);
+		}
+	}
+}
+
+/* Called with the rest of the decorations, once the window's box is known: the
+ * nodes are the bar's whole self, so a resize is the bar rebuilt */
+void client_titlebar_build(struct client *client) {
+	int height = client_titlebar(client);
+	struct wm *wm = client->wm;
+	if (height <= 0 || client->group == NULL) {
+		return;
+	}
+	struct wlr_box box = titlebar_box(client, height);
+	if (box.width <= 0) {
+		return;
+	}
+
+	// The bar's top corners are the window's: a rounded window with a square bar
+	// above it shows two sharp corners the ring cut round
+	struct fx_corner_radii radii = {0};
+	if (!corner_radii_is_empty(wm->corner_radii)) {
+		radii = (struct fx_corner_radii){
+			.top_left = wm->corner_radii.top_left,
+			.top_right = wm->corner_radii.top_right,
+		};
+	}
+	float background[4];
+	color_rgba(titlebar_background(wm, wm->focused == client->id), background);
+	client->titlebar = wlr_scene_rect_create(client->group, box.width,
+		box.height, background);
+	if (client->titlebar != NULL) {
+		wlr_scene_node_set_position(&client->titlebar->node, box.x, box.y);
+		if (radii.top_left > 0 || radii.top_right > 0) {
+			wlr_scene_rect_set_corner_radii(client->titlebar, radii);
+		}
+	}
+
+	titlebar_build_buttons(client, box);
+
+	// The text node exists even before there is a title: the name may arrive
+	// after the window is on screen, and a browser renames itself on every page
+	client->titlebar_text_node = wlr_scene_buffer_create(client->group, NULL);
+	if (client->titlebar_text_node != NULL) {
+		wlr_scene_node_set_position(&client->titlebar_text_node->node,
+			TITLEBAR_TEXT_PAD, box.y + TITLEBAR_PAD);
+		client->titlebar_title[0] = '\0';
+		titlebar_draw_text(client, true);
+	}
+
+	// Above the window: the bar is not part of the surface, and the surface was
+	// raised by the caller before this. The buttons go above the bar and the
+	// text above both, which is the order they were made in — restated here
+	// because the bar is raised last otherwise and would hide its own buttons
+	if (client->titlebar != NULL) {
+		wlr_scene_node_raise_to_top(&client->titlebar->node);
+	}
+	for (int i = 0; i < 2; i++) {
+		if (client->titlebar_button[i] != NULL) {
+			wlr_scene_node_raise_to_top(&client->titlebar_button[i]->node);
+		}
+	}
+	if (client->titlebar_text_node != NULL) {
+		wlr_scene_node_raise_to_top(&client->titlebar_text_node->node);
+	}
+}
+
+/* The focus changed: the bar is the ring's colour, and the text dims with the
+ * rest of the state */
+void client_titlebar_focus(struct client *client) {
+	if (client->titlebar == NULL && client->titlebar_text_node == NULL) {
+		return;
+	}
+	struct wm *wm = client->wm;
+	bool focused = wm->focused == client->id;
+	if (client->titlebar != NULL) {
+		float background[4];
+		color_rgba(titlebar_background(wm, focused), background);
+		wlr_scene_rect_set_color(client->titlebar, background);
+	}
+	titlebar_draw_text(client, false);
+}
+
+/* The window renamed itself */
+void client_titlebar_update(struct client *client) {
+	titlebar_draw_text(client, false);
+}
+
+/* The client whose group this node belongs to, or NULL for a node that is not a
+ * window's (a layer surface, a popup of the scene's own) */
+struct client *client_group_at(struct wm *wm, struct wlr_scene_node *node) {
+	while (node->parent != NULL && node->parent != &wm->scene->tree) {
+		node = &node->parent->node;
+	}
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (&client->group->node == node) {
+			return client;
+		}
+	}
+	return NULL;
+}
+
+/* What the pointer is over, in the bar: the body (a drag), the close button or
+ * the max one. The group under the pointer says which window; the point in that
+ * window's own coordinates says which part of the bar */
+enum titlebar_part titlebar_at(struct wm *wm, double lx, double ly,
+		struct client **out) {
+	struct wlr_scene_node *node = wlr_scene_node_at(&wm->scene->tree.node, lx,
+		ly, NULL, NULL);
+	if (node == NULL) {
+		return TITLEBAR_PART_NONE;
+	}
+	struct client *client = client_group_at(wm, node);
+	if (client == NULL) {
+		return TITLEBAR_PART_NONE;
+	}
+	int height = client_titlebar(client);
+	if (height <= 0) {
+		return TITLEBAR_PART_NONE;
+	}
+	int gx, gy;
+	if (!wlr_scene_node_coords(&client->group->node, &gx, &gy)) {
+		return TITLEBAR_PART_NONE;
+	}
+	struct wlr_box box = titlebar_box(client, height);
+	int x = (int)lx - gx - box.x;
+	int y = (int)ly - gy - box.y;
+	if (x < 0 || y < 0 || x >= box.width || y >= box.height) {
+		return TITLEBAR_PART_NONE;
+	}
+	*out = client;
+	for (int i = 0; i < 2; i++) {
+		struct wlr_scene_rect *rect = titlebar_button_at(client, i);
+		if (rect == NULL) {
+			continue;
+		}
+		int rx = rect->node.x;
+		int ry = rect->node.y - box.y;
+		if (x >= rx && x < rx + rect->width
+				&& y >= ry && y < ry + rect->height) {
+			return i == 0 ? TITLEBAR_PART_CLOSE : TITLEBAR_PART_MAX;
+		}
+	}
+	return TITLEBAR_PART_BODY;
+}

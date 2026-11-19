@@ -70,6 +70,10 @@ void client_send_close(struct client *client) {
 	if (client == NULL) {
 		return;
 	}
+	// Whether the window then goes away is the client's answer: a client that
+	// ignores the request is still closed, and this line is what a scenario
+	// can see of the request itself
+	wlr_log(WLR_DEBUG, "wet: client %d close requested", client->id);
 	if (client->toplevel != NULL) {
 		wlr_xdg_toplevel_send_close(client->toplevel);
 	} else if (client->x11 != NULL) {
@@ -225,6 +229,9 @@ static void handle_client_set_title(struct wl_listener *listener, void *data) {
 	}
 	// A bar's entry says the window's name, on every page the browser goes to
 	foreign_toplevel_update(client);
+	// ...and so does the title bar: it is redrawn only when the name changed,
+	// because a client may say the same thing twice
+	client_titlebar_update(client);
 }
 
 static void handle_client_set_app_id(struct wl_listener *listener, void *data) {

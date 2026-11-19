@@ -72,6 +72,17 @@ enum placement {
 	PLACEMENT_AUTOMATIC,
 };
 
+/* Where the WM draws a title bar of its own: on the floating windows only, which
+ * is the default — a tiled window has no pixel to spare and nothing to drag it
+ * by, a floating one has both — or on every window, or nowhere. `none` is the
+ * frame this compositor had before there was a title bar at all: a border and
+ * nothing else */
+enum titlebar {
+	TITLEBAR_FLOAT,
+	TITLEBAR_ALL,
+	TITLEBAR_NONE,
+};
+
 /* What the ring around a window goes around, and the two answers are two
  * different clients' shapes. `extents` is everything the client paints: a window
  * that draws its own title bar in subsurfaces above its buffer (foot, and every
@@ -233,6 +244,10 @@ struct config {
 	int blur_radius;
 	float shadow_sigma;
 	int border_width;
+	// The floating window's border, when it differs from `border`'s: a float
+	// may go without a frame (`float_border = 0`) and be read by its title bar
+	// alone, which a tiled window cannot do. -1 is `border`, the default
+	int float_border;
 	// dwl's `smart_border`: a lone tiled window is drawn without a frame, a
 	// corner radius or a shadow, because it is the whole of what is on screen
 	bool smart_border;
@@ -245,6 +260,14 @@ struct config {
 	// Where a window that floats on its own appears: cascaded (the default,
 	// dwl's own placement), at the pointer, centred, or in the emptiest spot
 	enum placement placement;
+	// Where a title bar is drawn: its height in px (0 is the font's line plus
+	// the bar's own padding) and the two buttons' colours. The bar's background
+	// is the border's colour and its text is that colour dimmed, so the focus
+	// reads from one place and not two
+	enum titlebar titlebar;
+	int titlebar_height;
+	uint32_t titlebar_close_color;
+	uint32_t titlebar_max_color;
 	// The pointer: the theme's name (empty is the system's) and its size in px
 	char cursor_theme[CURSOR_THEME];
 	int cursor_size;
@@ -392,6 +415,8 @@ bool new_window_from_name(const char *name, enum new_window *place);
 const char *new_window_to_name(enum new_window place);
 bool placement_from_name(const char *name, enum placement *placement);
 const char *placement_to_name(enum placement placement);
+bool titlebar_from_name(const char *name, enum titlebar *titlebar);
+const char *titlebar_to_name(enum titlebar titlebar);
 bool frame_from_name(const char *name, enum frame_box *frame);
 const char *frame_to_name(enum frame_box frame);
 bool shot_target_from_name(const char *name, enum shot_target *target);

@@ -87,7 +87,9 @@ BACKGROUND = (0, 255, 0)
 TERMINAL = (255, 0, 0)
 
 # The whole output is the tile: one window, a tiling layout, nothing around it
-CONFIG = "layout = tile\nborder = 0\ngaps = 0\nout_gaps = 0\n"
+CONFIG = ("layout = tile\nborder = 0\ngaps = 0\nout_gaps = 0\n"
+          # The title bar has a scenario of its own; these boxes are the frame's
+          "titlebar = none\n")
 
 # The keys, as the evdev codes `key_send` takes: h, i, Return
 TYPED = (35, 23, 28)

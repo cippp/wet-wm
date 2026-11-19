@@ -6,6 +6,10 @@
 #include "wm.h"
 #include "protocols/protocols.h"
 
+// The band around a float's edge the pointer is in, and the shape it gives it:
+// defined below the drag, called from every motion
+static void pointer_edges_update(struct wm *wm, double lx, double ly);
+
 /* The window that takes the focus when a workspace comes on screen: the one in
  * it that was used most recently, as dwl takes the head of the stack. */
 int workspace_top(struct wm *wm) {
@@ -104,6 +108,7 @@ void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 	}
 	wm->pointer_layer = layer_surface != NULL ? layer_surface->id : 0;
 	wm->pointer_on_surface = surface != NULL;
+	pointer_edges_update(wm, lx, ly);
 
 	if (surface == NULL) {
 		wlr_seat_pointer_clear_focus(wm->seat);
@@ -186,9 +191,10 @@ static void snap_finish(struct wm *wm, struct client *client) {
 			|| !snap_target(wm, client, &box)) {
 		return;
 	}
-	int border = wm->border_width;
+	int border = client_border(client);
+	int title = client_titlebar(client);
 	int width = box.width - 2 * border;
-	int height = box.height - 2 * border;
+	int height = box.height - 2 * border - title;
 	if (width < 1 || height < 1) {
 		return;
 	}
@@ -197,7 +203,7 @@ static void snap_finish(struct wm *wm, struct client *client) {
 		.y = client->group->node.y, .width = surface->current.width,
 		.height = surface->current.height };
 	client->snapped = true;
-	client_set_position(client, box.x + border, box.y + border);
+	client_set_position(client, box.x + border, box.y + border + title);
 	client_set_size(client, width, height);
 	if (wm->wm_mode) {
 		wlr_log(WLR_DEBUG, "wet: client %d snapped to %d,%d %dx%d",
@@ -216,16 +222,11 @@ static void snap_release(struct client *client) {
 	client_set_size(client, client->snap_box.width, client->snap_box.height);
 }
 
-/* dwl's moveresize(): Super and the left button drags the window, Super and the
- * right one resizes it. The window leaves the layout on the first press, as
- * dwl's setfloating() does, or the next arrange would put it back. */
-void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
-	struct wlr_box geo;
-	struct client *client = grabbable_at(wm, wm->pointer_x, wm->pointer_y,
-		&geo);
-	if (client == NULL || geo.width <= 0 || geo.height <= 0) {
-		return;
-	}
+/* The drag itself, once the window and the box it started from are known: the
+ * title bar's press and the key's grab are the same drag, and they only find the
+ * window in two different ways. */
+static void start_drag(struct wm *wm, struct client *client, struct wlr_box geo,
+		enum cursor_mode mode, uint32_t button, bool left, bool top) {
 	client->floating = true;
 	// It is out of the layout from this press on, so it is not tiled any more:
 	// the same tell as Super+f, and the configure that next resizes it says so
@@ -241,15 +242,126 @@ void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
 	wm->grab_x = (int)wm->pointer_x;
 	wm->grab_y = (int)wm->pointer_y;
 	wm->cursor_mode = mode;
-	if (mode == CURSOR_RESIZE) {
-		// The edges the grab is near move, the opposite ones stay where they
-		// are: grabbing the left half drags the left edge
-		wm->grab_left = wm->grab_x < geo.x + geo.width / 2;
-		wm->grab_top = wm->grab_y < geo.y + geo.height / 2;
-	}
+	// The edges the grab is near move, the opposite ones stay where they are:
+	// grabbing the left half drags the left edge, and the band around the
+	// window names its edge outright
+	wm->grab_left = left;
+	wm->grab_top = top;
 	wlr_log(WLR_DEBUG, "wet: client %d %s from %d,%d (%u)", client->id,
 		mode == CURSOR_MOVE ? "moving" : "resizing", wm->grab_x, wm->grab_y,
 		button);
+}
+
+/* dwl's moveresize(): Super and the left button drags the window, Super and the
+ * right one resizes it. The window leaves the layout on the first press, as
+ * dwl's setfloating() does, or the next arrange would put it back. */
+void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
+	struct wlr_box geo;
+	struct client *client = grabbable_at(wm, wm->pointer_x, wm->pointer_y,
+		&geo);
+	if (client == NULL || geo.width <= 0 || geo.height <= 0) {
+		return;
+	}
+	bool left = mode == CURSOR_RESIZE
+		&& wm->pointer_x < geo.x + geo.width / 2;
+	bool top = mode == CURSOR_RESIZE
+		&& wm->pointer_y < geo.y + geo.height / 2;
+	start_drag(wm, client, geo, mode, button, left, top);
+}
+
+/* The band around a floating window's edge that resizes it without a key: the
+ * border and a few pixels inside the window, which is the quiet place GNOME and
+ * Ubuntu put it. Only a float has one — a tiled window is resized by the layout —
+ * and the top edge is left out when the bar is there, because that edge is the
+ * bar and the bar is a drag. The bits are 1 left, 2 right, 4 top, 8 bottom. */
+#define RESIZE_ZONE 8
+static uint32_t resize_edges_at(struct wm *wm, struct client *client,
+		double lx, double ly) {
+	if (client == NULL || !client->floating || !client->mapped
+			|| client->state != WINDOW_NORMAL) {
+		return 0;
+	}
+	int gx, gy;
+	if (!wlr_scene_node_coords(&client->group->node, &gx, &gy)) {
+		return 0;
+	}
+	struct wlr_box frame = client_frame_box(client);
+	frame.x += gx;
+	frame.y += gy;
+	int border = client_border(client);
+	int title = client_titlebar(client);
+	if (lx < frame.x - border || ly < frame.y - border
+			|| lx >= frame.x + frame.width + border
+			|| ly >= frame.y + frame.height + border) {
+		return 0;
+	}
+	uint32_t edges = 0;
+	if (lx < frame.x + RESIZE_ZONE) {
+		edges |= 1;
+	}
+	if (lx >= frame.x + frame.width - RESIZE_ZONE) {
+		edges |= 2;
+	}
+	if (title == 0 && ly < frame.y + RESIZE_ZONE) {
+		edges |= 4;
+	}
+	if (ly >= frame.y + frame.height - RESIZE_ZONE) {
+		edges |= 8;
+	}
+	return edges;
+}
+
+/* The shape the pointer takes in that band: an arrow for each side, a corner for
+ * two of them at once. The names are the theme's, so a cursor theme draws its
+ * own, and nothing here depends on one being installed. */
+static const char *resize_cursor(uint32_t edges) {
+	switch (edges) {
+	case 1: return "w-resize";
+	case 2: return "e-resize";
+	case 4: return "n-resize";
+	case 5: return "nw-resize";
+	case 6: return "ne-resize";
+	case 8: return "s-resize";
+	case 9: return "sw-resize";
+	case 10: return "se-resize";
+	default: return NULL;
+	}
+}
+
+/* The window under the pointer, whether the pointer is over its surface, its
+ * ring, its bar or one of its popups: the group is what says which window it
+ * belongs to, and every node of a window is in its group. */
+static struct client *window_at(struct wm *wm, double lx, double ly) {
+	struct wlr_scene_node *node = wlr_scene_node_at(&wm->scene->tree.node, lx,
+		ly, NULL, NULL);
+	return node != NULL ? client_group_at(wm, node) : NULL;
+}
+
+/* The band follows the pointer: the shape changes as it enters one, and back to
+ * the theme's arrow when it leaves. A shape a client asked for is left alone
+ * everywhere else — a text cursor in a terminal is not the bar's business */
+static void pointer_edges_update(struct wm *wm, double lx, double ly) {
+	uint32_t edges = 0;
+	if (wm->cursor_mode == CURSOR_PASSTHROUGH) {
+		struct client *client = window_at(wm, lx, ly);
+		struct client *bar = NULL;
+		if (titlebar_at(wm, lx, ly, &bar) == TITLEBAR_PART_NONE) {
+			edges = resize_edges_at(wm, client, lx, ly);
+		}
+	}
+	if (edges == wm->pointer_edges) {
+		return;
+	}
+	wm->pointer_edges = edges;
+	if (wm->cursor == NULL || wm->cursor_mgr == NULL) {
+		return;
+	}
+	const char *name = edges != 0 ? resize_cursor(edges) : "default";
+	if (name == NULL) {
+		name = "default";
+	}
+	wlr_xcursor_manager_load(wm->cursor_mgr, 1);
+	wlr_cursor_set_xcursor(wm->cursor, wm->cursor_mgr, name);
 }
 
 /* A button press or release from any source. The one rule here is click to
@@ -278,6 +390,76 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 			return;
 		} else if (button == BTN_RIGHT) {
 			begin_drag(wm, CURSOR_RESIZE, button);
+			return;
+		}
+	} else if (state == WL_POINTER_BUTTON_STATE_PRESSED
+			&& button == BTN_LEFT) {
+		// The decorations a person presses without a key: the bar (drag, the
+		// two buttons, a double click that fills the screen or empties it) and
+		// the band around a float. The bar first, because it is above the band
+		struct client *bar = NULL;
+		enum titlebar_part part = titlebar_at(wm, wm->pointer_x,
+			wm->pointer_y, &bar);
+		if (part != TITLEBAR_PART_NONE && bar != NULL) {
+			wm_set_focus(wm, bar->id);
+			if (part == TITLEBAR_PART_CLOSE) {
+				client_send_close(bar);
+				return;
+			}
+			// The max button and a double click say the same thing, and the
+			// bar stays on screen when maximized: the click that filled it is
+			// also what empties it again. A press on a button is not half of a
+			// double click — it does its own thing and forgets the previous
+			// press, so a click on max followed by a drag on the strip is a drag
+			if (part == TITLEBAR_PART_MAX) {
+				wm->titlebar_click_client = 0;
+				client_set_state(wm, bar,
+					bar->state == WINDOW_MAXIMIZED ? WINDOW_NORMAL
+						: WINDOW_MAXIMIZED);
+				return;
+			}
+			bool twice = wm->titlebar_click_client == bar->id
+				&& time_msec - wm->titlebar_click_time < 400;
+			// The pair is spent once it fires: the next press is a first press
+			wm->titlebar_click_client = twice ? 0 : bar->id;
+			wm->titlebar_click_time = twice ? 0 : time_msec;
+			if (twice) {
+				client_set_state(wm, bar,
+					bar->state == WINDOW_MAXIMIZED ? WINDOW_NORMAL
+						: WINDOW_MAXIMIZED);
+				return;
+			}
+			// The drag starts from the window's own box, which the bar is
+			// above rather than in
+			struct wlr_box geo;
+			int gx, gy;
+			if (wlr_scene_node_coords(&bar->group->node, &gx, &gy)) {
+				struct wlr_surface *surface = client_surface(bar);
+				geo = (struct wlr_box){ .x = gx, .y = gy,
+					.width = surface->current.width,
+					.height = surface->current.height };
+				start_drag(wm, bar, geo, CURSOR_MOVE, button, false,
+					false);
+			}
+			return;
+		}
+		struct client *edge_client = window_at(wm, wm->pointer_x,
+			wm->pointer_y);
+		uint32_t edges = resize_edges_at(wm, edge_client, wm->pointer_x,
+			wm->pointer_y);
+		if (edge_client != NULL && edges != 0) {
+			wm_set_focus(wm, edge_client->id);
+			struct wlr_box geo;
+			int gx, gy;
+			if (wlr_scene_node_coords(&edge_client->group->node, &gx,
+					&gy)) {
+				struct wlr_surface *surface = client_surface(edge_client);
+				geo = (struct wlr_box){ .x = gx, .y = gy,
+					.width = surface->current.width,
+					.height = surface->current.height };
+				start_drag(wm, edge_client, geo, CURSOR_RESIZE, button,
+					(edges & 1) != 0, (edges & 4) != 0);
+			}
 			return;
 		}
 	}
@@ -1136,12 +1318,13 @@ void place_client(struct wm *wm, struct client *client) {
 		return;
 	}
 
-	int border = client_decorated(client) ? wm->border_width : 0;
+	int border = client_border(client);
+	int title = client_titlebar(client);
 	struct wlr_surface *surface = client_surface(client);
 	int width = surface->current.width;
 	int height = surface->current.height;
 	int fit_width = area.width - 2 * border;
-	int fit_height = area.height - 2 * border;
+	int fit_height = area.height - 2 * border - title;
 	if (fit_width < 1) {
 		fit_width = 1;
 	}
@@ -1172,7 +1355,7 @@ void place_client(struct wm *wm, struct client *client) {
 		// The grid is the frame's, which is what the other windows' frames are
 		// compared against
 		automatic_place(wm, client, output, area, width + 2 * border,
-			height + 2 * border, &x, &y);
+			height + 2 * border + title, &x, &y);
 	} else {
 		int offset = ((client->id - 1) % 8) * step;
 		x = area.x + offset;
@@ -1180,7 +1363,7 @@ void place_client(struct wm *wm, struct client *client) {
 	}
 
 	int frame_width = width + 2 * border;
-	int frame_height = height + 2 * border;
+	int frame_height = height + 2 * border + title;
 	if (x + frame_width > area.x + area.width) {
 		x = area.x + area.width - frame_width;
 	}
@@ -1194,8 +1377,8 @@ void place_client(struct wm *wm, struct client *client) {
 		y = area.y;
 	}
 	// x and y are the frame's corner; the group's node is the surface's, and
-	// the border is drawn outside it, to the left and above
-	client_set_position(client, x + border, y + border);
+	// the border and the bar are drawn outside it, to the left and above
+	client_set_position(client, x + border, y + border + title);
 }
 
 /* Where a window's box starts — and the one place the group is moved, so that the
@@ -1310,7 +1493,16 @@ bool client_decorated(struct client *client) {
  * window without decorations is given the whole tile, so no ring of backdrop is
  * left around the only window on the screen. */
 int client_border(struct client *client) {
-	return client_decorated(client) ? client->wm->border_width : 0;
+	if (!client_decorated(client)) {
+		return 0;
+	}
+	// A float may have a width of its own, or none at all: with a title bar
+	// there is something else to see it by and to drag it by
+	struct wm *wm = client->wm;
+	if (client->floating && wm->float_border >= 0) {
+		return wm->float_border;
+	}
+	return wm->border_width;
 }
 
 /* The box a tiled window's buffer gets: the tile less the border, which is drawn
@@ -1319,10 +1511,13 @@ int client_border(struct client *client) {
 static struct wlr_box tile_buffer(struct wm *wm, struct client *client,
 		struct wlr_box tile) {
 	int border = client_border(client);
+	// The bar is above the tile, not in it: `titlebar = all` takes its height
+	// off the top of every tile, and the window below keeps the rest
+	int title = client_titlebar(client);
 	tile.x += border;
-	tile.y += border;
+	tile.y += border + title;
 	tile.width -= 2 * border;
-	tile.height -= 2 * border;
+	tile.height -= 2 * border + title;
 	if (tile.width <= 0) {
 		tile.width = 1;
 	}
@@ -1619,10 +1814,13 @@ static struct wlr_box state_box(struct wm *wm, struct client *client) {
 		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
 	}
 	int border = client_border(client);
+	// A maximized window keeps its bar, above it and off the top of the screen's
+	// box: the double click that filled the screen is what empties it again
+	int title = client_titlebar(client);
 	box.x += border;
-	box.y += border;
+	box.y += border + title;
 	box.width -= 2 * border;
-	box.height -= 2 * border;
+	box.height -= 2 * border + title;
 	if (box.width <= 0 || box.height <= 0) {
 		box.width = 1;
 		box.height = 1;

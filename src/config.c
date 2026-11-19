@@ -65,6 +65,11 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// directory describes: the numbers a channel command moves are read from the
 	// fields below when that file is written, so nothing here is a second copy
 	// of them
+	// The font is only in `wm->config`, and the layout has to know whether this
+	// file changed it — the bar is as tall as its line — so the old one is kept
+	// across the copy
+	char previous_font[sizeof(wm->config.font)];
+	snprintf(previous_font, sizeof(previous_font), "%s", wm->config.font);
 	wm->config = *config;
 	// The gap and the border are part of the box a window is given, so a change
 	// in either is a change of the layout; the rest is a change of what is drawn
@@ -72,9 +77,15 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	bool relayout = config->gaps != wm->gaps
 		|| config->out_gaps != wm->out_gaps
 		|| config->border_width != wm->border_width
+		|| config->float_border != wm->float_border
 		// `smart_border` decides whether a window has a border at all, and
 		// that is room in its box, not paint on it
-		|| config->smart_border != wm->smart_border;
+		|| config->smart_border != wm->smart_border
+		// The bar is room at the top of the window's frame, and its height is
+		// the font's when the file does not name one
+		|| config->titlebar != wm->titlebar
+		|| config->titlebar_height != wm->titlebar_height
+		|| strcmp(config->font, previous_font) != 0;
 	// The file's `layout` is the one the compositor starts in, and every workspace
 	// starts in it unless the file names that workspace — `layout 2 = monocle` —
 	// because a workspace the session never visited still starts where the file
@@ -97,10 +108,19 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->out_gaps = config->out_gaps;
 	wm->snap = config->snap;
 	wm->border_width = config->border_width;
+	wm->float_border = config->float_border;
 	wm->smart_border = config->smart_border;
 	wm->float_ontop = config->float_ontop;
 	wm->new_window = config->new_window;
 	wm->placement = config->placement;
+	// The bar: where it is drawn, how tall, and the colours of its buttons. A
+	// new height or a new font is a new frame, which `relayout` above says; the
+	// colours are paint on a bar that stays where it is, and `effects_refresh`
+	// rebuilds them
+	wm->titlebar = config->titlebar;
+	wm->titlebar_height = config->titlebar_height;
+	wm->titlebar_close_color = config->titlebar_close_color;
+	wm->titlebar_max_color = config->titlebar_max_color;
 	// The pointer's theme: a manager is one theme at one size, so a change is a
 	// new one — before the input exists the manager is made from these values,
 	// and a reload makes it again

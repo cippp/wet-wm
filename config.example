@@ -106,6 +106,29 @@ background = #fe1e2e
 # 0 means no border. Default 4.
 border = 4
 
+# The floating window's border, when it differs from the one above: 0 is a float
+# with no ring at all, which then reads by its title bar alone. -1, the default,
+# is `border`'s.
+# float_border = 0
+
+# A title bar of the WM's own, above the window: the window's name, a close
+# button and a max button at the right end, and the rest of the strip is the
+# handle — a drag there moves the window without a key, and a double click fills
+# the screen. `float` (the default) draws it on the floating windows only,
+# `all` on the tiled ones too, `none` is the border alone. The bar is the
+# border's colour, so it says who has the focus with the ring and not instead of
+# it.
+titlebar = float
+
+# Its height in px, 0 for the font's line plus the bar's own padding (the
+# default), so a file that does not name one follows `font`.
+# titlebar_height = 24
+
+# The two buttons at the bar's right end, coloured rather than drawn: close
+# first, then max.
+# titlebar_close_color = #c05050
+# titlebar_max_color = #4f9d5a
+
 # dwl's smart border, 1 or 0, default the file's 1. The only tiled window on an
 # output is the desktop, so it is drawn without the ring, without the corner
 # radius and without the shadow — and it is given the space the ring would have

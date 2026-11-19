@@ -48,6 +48,22 @@ void client_clear_border(struct client *client) {
 
 void client_clear_effects(struct client *client) {
 	client_clear_border(client);
+	// The bar goes with the rest of the decorations: it is rebuilt from the box
+	// the window has now, and a bar left behind would be a bar of the old size
+	if (client->titlebar != NULL) {
+		wlr_scene_node_destroy(&client->titlebar->node);
+		client->titlebar = NULL;
+	}
+	for (int i = 0; i < 2; i++) {
+		if (client->titlebar_button[i] != NULL) {
+			wlr_scene_node_destroy(&client->titlebar_button[i]->node);
+			client->titlebar_button[i] = NULL;
+		}
+	}
+	if (client->titlebar_text_node != NULL) {
+		wlr_scene_node_destroy(&client->titlebar_text_node->node);
+		client->titlebar_text_node = NULL;
+	}
 	if (client->blur != NULL) {
 		wlr_scene_node_destroy(&client->blur->node);
 		client->blur = NULL;
@@ -66,7 +82,7 @@ static float color_channel(uint32_t color, int shift) {
 
 /* A config colour as the four floats the renderer takes: a shadow's, and the
  * resting border's */
-static void color_rgba(uint32_t color, float out[4]) {
+void color_rgba(uint32_t color, float out[4]) {
 	out[0] = color_channel(color, 16);
 	out[1] = color_channel(color, 8);
 	out[2] = color_channel(color, 0);
@@ -142,6 +158,7 @@ static void client_paint_border(struct client *client) {
 void client_apply_focus(struct client *client) {
 	client_paint_border(client);
 	client_paint_shadow(client);
+	client_titlebar_focus(client);
 	// X11 wants to be told, even though the keys do not depend on it: the seat
 	// hands them to the surface and Xwayland routes them to the X window it has
 	// told X is focused, so typing works without this — what does not is the
@@ -298,6 +315,16 @@ void client_apply_effects(struct client *client) {
 	// frame may reach outside that box, which is why every node below is placed
 	// at the frame's own corner.
 	struct wlr_box box = client_frame_box(client);
+	// The bar is drawn above the window's box and is not part of it: the frame
+	// the shadow and the ring go around grows up by the bar, while the surface
+	// keeps the place and size the layout gave it
+	int title = client_titlebar(client);
+	int surface_x = box.x;
+	int surface_y = box.y;
+	int surface_width = box.width;
+	int surface_height = box.height;
+	box.y -= title;
+	box.height += title;
 	int width = box.width;
 	int height = box.height;
 	// A fullscreen window is the screen: no frame, and no rounded corners either
@@ -363,9 +390,11 @@ void client_apply_effects(struct client *client) {
 		bool has_effect = wlr_ext_background_effect_v1_get_surface_state(surface)
 			!= NULL;
 		if (!has_effect) {
-			client->blur = wlr_scene_blur_create(client->group, width, height);
+			client->blur = wlr_scene_blur_create(client->group,
+				surface_width, surface_height);
 			if (client->blur != NULL) {
-				wlr_scene_node_set_position(&client->blur->node, box.x, box.y);
+				wlr_scene_node_set_position(&client->blur->node, surface_x,
+					surface_y);
 			}
 		}
 		if (client->blur != NULL) {
@@ -450,6 +479,10 @@ void client_apply_effects(struct client *client) {
 			wlr_scene_node_raise_to_top(&client->border[i]->node);
 		}
 	}
+
+	// The bar last: it sits above the window and above its own ring, and it is
+	// built from the box the frame has, so a resize rebuilds it
+	client_titlebar_build(client);
 }
 
 /* A popup is configured by the compositor, not by its initial commit: without

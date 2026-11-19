@@ -132,6 +132,7 @@ sources = files(
 	'src/runtime.c',
 	'src/ls.c',
 	'src/notify.c',
+	'src/titlebar.c',
 	'src/text.c',
 	'src/notify_dbus.c',
 	'src/protocols/clipboard.c',
@@ -226,7 +227,8 @@ if test_client != ''
 		'layer_notification', 'notify_dbus', 'maximize_early', 'float_ontop',
 		'default_binds', 'shadow_options', 'send_follow', 'new_window',
 		'float_close', 'cursor_surface', 'state_maximize',
-		'input', 'monitor_description', 'monitor_position', 'placement']
+		'input', 'monitor_description', 'monitor_position', 'placement',
+		'titlebar']
 		test(
 			scenario,
 			python3,

@@ -275,6 +275,20 @@ struct client {
 	// screen (smart_border), so a change to another window can change this one
 	bool decorated;
 
+	// The title bar: its background, the line of text in it and the two buttons
+	// (close, max) at its right end. The nodes live in the window's group, above
+	// the window itself and behind the border, and they are rebuilt with the
+	// rest of the decorations; the text is redrawn on its own when the window
+	// renames itself, because a browser does that on every page
+	struct wlr_scene_rect *titlebar;
+	struct wlr_scene_buffer *titlebar_text_node;
+	struct wlr_scene_rect *titlebar_button[2];
+	// The title the text node was drawn from, so a rename that says the same
+	// thing does not redraw it — and whether it was drawn for the focused state
+	// or the other one, which is a different colour
+	char titlebar_title[256];
+	bool titlebar_title_focused;
+
 	bool mapped;
 	unsigned commit_count;
 	// `layout` configured this window and is waiting for the commit that acks
@@ -513,6 +527,14 @@ struct wm {
 	struct wlr_box grab_geo;
 	// Which edges a resize moves: the ones the grab was near
 	bool grab_left, grab_top;
+	// The invisible band around a floating window's edge the pointer is in, as
+	// the bits of a resize: 1 left, 2 right, 4 top, 8 bottom. The band is what
+	// shows the resize cursor and what a press grabs, without a key
+	uint32_t pointer_edges;
+	// A double click on a title bar: the window and the press before this one,
+	// so the second press maximizes it instead of dragging it again
+	int titlebar_click_client;
+	uint32_t titlebar_click_time;
 	// Where the pointer is, in layout coordinates: the fixture has no cursor to
 	// ask, so the point the device (or a scenario's command) moved it to is kept
 	double pointer_x, pointer_y;
@@ -750,8 +772,11 @@ struct wm {
 	uint32_t shadow_focus_color;
 	bool shadow_tiled;
 	bool shadow_layers;
-	// The ring of opaque rects around every window, default BORDER_WIDTH
+	// The ring of opaque rects around every window, default BORDER_WIDTH, and
+	// the floating's own: -1 is the same ring, 0 lets a float be read by its
+	// title bar alone
 	int border_width;
+	int float_border;
 	// dwl's `smart_border`, on by default: a lone tiled window on an output is
 	// the desktop, so it is drawn without a border, corners or shadow — and the
 	// layout gives it the space the border would have taken. 0 is the picture
@@ -768,6 +793,14 @@ struct wm {
 	// Where a window that floats on its own appears (`placement` in the file).
 	// A dialog is not this: it goes in the middle of its parent's screen
 	enum placement placement;
+	// Where a title bar of the WM's own is drawn (`titlebar` in the file), how
+	// tall it is (0 is the font's line plus the bar's padding) and the colours
+	// of its two buttons. The background is `border_focus`/`border_unfocused`
+	// and the text is that same colour dimmed: the focus is said once
+	enum titlebar titlebar;
+	int titlebar_height;
+	uint32_t titlebar_close_color;
+	uint32_t titlebar_max_color;
 	// The focused window's border as a gradient: the angle in degrees (CSS's
 	// convention, 0 is bottom to top, 90 is left to right) and the two stops,
 	// 0xRRGGBB. An unfocused window keeps a solid colour: the gradient is what
@@ -1035,6 +1068,23 @@ bool client_decorated(struct client *client);
 // The width of that frame: the configured border, or none for a window that has
 // no decorations — and the layout gives an undecorated window the space
 int client_border(struct client *client);
+/* ...and the bar above a floating window, 0 when it has none */
+int client_titlebar(struct client *client);
+
+/* titlebar.c */
+enum titlebar_part {
+	TITLEBAR_PART_NONE,
+	TITLEBAR_PART_BODY,
+	TITLEBAR_PART_CLOSE,
+	TITLEBAR_PART_MAX,
+};
+void client_titlebar_build(struct client *client);
+void client_titlebar_update(struct client *client);
+void client_titlebar_focus(struct client *client);
+enum titlebar_part titlebar_at(struct wm *wm, double lx, double ly,
+		struct client **client);
+struct client *client_group_at(struct wm *wm, struct wlr_scene_node *node);
+void color_rgba(uint32_t color, float out[4]);
 
 /* client.c */
 void notify_preferred_scale(struct wm *wm, struct wlr_surface *surface);
