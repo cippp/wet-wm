@@ -28,8 +28,12 @@ box, type into it, close it. One property each:
 * a move is a move for X too: out of the layout and placed at (100, 50), both the
   capture and `xwininfo` say (100, 50) — the window the server has is the window
   on the screen, not a picture of it;
-* closing it closes it: `Super+q` is this WM's close, and an X11 window gets
-  WM_DELETE_WINDOW from it and exits.
+* and it appears at once: an X11 window asks for its geometry before it maps
+  (a ConfigureRequest, which ICCCM says the WM answers), and a client that is
+  not answered waits for the ConfigureNotify that never comes — libXt gives up
+  after five seconds, which is what a bare `xterm` spent before its window was
+  there. The bound below is three, so a compositor that drops the request is not
+  a slow pass.
 
 The keys are the evdev codes `key_send` takes (h, i, Return). The xterm runs a
 script that reads one line and writes it where the scenario can see it, because
@@ -199,9 +203,18 @@ def main():
         # background and nothing else is that colour on this screen. `-fa` is the
         # font: an xterm without one wants the bitmap fonts of the X11 core font
         # path, which a machine with fontconfig alone does not have
+        started = time.monotonic()
         compositor.spawn_client("xterm -T wetx11 -bg red -fa monospace -fs 12"
                                 " -e %s %s" % (reader, typed))
         compositor.ok("wait_mapped 1")
+        appeared = time.monotonic() - started
+        # Five seconds is what a client that is never answered spends: this is
+        # the only measurement of the ConfigureRequest's answer that does not
+        # depend on a debug log
+        if appeared > 3.0:
+            raise fx.ScenarioError("the X11 window took %.1fs to appear: the "
+                                   "ConfigureRequest it sends before mapping "
+                                   "was not answered" % appeared)
 
         line = client_line(compositor, 1)
         if line is None:

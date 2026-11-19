@@ -1636,6 +1636,41 @@ static void client_apply_state(struct wm *wm, struct client *client) {
 	client_ask_box(client, state_box(wm, client));
 }
 
+/* An X11 window's own geometry request, which is the client's ConfigureRequest:
+ * ICCCM says the WM answers it, and a client that is not answered waits for a
+ * ConfigureNotify that never comes — libXt gives up after five seconds, and that
+ * is what a bare `xterm` spent before its window appeared
+ * (XtMakeGeometryRequest()). dwl's configurex11() is the decision here as well:
+ * the layout's box for a window the layout places (a client does not get to
+ * overrule the tiling with where it remembers being), the box it asked for for a
+ * floating one (that is how an X11 client resizes itself), and for a window that
+ * is not on screen yet the question echoed back, because there is no box of the
+ * layout's to grant and the size it asked for is the size it has. */
+void client_apply_configure_request(struct wm *wm, struct client *client,
+		struct wlr_box box) {
+	struct wlr_surface *surface = client_surface(client);
+
+	if (client->state != WINDOW_NORMAL) {
+		// The screen is not the client's to resize, but an answer is still owed,
+		// and the answer is the box its state gives it
+		client_apply_state(wm, client);
+		return;
+	}
+	if (surface == NULL || !surface->mapped || client->group == NULL) {
+		client->configured_width = box.width;
+		client->configured_height = box.height;
+		wlr_xwayland_surface_configure(client->x11, box.x, box.y, box.width,
+			box.height);
+		return;
+	}
+	if (client->floating) {
+		client_set_position(client, box.x, box.y);
+		client_ask_box(client, box);
+		return;
+	}
+	arrange(wm);
+}
+
 /* Maximized and fullscreen are the same move with a different box, so they are
  * one function: what the window was is remembered (the NORMAL box, and the state
  * fullscreen goes back to), the state goes to the client in the configure, and
@@ -1695,8 +1730,6 @@ void client_set_state(struct wm *wm, struct client *client,
 
 	if (state == WINDOW_NORMAL) {
 		client_ask_box(client, client->restore);
-		// A tiled window is laid out again; a floating one keeps the box it
-		// was given back (arrange() leaves it alone)
 		arrange(wm);
 	} else {
 		// Maximized and fullscreen are states of their own, and a window that

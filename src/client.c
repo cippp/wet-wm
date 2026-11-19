@@ -387,6 +387,21 @@ static void handle_request_fullscreen(struct wl_listener *listener,
 		fullscreen ? WINDOW_FULLSCREEN : WINDOW_NORMAL);
 }
 
+/* An X11 window asking for another geometry, which only ICCCM has: dwl answers it
+ * with `configurex11()`, and a compositor that does not leaves the client waiting
+ * for a ConfigureNotify — five seconds, in libXt's case (an `xterm` that took
+ * that long to appear). The decision itself is in wm.c, next to the boxes it
+ * chooses between. */
+static void handle_request_configure(struct wl_listener *listener, void *data) {
+	struct client *client =
+		wl_container_of(listener, client, request_configure);
+	struct wlr_xwayland_surface_configure_event *event = data;
+
+	client_apply_configure_request(client->wm, client,
+		(struct wlr_box){ .x = event->x, .y = event->y,
+			.width = event->width, .height = event->height });
+}
+
 /* The client's own maximize request, on the same listener pattern: the state is
  * on the toplevel and the answer is a configure in both directions. It is
  * ignored while the window is fullscreen — fullscreen is the larger state — and
@@ -596,6 +611,9 @@ static void client_destroy(struct client *client) {
 	wl_list_remove(&client->destroy.link);
 	wl_list_remove(&client->request_fullscreen.link);
 	wl_list_remove(&client->request_maximize.link);
+	if (client->x11 != NULL) {
+		wl_list_remove(&client->request_configure.link);
+	}
 	// The toplevel is destroyed with its listeners still on it otherwise, and
 	// wlroots asserts on exactly that: a listener whose signal went away is a
 	// use-after-free waiting for the next title
@@ -852,6 +870,11 @@ struct x11_pending {
 	struct wlr_xwayland_surface *surface;
 	struct wl_listener associate;
 	struct wl_listener destroy;
+	// An X11 window asks for its geometry before it maps, which is before it is
+	// a client (the associate signal is the map request): the request is
+	// answered here, and the client's own handler takes over once it has a box
+	// of the layout's to grant
+	struct wl_listener request_configure;
 };
 
 struct x11_unmanaged {
@@ -944,6 +967,21 @@ struct wlr_surface *x11_unmanaged_surface_at(struct wm *wm, double lx,
 	return NULL;
 }
 
+/* A window that is not on screen yet has no tile to be given, so the geometry it
+ * asks for is the one it gets — the same answer dwl gives a surface that is not
+ * mapped. It is not a courtesy: a client that gets no ConfigureNotify waits for
+ * one (five seconds, in libXt), and that is what a bare `xterm` spent before its
+ * window appeared. */
+static void handle_pending_request_configure(struct wl_listener *listener,
+		void *data) {
+	struct x11_pending *pending = wl_container_of(listener, pending,
+		request_configure);
+	struct wlr_xwayland_surface_configure_event *event = data;
+
+	wlr_xwayland_surface_configure(pending->surface, event->x, event->y,
+		event->width, event->height);
+}
+
 static void handle_xwayland_associate(struct wl_listener *listener,
 		void *data) {
 	struct x11_pending *pending = wl_container_of(listener, pending,
@@ -953,6 +991,7 @@ static void handle_xwayland_associate(struct wl_listener *listener,
 
 	wl_list_remove(&pending->associate.link);
 	wl_list_remove(&pending->destroy.link);
+	wl_list_remove(&pending->request_configure.link);
 	bool override_redirect = xs->override_redirect;
 	free(pending);
 	if (override_redirect) {
@@ -968,6 +1007,7 @@ static void handle_xwayland_pending_destroy(struct wl_listener *listener,
 
 	wl_list_remove(&pending->associate.link);
 	wl_list_remove(&pending->destroy.link);
+	wl_list_remove(&pending->request_configure.link);
 	free(pending);
 }
 
@@ -995,6 +1035,8 @@ void handle_xwayland_new_surface(struct wl_listener *listener, void *data) {
 	wl_signal_add(&xs->events.associate, &pending->associate);
 	pending->destroy.notify = handle_xwayland_pending_destroy;
 	wl_signal_add(&xs->events.destroy, &pending->destroy);
+	pending->request_configure.notify = handle_pending_request_configure;
+	wl_signal_add(&xs->events.request_configure, &pending->request_configure);
 }
 
 void handle_xwayland_ready(struct wl_listener *listener, void *data) {
@@ -1084,6 +1126,8 @@ static void x11_client_create(struct wm *wm, struct wlr_xwayland_surface *xs) {
 	wl_signal_add(&xs->events.request_fullscreen, &client->request_fullscreen);
 	client->request_maximize.notify = handle_request_maximize;
 	wl_signal_add(&xs->events.request_maximize, &client->request_maximize);
+	client->request_configure.notify = handle_request_configure;
+	wl_signal_add(&xs->events.request_configure, &client->request_configure);
 	client->set_title.notify = handle_client_set_title;
 	wl_signal_add(&xs->events.set_title, &client->set_title);
 	client->set_app_id.notify = handle_client_set_app_id;

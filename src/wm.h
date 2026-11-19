@@ -312,6 +312,9 @@ struct client {
 	// with NULL data, so the client comes from the listener
 	struct wl_listener request_fullscreen;
 	struct wl_listener request_maximize;
+	// An X11 window's ConfigureRequest, which the WM has to answer (X11 only:
+	// xdg-shell has no such request)
+	struct wl_listener request_configure;
 	// The window's name, for the rules that match on it: both may arrive after
 	// the window is on screen
 	struct wl_listener set_title;
@@ -1347,6 +1350,8 @@ void client_set_fullscreen(struct wm *wm, struct client *client,
 void client_set_tiled(struct client *client, bool tiled);
 void client_set_state(struct wm *wm, struct client *client,
 		enum window_state state);
+void client_apply_configure_request(struct wm *wm, struct client *client,
+		struct wlr_box box);
 void toggle_fullscreen(struct wm *wm);
 void toggle_maximize(struct wm *wm);
 void arrange(struct wm *wm);
