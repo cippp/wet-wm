@@ -65,6 +65,8 @@ void wm_fini(struct wm *wm) {
 		wl_list_remove(&wm->capture.capture_request.link);
 	}
 	output_management_fini(wm);
+	// Before the scene goes, which is what its tree and its timer belong to
+	notify_fini(wm);
 	control_destroy(wm->control);
 	if (wm->cursor_mgr != NULL) {
 		wlr_xcursor_manager_destroy(wm->cursor_mgr);
@@ -310,6 +312,12 @@ int main(int argc, char **argv) {
 		goto error_allocator;
 	}
 	wm.scene_layout = wlr_scene_attach_output_layout(wm.scene, wm.output_layout);
+	// The font for the WM's own messages, once, before anything can ask for one:
+	// a build without it says so here and the message stays a log line
+	if (!notify_init(&wm)) {
+		wlr_log(WLR_INFO, "wet: no text for messages (built without fcft, or no "
+			"font matches)");
+	}
 
 	// One tree per layer, in the order the protocol names them. The windows come
 	// after these, so the top and the overlay layers are raised when they are
@@ -538,6 +546,7 @@ int main(int argc, char **argv) {
 	}
 	control_add_command(wm.control, "outputs", cmd_outputs, &wm);
 	control_add_command(wm.control, "xwayland", cmd_xwayland, &wm);
+	control_add_command(wm.control, "notify", cmd_notify, &wm);
 	control_add_command(wm.control, "output_dpms", cmd_output_dpms, &wm);
 	control_add_command(wm.control, "spawn_client", cmd_spawn_client, &wm);
 	control_add_command(wm.control, "settle", cmd_settle, &wm);

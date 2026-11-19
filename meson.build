@@ -19,6 +19,22 @@ wlroots_dep = dependency('wlroots-0.21')
 wayland_server_dep = dependency('wayland-server')
 pixman_dep = dependency('pixman-1')
 xkbcommon_dep = dependency('xkbcommon')
+# Text for the WM's own messages: fcft is the rasterizer a bar in this family of
+# compositors uses, and it is the only consumer of a font here. `auto` builds it
+# when the library is there; without it the message is a log line, which is what
+# this WM had before it could draw one
+text_opt = get_option('text')
+if text_opt.disabled()
+	# declare_dependency() answers found() with true, so the option is checked
+	# again below — a disabled dependency is not in the build at all
+	fcft_dep = declare_dependency()
+else
+	fcft_dep = dependency('fcft', required: text_opt.enabled())
+endif
+if fcft_dep.found() and not text_opt.disabled()
+	add_project_arguments('-DHAVE_FCFT', language: 'c')
+endif
+
 # Only for a backdrop from a file. `-Dwallpaper=enabled` makes the decoders
 # required, `disabled` never looks for them (so the dependencies leave the build),
 # and `auto` takes the ones that are there — the compositor builds either way, and
@@ -99,6 +115,7 @@ sources = files(
 	'src/config.c',
 	'src/runtime.c',
 	'src/ls.c',
+	'src/notify.c',
 	'src/protocols/clipboard.c',
 	'src/protocols/activation.c',
 	'src/protocols/cursor_shape.c',
@@ -123,7 +140,7 @@ wet_exe = executable(
 		'lib/config', 'lib/background', control_dir),
 	link_with: [lib_monitor, lib_config],
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
-		background_dep],
+		background_dep, fcft_dep],
 )
 
 # The unit tests: no output, no client, no renderer — a compositor build without
@@ -200,7 +217,24 @@ if test_client != ''
 			],
 			suite: 'gpu',
 			timeout: 120,
-		)		endforeach
+		)
+	endforeach
+
+	# The toast: the one thing here that draws text, so it is registered only when
+	# the build has a font (fcft found, and the option not turned off). Without
+	# one the message is a log line and this scenario has nothing to look at
+	if fcft_dep.found() and not text_opt.disabled()
+		test(
+			'notify',
+			python3,
+			args: [
+				files('test/notify.py'),
+				wet_exe.full_path(),
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
+	endif
 
 	# XWayland: the one scenario whose client is outside the tree, an X11 program.
 	# It needs the Xwayland binary, a client (xterm) and x11-utils, which reads the

@@ -29,6 +29,11 @@ out_gaps = 0
 # near two edges, that quarter). 0 is off, and the default.
 snap = 0
 
+# How long the compositor's own message stays on screen, in milliseconds: a
+# config that does not parse says which line, in a plate at the top of the
+# screen. 0 is the effect off — the message is a log line and nothing is drawn.
+notify_timeout = 4000
+
 # The layout the compositor starts in: tile, float or monocle. Float is the
 # default, and the layout of every window nobody has asked for tiling yet. Every
 # workspace starts in it, and each one keeps its own afterwards — `layout` on the

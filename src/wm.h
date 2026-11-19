@@ -593,6 +593,15 @@ struct wm {
 	struct wlr_scene_tree *layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY + 1];
 	struct wl_list layer_surfaces; // struct layer_surface.link
 	struct wl_list clients;
+	// The WM's own message on screen: a plate of ours with the text in it, above
+	// everything, for `notify_timeout` ms. One at a time
+	struct {
+		struct wlr_scene_tree *tree;
+		struct wl_event_source *timer;
+		// Whether a font was loaded: a build without fcft draws nothing and the
+		// log line is the whole message
+		bool text;
+	} notify;
 	// The X11 windows that are not clients: a menu, a tooltip, a drag icon, drawn
 	// where its program put it and above the windows. They are not windows in this
 	// WM's sense — no layout, no rules, no focus — but the pointer has to be able
@@ -1048,6 +1057,12 @@ struct client *client_for_toplevel(struct wm *wm,
 /* X11: a window Xwayland made. It is a client like any other once its surface
  * exists (the associate event), which is when the public part of it is known */
 void handle_xwayland_new_surface(struct wl_listener *listener, void *data);
+/* The toast: the WM saying something of its own, with a font if the build has
+ * one. `notify_show()` replaces the message on screen and restarts the clock;
+ * `notify_timeout = 0` makes it a log line only */
+bool notify_init(struct wm *wm);
+void notify_fini(struct wm *wm);
+void notify_show(struct wm *wm, const char *text);
 /* The surface of an override-redirect X11 window under a point, if any: what the
  * pointer goes to when no window and no layer surface is there. NULL when the
  * point is on none of them, or inside the window but outside its input region */
@@ -1197,6 +1212,7 @@ void cmd_animation_clock(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_outputs(struct control *control, int argc, char **argv, void *data);
 void cmd_xwayland(struct control *control, int argc, char **argv, void *data);
+void cmd_notify(struct control *control, int argc, char **argv, void *data);
 void cmd_output_dpms(struct control *control, int argc, char **argv, void *data);
 void cmd_quit(struct control *control, int argc, char **argv, void *data);
 

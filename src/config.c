@@ -347,6 +347,7 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
 	if (location.text[0] == '\0') {
 		snprintf(err, errlen, "no config: $WET_CONFIG and "
 			"$XDG_CONFIG_HOME are empty");
+		notify_show(wm, err);
 		return false;
 	}
 	if (!location.inline_text) {
@@ -356,6 +357,11 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
 	config_defaults(&config);
 	struct warnings warnings = {0};
 	if (!config_parse_location(&location, &config, err, errlen, &warnings)) {
+		// On screen as well as in the log: `reload` is a key, and the terminal
+		// the compositor was started from is behind the windows by then. Both
+		// callers — the key and the channel — go through here, so the message
+		// is in one place
+		notify_show(wm, err);
 		return false;
 	}
 	warnings_log(&warnings);

@@ -189,6 +189,9 @@ struct config {
 	int gaps;
 	int out_gaps;
 	int snap;
+	// How long the toast stays on screen, in ms. 0 is the effect switched off:
+	// nothing is drawn and the message is only logged
+	int notify_timeout;
 	// The layout the file starts in; `layout tile` on the channel and a `layout`
 	// binding change it at runtime
 	enum layout layout;

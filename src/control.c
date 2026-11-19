@@ -1437,6 +1437,32 @@ void cmd_outputs(struct control *control, int argc, char **argv, void *data) {
  *
  * A build without Xwayland answers with an error instead of a name: the caller is
  * about to try something that cannot work. */
+/* notify <text...>
+ *
+ * The WM's own message, on screen for `notify_timeout` ms: the same thing a config
+ * that does not parse says, asked for directly. The rest of the line is the
+ * message, spaces and all — a message is a sentence.
+ */
+void cmd_notify(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc < 2) {
+		control_reply_err(control, argv[0], "usage: %s <text...>", argv[0]);
+		return;
+	}
+	char text[256] = "";
+	size_t length = 0;
+	for (int i = 1; i < argc; i++) {
+		length += (size_t)snprintf(text + length, sizeof(text) - length,
+			"%s%s", i > 1 ? " " : "", argv[i]);
+		if (length >= sizeof(text)) {
+			break;
+		}
+	}
+	notify_show(wm, text);
+	control_reply_ok(control, argv[0]);
+}
+
 void cmd_xwayland(struct control *control, int argc, char **argv, void *data) {
 	struct wm *wm = data;
 

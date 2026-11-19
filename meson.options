@@ -6,6 +6,13 @@ option(
 )
 
 option(
+	'text',
+	type: 'feature',
+	value: 'auto',
+	description: 'Text for the WM own messages, through fcft (auto: use it when it is found; disabled: the message is a log line and nothing is drawn)',
+)
+
+option(
 	'wallpaper',
 	type: 'feature',
 	value: 'auto',

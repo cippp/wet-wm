@@ -95,6 +95,10 @@ static const struct key keys[] = {
 			0, 0, "out_gaps = <px 0..1000>", false, true },
 	{ "snap", KEY_INT, offsetof(struct config, snap), 0, 0, 1000, 0, 0,
 			"snap = <px 0..1000>", false, true },
+	// How long the WM's own messages stay on screen: `notify_timeout = 0` is
+	// the effect off, as every other 0 is
+	{ "notify_timeout", KEY_INT, offsetof(struct config, notify_timeout), 0, 0,
+			60000, 4000, 0, "notify_timeout = <ms 0..60000>", false, true },
 	// The border is the one effect that exists by default: it is what says
 	// who has the focus
 	{ "border", KEY_INT, offsetof(struct config, border_width), 0, 0, 64,

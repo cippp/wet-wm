@@ -658,6 +658,8 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_RELOAD: {
 		char err[256];
 		if (!config_reload(wm, err, sizeof(err))) {
+			// The screen as well: `config_reload()` puts the message up, and this
+			// is the line for the log a bug report carries
 			wlr_log(WLR_ERROR, "wet: reload: %s", err);
 		}
 		break;
