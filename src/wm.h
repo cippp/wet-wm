@@ -288,6 +288,9 @@ struct client {
 	// or the other one, which is a different colour
 	char titlebar_title[256];
 	bool titlebar_title_focused;
+	// Which button the pointer is on (0 close, 1 max, -1 neither): the one it
+	// is on shows its colour, the other stays at rest
+	int titlebar_hover;
 
 	bool mapped;
 	unsigned commit_count;
@@ -1080,6 +1083,7 @@ enum titlebar_part {
 };
 void client_titlebar_build(struct client *client);
 void client_titlebar_update(struct client *client);
+void titlebar_hover_update(struct wm *wm, double lx, double ly);
 void client_titlebar_focus(struct client *client);
 enum titlebar_part titlebar_at(struct wm *wm, double lx, double ly,
 		struct client **client);

@@ -19,7 +19,8 @@ What the scenario asserts, one property each:
 * the bar's background is the focused border's colour, so the focus is said in
   one place and not two;
 * the two buttons are at the right end, close last, in the colours the file
-  gives them;
+  gives them — held back at rest, and the one under the pointer is the colour
+  itself;
 * the title is drawn: after a rename the bar holds pixels that are neither its
   background nor a button's, and the rename arrives without the window drawing
   again — the bar is not waiting for the next commit to notice;
@@ -40,8 +41,9 @@ window's first row would be the bar's colour); the bar's colour not following
 the focus (an unfocused window's bar is still the focused one); the strip not
 being a handle (the drag moves nothing); the double click ignored (the window
 stays `normal`); the band left out (the window keeps its width); the close
-button wired to nothing; the height read from the font instead of the file; and
-`none` still drawing a bar.
+button wired to nothing; a button that keeps its full colour with no pointer on
+it; a button that never takes its colour under the pointer; the height read from
+the font instead of the file; and `none` still drawing a bar.
 
 Not covered: the resize cursor. The fixture has no cursor to draw, and the
 shape is the theme's; `pointer_edges_update()` is the one place it is set.
@@ -137,10 +139,17 @@ def bar_right(image):
     """Where the bar under the window at WIN_X ends, found in the picture: the
     rightmost pixel of the bar's row that is the bar or one of its buttons."""
     row = WIN_Y - BAR // 2
+    bar = (FOCUSED, CLOSE, MAX, rest(CLOSE), rest(MAX))
     for x in range(WIDTH - 1, WIN_X, -1):
-        if fx.pixel(image, x, row) in (FOCUSED, CLOSE, MAX):
+        if fx.pixel(image, x, row) in bar:
             return x
     return -1
+
+
+def rest(colour):
+    """A button's colour when the pointer is not on it: six tenths of it over the
+    bar's, which is what an alpha of 0x99 means."""
+    return tuple(round(0.6 * a + 0.4 * b) for a, b in zip(colour, FOCUSED))
 
 
 def ink_in(image, box):
@@ -186,10 +195,36 @@ def main():
         check_pixel(image, WIN_X + WIN_W + 2, WIN_Y - BAR // 2, "past the bar",
                     want=BACKGROUND)
 
-        # The buttons, at the right end: close last, then max
-        check_pixel(image, WIN_X + WIN_W - 5, WIN_Y - BAR // 2, "close", want=CLOSE)
-        check_pixel(image, WIN_X + WIN_W - BAR - 5, WIN_Y - BAR // 2,
-                    "max", want=MAX)
+        # The buttons, at the right end: close last, then max — in their own
+        # colours, held back until the pointer is on them
+        close = (WIN_X + WIN_W - 5, WIN_Y - BAR // 2)
+        max = (WIN_X + WIN_W - BAR - 5, WIN_Y - BAR // 2)
+        check_pixel(image, close[0], close[1], "close at rest",
+                    want=rest(CLOSE))
+        check_pixel(image, max[0], max[1], "max at rest", want=rest(MAX))
+
+        # The pointer makes one button its colour and leaves the other one be:
+        # the pair is what tells a press where to go, not only a drawing
+        compositor.ok("pointer_motion %d %d" % max)
+        image = frame(compositor)
+        check_pixel(image, max[0], max[1], "max under the pointer", want=MAX)
+        check_pixel(image, close[0], close[1], "close while max is hovered",
+                    want=rest(CLOSE))
+
+        compositor.ok("pointer_motion %d %d" % close)
+        image = frame(compositor)
+        check_pixel(image, close[0], close[1], "close under the pointer",
+                    want=CLOSE)
+        check_pixel(image, max[0], max[1], "max while close is hovered",
+                    want=rest(MAX))
+
+        # ...and it gives it back when it leaves, which is the whole hover
+        compositor.ok("pointer_motion %d %d" % (WIN_X + 150, WIN_Y + 100))
+        image = frame(compositor)
+        check_pixel(image, close[0], close[1], "close after the pointer left",
+                    want=rest(CLOSE))
+        check_pixel(image, max[0], max[1], "max after the pointer left",
+                    want=rest(MAX))
 
         # The title: the bar is lettered, and a rename reaches it — the line is
         # drawn again, so the ink is not the one it had

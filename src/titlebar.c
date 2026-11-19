@@ -142,21 +142,41 @@ static int button_side(int height) {
 	return side < 8 ? height : side;
 }
 
+/* How much of its colour a button shows when the pointer is not on it: the bar
+ * underneath is what the rest of it is, so the button is there and in its own
+ * colour, just quieter. The pointer is what makes it the colour the file gave */
+#define TITLEBAR_BUTTON_REST 0x99
+
+static void titlebar_button_appearance(struct wm *wm, int index, bool hovered,
+		float out[4]) {
+	const uint32_t colours[2] = { wm->titlebar_close_color,
+		wm->titlebar_max_color };
+	color_rgba(colours[index], out);
+	if (!hovered) {
+		// The scene blends premultiplied colours: an alpha on its own would add
+		// the button's full colour on top of the bar and fade the bar under it,
+		// which is brighter, not quieter
+		float alpha = out[3] * (float)TITLEBAR_BUTTON_REST / 0xff;
+		for (int i = 0; i < 3; i++) {
+			out[i] *= alpha;
+		}
+		out[3] = alpha;
+	}
+}
+
 /* The two buttons at the right end: close first, then max, which puts close at
  * the corner where every bar a person has used puts it */
 static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 	struct wm *wm = client->wm;
 	int side = button_side(box.height);
 	int top = box.y + (box.height - side) / 2;
-	const uint32_t colours[2] = { wm->titlebar_close_color,
-		wm->titlebar_max_color };
 	for (int i = 0; i < 2; i++) {
 		int x = box.width - (i + 1) * side;
 		if (x < 0) {
 			break;
 		}
 		float colour[4];
-		color_rgba(colours[i], colour);
+		titlebar_button_appearance(wm, i, false, colour);
 		client->titlebar_button[i] = wlr_scene_rect_create(client->group,
 			side, side, colour);
 		if (client->titlebar_button[i] != NULL) {
@@ -199,6 +219,7 @@ void client_titlebar_build(struct client *client) {
 		}
 	}
 
+	client->titlebar_hover = -1;
 	titlebar_build_buttons(client, box);
 
 	// The text node exists even before there is a title: the name may arrive
@@ -306,4 +327,33 @@ enum titlebar_part titlebar_at(struct wm *wm, double lx, double ly,
 		}
 	}
 	return TITLEBAR_PART_BODY;
+}
+
+/* The pointer moved: the button it is on shows its colour and every other one
+ * goes back to resting. Only the windows whose answer changed are touched, so a
+ * motion across a desktop with no bar in the way draws nothing */
+void titlebar_hover_update(struct wm *wm, double lx, double ly) {
+	struct client *bar = NULL;
+	enum titlebar_part part = titlebar_at(wm, lx, ly, &bar);
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		int hover = -1;
+		if (client == bar && part == TITLEBAR_PART_CLOSE) {
+			hover = 0;
+		} else if (client == bar && part == TITLEBAR_PART_MAX) {
+			hover = 1;
+		}
+		if (hover == client->titlebar_hover) {
+			continue;
+		}
+		client->titlebar_hover = hover;
+		for (int i = 0; i < 2; i++) {
+			if (client->titlebar_button[i] == NULL) {
+				continue;
+			}
+			float colour[4];
+			titlebar_button_appearance(wm, i, hover == i, colour);
+			wlr_scene_rect_set_color(client->titlebar_button[i], colour);
+		}
+	}
 }

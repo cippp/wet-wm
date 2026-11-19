@@ -125,7 +125,8 @@ titlebar = float
 # titlebar_height = 24
 
 # The two buttons at the bar's right end, coloured rather than drawn: close
-# first, then max.
+# first, then max. At rest a button is that colour held back, with the bar
+# showing through it; the pointer over it is what brings the colour out.
 # titlebar_close_color = #c05050
 # titlebar_max_color = #4f9d5a
 

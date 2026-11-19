@@ -109,6 +109,7 @@ void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 	wm->pointer_layer = layer_surface != NULL ? layer_surface->id : 0;
 	wm->pointer_on_surface = surface != NULL;
 	pointer_edges_update(wm, lx, ly);
+	titlebar_hover_update(wm, lx, ly);
 
 	if (surface == NULL) {
 		wlr_seat_pointer_clear_focus(wm->seat);
@@ -1094,6 +1095,14 @@ static void handle_request_set_cursor(struct wl_listener *listener, void *data) 
 	if (wm->cursor_mode != CURSOR_PASSTHROUGH) {
 		wlr_log(WLR_DEBUG, "wet: cursor image from a client while the WM "
 			"has the pointer");
+		return;
+	}
+	// The band around a float is the WM's to draw too: a client that sets a
+	// text cursor as the pointer comes near its edge would take the resize
+	// shape away just as it is needed
+	if (wm->pointer_edges != 0) {
+		wlr_log(WLR_DEBUG, "wet: cursor image from a client over the "
+			"resize band");
 		return;
 	}
 	if (event->seat_client != wm->seat->pointer_state.focused_client) {
