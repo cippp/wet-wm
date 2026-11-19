@@ -259,10 +259,21 @@ static struct wlr_buffer *notify_draw(const char *text) {
 	return &buffer->base;
 }
 
+
+void notify_hide(struct wm *wm) {
+	notify_dismiss(wm);
+	if (wm->notify.timer != NULL) {
+		wl_event_source_timer_update(wm->notify.timer, 0);
+	}
+}
+
 static int notify_timeout(void *data) {
 	struct wm *wm = data;
 
 	notify_dismiss(wm);
+	// A message from the bus is closed there too: the client that put it up
+	// asked to be told, and a bar counts the notifications it still has to show
+	notify_bus_closed(wm, 1);
 	return 0;
 }
 

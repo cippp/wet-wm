@@ -18,3 +18,10 @@ option(
 	value: 'auto',
 	description: 'PNG decoder for a background picture (auto: use libpng when it is found; disabled: a colour, a checker or a gradient only, and no libpng in the build)',
 )
+
+option(
+	'dbus',
+	type: 'feature',
+	value: 'auto',
+	description: 'Notifications on the session bus, org.freedesktop.Notifications (auto: use libdbus-1 when it is found; disabled: the channel command is the only way in, and no libdbus-1 in the build)',
+)

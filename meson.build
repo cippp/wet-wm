@@ -67,6 +67,22 @@ if jpeg_dep.found() and not wallpaper_opt.disabled()
 	add_project_arguments('-DHAVE_LIBJPEG', language: 'c')
 endif
 
+# The session bus, for the notifications a bar or a script sends. `auto` takes
+# libdbus-1 when it is there — the protocol library, not a daemon and not
+# libsystemd, which a session on another init does not have — and without it the
+# toast is drawn by the channel's `notify` only, which is what this WM had
+# before. Optional in the build and optional in the session: a bus that is not
+# there is a log line
+dbus_opt = get_option('dbus')
+if dbus_opt.disabled()
+	dbus_dep = declare_dependency()
+else
+	dbus_dep = dependency('dbus-1', required: dbus_opt.enabled())
+endif
+if dbus_dep.found() and not dbus_opt.disabled()
+	add_project_arguments('-DHAVE_DBUS', language: 'c')
+endif
+
 # The control channel, shared with umbrella: one library, two compositors. It
 # lives in umbrella because that is where it was written and where its own tests
 # are; the sources are compiled here directly rather than through a subproject,
@@ -116,6 +132,7 @@ sources = files(
 	'src/runtime.c',
 	'src/ls.c',
 	'src/notify.c',
+	'src/notify_dbus.c',
 	'src/protocols/clipboard.c',
 	'src/protocols/activation.c',
 	'src/protocols/cursor_shape.c',
@@ -140,7 +157,7 @@ wet_exe = executable(
 		'lib/config', 'lib/background', control_dir),
 	link_with: [lib_monitor, lib_config],
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
-		background_dep, fcft_dep],
+		background_dep, fcft_dep, dbus_dep],
 )
 
 # The unit tests: no output, no client, no renderer — a compositor build without

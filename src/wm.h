@@ -606,6 +606,9 @@ struct wm {
 		// Whether a font was loaded: a build without fcft draws nothing and the
 		// log line is the whole message
 		bool text;
+		// The session bus, when the build has it and the name was free: the
+		// other way in, for `notify-send` and a bar (src/notify_dbus.c)
+		struct notify_bus *bus;
 	} notify;
 	// The X11 windows that are not clients: a menu, a tooltip, a drag icon, drawn
 	// where its program put it and above the windows. They are not windows in this
@@ -1077,6 +1080,17 @@ void handle_xwayland_new_surface(struct wl_listener *listener, void *data);
 bool notify_init(struct wm *wm);
 void notify_fini(struct wm *wm);
 void notify_show(struct wm *wm, const char *text);
+/* Off the screen now, and the clock with it: what a client on the bus asks for
+ * with CloseNotification, and what the timer does when it fires */
+void notify_hide(struct wm *wm);
+/* The name `org.freedesktop.Notifications` on the session bus, when the build
+ * has libdbus-1 and no other daemon owns it. Both are no-ops otherwise, and a
+ * bus that is not there is a log line: the channel's `notify` needs neither */
+bool notify_bus_init(struct wm *wm);
+void notify_bus_fini(struct wm *wm);
+/* The message on screen is gone at the bus's request, or by its clock: the
+ * clients that sent it are told (the interface's NotificationClosed) */
+void notify_bus_closed(struct wm *wm, uint32_t reason);
 /* The surface of an override-redirect X11 window under a point, if any: what the
  * pointer goes to when no window and no layer surface is there. NULL when the
  * point is on none of them, or inside the window but outside its input region */

@@ -68,6 +68,8 @@ void wm_fini(struct wm *wm) {
 		wl_list_remove(&wm->capture.capture_request.link);
 	}
 	output_management_fini(wm);
+	// The bus first: its fd is this event loop's, and the loop goes with it
+	notify_bus_fini(wm);
 	// Before the scene goes, which is what its tree and its timer belong to
 	notify_fini(wm);
 	control_destroy(wm->control);
@@ -321,6 +323,10 @@ int main(int argc, char **argv) {
 		wlr_log(WLR_INFO, "wet: no text for messages (built without fcft, or no "
 			"font matches)");
 	}
+	// The bus a notification arrives on, if this session has one and no daemon
+	// already answers for the name: the log line is the whole of what a session
+	// without either loses
+	notify_bus_init(&wm);
 
 	// One tree per layer, in the order the protocol names them. The windows come
 	// after these, so the top and the overlay layers are raised when they are
