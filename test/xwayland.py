@@ -28,6 +28,11 @@ box, type into it, close it. One property each:
 * a move is a move for X too: out of the layout and placed at (100, 50), both the
   capture and `xwininfo` say (100, 50) — the window the server has is the window
   on the screen, not a picture of it;
+* a size it asks for itself is granted where the window is its own: once floating,
+  xterm resizes itself (its window operations, `CSI 8 ; rows ; cols t`), the X
+  server has the new size, the window stays where it was moved, and the screen has
+  the background below its new bottom edge — a tiled window's ask is the layout's
+  to refuse, so the two branches are told apart by the same escape sequence;
 * and it appears at once: an X11 window asks for its geometry before it maps
   (a ConfigureRequest, which ICCCM says the WM answers), and a client that is
   not answered waits for the ConfigureNotify that never comes — libXt gives up
@@ -43,8 +48,9 @@ Mutations caught: a client that is never made for an X11 surface (the window nev
 appears, and `wait_mapped` fails); a focus that never activates the X window (the
 active window is still whatever X had, and `_NET_ACTIVE_WINDOW` names nothing); a
 place that is only moved in the scene and not configured (the capture moves and
-`xwininfo` does not); a close that goes to the xdg path only (the terminal stays
-up).
+`xwininfo` does not); a floating window whose own resize is dropped
+(`wait_for_size` fails: it keeps the box the layout gave it); a close that goes to
+the xdg path only (the terminal stays up).
 
 The one thing the keys do not prove is the activation: with
 `wlr_xwayland_surface_activate()` removed they still arrive, because the seat
@@ -82,11 +88,14 @@ TYPED = (35, 23, 28)
 TEXT = "hi"
 
 # A terminal that types one line into a file: the pty's reader, and the proof that
-# what was typed arrived in the X11 window
+# what was typed arrived in the X11 window. The escape sequence after the write is
+# xterm's own resize request (XTWINOPS, `CSI 8 ; rows ; cols t`): the line has been
+# read by then, so the scenario knows the window is about to ask for a new size
 READER = """\
 #!/bin/sh
 read line
 printf %s "$line" > "$1"
+printf '\\033[8;20;100t'
 cat > /dev/null
 """
 
@@ -169,6 +178,20 @@ def active_window(compositor):
     return out.rsplit("#", 1)[1].strip()
 
 
+def wait_for_size(compositor, title, old):
+    """The window's box once its size is no longer `old`: the client's own ask."""
+    box = None
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        compositor.ok("settle")
+        box, _ = window_box(compositor, title)
+        if box[2:] != old:
+            return box
+        time.sleep(0.02)
+    raise fx.ScenarioError("the X11 window never took the size it asked for, "
+                           "still at %r" % (box,))
+
+
 def wait_for_close(compositor, id):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
@@ -204,7 +227,10 @@ def main():
         # font: an xterm without one wants the bitmap fonts of the X11 core font
         # path, which a machine with fontconfig alone does not have
         started = time.monotonic()
+        # `allowWindowOps` is off by default in xterm, and the resize below is one
+        # of those window operations
         compositor.spawn_client("xterm -T wetx11 -bg red -fa monospace -fs 12"
+                                " -xrm XTerm*allowWindowOps:true"
                                 " -e %s %s" % (reader, typed))
         compositor.ok("wait_mapped 1")
         appeared = time.monotonic() - started
@@ -256,15 +282,6 @@ def main():
             raise fx.ScenarioError("the active window is %s, expected %s"
                                    % (active_window(compositor), window))
 
-        # The typing arrives in the terminal, which means the seat's focus is the
-        # X11 surface and the X server's is the window
-        for keycode in TYPED:
-            compositor.ok("key_send %d" % keycode)
-        got = wait_for_text(typed)
-        if got != TEXT:
-            raise fx.ScenarioError("the terminal read %r, expected %r"
-                                   % (got, TEXT))
-
         # A move is a ConfigureWindow for an X11 window: out of the layout and
         # somewhere else, the window the server knows moves with it — this is the
         # call a drag makes, and X is told from the same place the scene moves
@@ -283,6 +300,38 @@ def main():
         moved = frame(compositor)
         check_pixel(moved, 300, 200, "the window where it was moved", TERMINAL)
         check_pixel(moved, 5, 5, "the screen where it was", BACKGROUND)
+
+        # The typing arrives in the terminal, which means the seat's focus is the
+        # X11 surface and the X server's is the window. It is typed now that the
+        # window is floating: the reader asks for a new size right after it reads
+        # the line
+        for keycode in TYPED:
+            compositor.ok("key_send %d" % keycode)
+        got = wait_for_text(typed)
+        if got != TEXT:
+            raise fx.ScenarioError("the terminal read %r, expected %r"
+                                   % (got, TEXT))
+
+        # A floating window's geometry is its own, so a size it asks for is
+        # granted: xterm resizes itself, the X server has the new size, and the
+        # window stays where it was moved instead of rejoining the layout — a
+        # tiled window's ask is the layout's to refuse, and this is the branch a
+        # floating one takes
+        box = wait_for_size(compositor, "wetx11", (WIDTH, HEIGHT))
+        if box[:2] != (100, 50):
+            raise fx.ScenarioError("the resized window moved to %r: it was at "
+                                   "(100, 50)" % (box,))
+        if " float " not in (client_line(compositor, 1) or ""):
+            raise fx.ScenarioError("the window left the layout after resizing "
+                                   "itself: %r" % client_line(compositor, 1))
+        # And the screen has it at that size: below its new bottom edge is the
+        # background it used to cover
+        resized = frame(compositor)
+        below = box[1] + box[3] + 10
+        check_pixel(resized, box[0] + 10, below, "the screen below the resized "
+                    "window", BACKGROUND)
+        check_pixel(resized, box[0] + box[2] // 2, box[1] + box[3] // 2,
+                    "the resized window", TERMINAL)
 
         # And the WM's close is the window's: WM_DELETE_WINDOW, which xterm takes
         compositor.ok("key super+q")
