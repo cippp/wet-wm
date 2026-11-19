@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""`notify-send` raises the same plate the channel's `notify` does.
+
+The toast is the WM's own node (src/notify.c) and the channel has a command that
+draws it. What a bar, a script or any program that does not know this compositor
+has is the session bus: `org.freedesktop.Notifications`, the name every
+notification client looks for. This scenario owns that name on a bus of its own
+and talks to it the way those programs do.
+
+One property each:
+
+* the name is answered: `GetServerInformation` says `wet`, and `GetCapabilities`
+  offers `body` and not the things this server does not have (actions, mark-up) —
+  a capability it reads is a feature it will use;
+* `Notify` draws: the plate appears at the top of the screen, and the background
+  that was there is still the background around it;
+* the id it answers is what closes it: `CloseNotification` takes the plate off
+  the screen;
+* the timeout is the client's: a notification that asks for a short one goes by
+  itself, without anything else asking.
+
+The bus is this scenario's (`dbus-daemon --session`, an address of its own) and
+is handed to the compositor explicitly — the harness never gives a compositor a
+bus by default, because a name taken on the developer's own session bus would
+take the notifications of the desktop this test is running on.
+
+Skipped when the machine has no `dbus-daemon` or no `dbus-send`, or when the
+build has no libdbus-1 (`-Ddbus=disabled`): the compositor then says so in its
+log and the channel's command is the only way in, which is the behaviour every
+other scenario already covers.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "..", "umbrella", "test"))
+import fxscenario as fx
+from fxscenario import check_pixel, pixel
+
+EXE = os.path.abspath(sys.argv[1])
+
+WIDTH, HEIGHT = 800, 600
+
+# The screen the plate has to stand out against, and the plate itself: the two
+# colours src/notify.c draws with
+BACKGROUND = (0, 255, 0)
+PLATE = (0x1d, 0x20, 0x21)
+# The config's own timeout is much longer than the one the client asks for, so
+# the plate going away is the client's timeout being read and not a coincidence
+CONFIG = "background = #00ff00\nlayout = tile\nborder = 0\nnotify_timeout = 8000\n"
+
+# The middle of the top edge, where the plate goes: inside its top padding, above
+# the text
+PLATE_X = WIDTH // 2
+PLATE_Y = 28
+
+NAME = "org.freedesktop.Notifications"
+PATH = "/org/freedesktop/Notifications"
+
+
+def call(env, method, *arguments, timeout=20):
+    """One method call on this scenario's bus, and its reply as text."""
+    result = subprocess.run(
+        ["dbus-send", "--session", "--print-reply", "--type=method_call",
+         "--dest=" + NAME, PATH, NAME + "." + method] + list(arguments),
+        capture_output=True, text=True, env=env, timeout=timeout)
+    if result.returncode != 0:
+        raise fx.ScenarioError("dbus-send %s failed: %s"
+                               % (method, result.stderr.strip()))
+    return result.stdout
+
+
+def said(reply):
+    """The strings in a reply, in the order the reply has them."""
+    return re.findall(r'string "(.*)"', reply)
+
+
+def the_id(reply):
+    match = re.search(r"uint32 (\d+)", reply)
+    if match is None:
+        raise fx.ScenarioError("the reply has no id in it: %r" % reply)
+    return match.group(1)
+
+
+def frame(compositor):
+    compositor.ok("settle")
+    return compositor.dump("-")
+
+
+def plate_gone(compositor, what, limit=3.0):
+    """The plate leaves on its own or on request, and the screen is the
+    background again: polled, because the clock is the compositor's."""
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        if pixel(frame(compositor), PLATE_X, PLATE_Y) == BACKGROUND:
+            return
+        time.sleep(0.02)
+    raise fx.ScenarioError("%s: the plate is still on the screen" % what)
+
+
+def main():
+    for program in ("dbus-daemon", "dbus-send"):
+        if shutil.which(program) is None:
+            print("notify_dbus: skipped, %s is not on this machine" % program)
+            return
+
+    directory = tempfile.mkdtemp()
+    bus = subprocess.Popen(
+        ["dbus-daemon", "--session", "--nofork", "--print-address"],
+        stdout=subprocess.PIPE, text=True)
+    try:
+        address = bus.stdout.readline().strip()
+        if address == "":
+            raise fx.ScenarioError("dbus-daemon did not say its address")
+        env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address)
+
+        path = os.path.join(directory, "config")
+        with open(path, "w") as file:
+            file.write(CONFIG)
+        os.environ["WET_CONFIG"] = path
+
+        with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"],
+                           bus=address) as compositor:
+            if "org.freedesktop.Notifications on the session bus" not in \
+                    compositor.log_tail():
+                # A build without libdbus-1, or a name that was taken: the log
+                # is the whole of what this session loses, and the scenario has
+                # nothing to test
+                print("notify_dbus: skipped, the compositor did not take the "
+                      "name: %s" % compositor.log_tail().strip().splitlines()[-1])
+                return
+
+            info = said(call(env, "GetServerInformation"))
+            if info[:2] != ["wet", "wet-wm"]:
+                raise fx.ScenarioError("the server information is %r, expected "
+                                       "wet/wet-wm" % (info,))
+            capabilities = said(call(env, "GetCapabilities"))
+            if "body" not in capabilities:
+                raise fx.ScenarioError("the server does not offer body: %r"
+                                       % (capabilities,))
+            for offered in ("actions", "body-markup"):
+                if offered in capabilities:
+                    raise fx.ScenarioError("the server offers %r and does not "
+                                           "implement it" % offered)
+
+            # The background is the screen, and the plate is not on it yet
+            check_pixel(frame(compositor), PLATE_X, PLATE_Y,
+                        "the screen before the notification", BACKGROUND)
+
+            reply = call(env, "Notify", "string:dbus-send", "uint32:0",
+                         "string:", "string:hello from the bus", "string:",
+                         "array:string:", "dict:string:variant:", "int32:2000")
+            first = the_id(reply)
+            check_pixel(frame(compositor), PLATE_X, PLATE_Y,
+                        "the plate a notification raised", PLATE)
+            check_pixel(frame(compositor), WIDTH // 2, HEIGHT // 2,
+                        "the screen under the plate", BACKGROUND)
+
+            # The id it answered is how the client takes it back
+            call(env, "CloseNotification", "uint32:" + first)
+            plate_gone(compositor, "Closed")
+
+            # A short timeout is the client's, and the plate goes by itself
+            call(env, "Notify", "string:dbus-send", "uint32:0",
+                 "string:", "string:brief", "string:", "array:string:",
+                 "dict:string:variant:", "int32:300")
+            check_pixel(frame(compositor), PLATE_X, PLATE_Y,
+                        "the plate a brief notification raised", PLATE)
+            plate_gone(compositor, "Expired")
+
+        print("notify_dbus: a notification on the bus is the plate the channel "
+              "draws")
+    finally:
+        bus.terminate()
+        bus.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    sys.exit(fx.run("notify_dbus", main))

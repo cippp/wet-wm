@@ -222,7 +222,7 @@ if test_client != ''
 		'border_unfocused',
 		'frame_geometry', 'shoot', 'monitor_mode', 'popup_unconstrain', 'popup_submenu',
 		'layer_input', 'popup_panel', 'text_input_focus',
-		'layer_notification', 'maximize_early', 'float_ontop',
+		'layer_notification', 'notify_dbus', 'maximize_early', 'float_ontop',
 		'default_binds', 'shadow_options', 'send_follow', 'new_window',
 		'float_close', 'cursor_surface', 'state_maximize',
 		'input', 'monitor_description', 'monitor_position', 'placement']
