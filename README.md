@@ -46,6 +46,13 @@ nothing is listening on. What a bus is for is everything that is not a Wayland
 client of this compositor: `notify-send` and the notification daemon behind it,
 portals, and every service started by D-Bus activation.
 
+On that bus the compositor answers as the notification server —
+`org.freedesktop.Notifications`, so `notify-send` raises the same plate a `reload`
+error does. It is the name and not the bus that is optional: if another daemon
+already owns it, that daemon keeps the notifications and `wet` says so once and
+stays out, and `-Ddbus=disabled` never looks for libdbus-1 at all. The detail is
+in [`docs/wet-wm.md`](../docs/wet-wm.md), "The name on the session bus".
+
 So start the session with a bus, unless the shell you start `wet` from already
 has one. The launcher:
 
