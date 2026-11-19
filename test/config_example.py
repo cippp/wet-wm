@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`config.example` is every key with its default, and it has to stay readable.
+"""`config.example` is every key, and it has to stay readable.
 
 The file is what a person copies to `~/.config/wet/config`, so a key that was
 renamed, a duplicate binding, or a value the parser refuses would be the first
@@ -9,14 +9,23 @@ starts programs, and the picture in `background`, which nobody has), and
 starts the compositor with it: the log has to say the config was taken, and it
 has to say nothing about a line being refused or a key bound twice.
 
+The other half is the one a reader cannot: the file names every key the parser
+has, so a key added to the parser without a line here is caught — the file grows
+and this does not, and a person copying the shipped file would never learn the
+key exists. It is what the missing `new_window` was, and the check reads the key
+list from `--dump-config` instead of a list kept by hand: the compositor is the
+only one that knows its own keys.
+
 What it catches: a key the parser does not know (the file is refused, and the
-log says "keeping the defaults"), a value of the wrong shape, and a binding
+log says "keeping the defaults"), a value of the wrong shape, a binding
 written on two lines — which is a warning, not an error, and would go unnoticed
-without this.
+without this — and a key the file forgets.
 """
 
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -47,9 +56,79 @@ def example_lines(path):
     return "".join(keep)
 
 
+NUMBERED = ("workspace", "layout")
+
+
+def line_key(text):
+    """The key a config line names. A comment counts: the example documents most
+    of its keys with a commented line, a form a person uncomments. `bind[...]`
+    and `bind ..` are both `bind`, and `workspace 2` is the key `workspace`.
+    """
+    line = text.strip().lstrip("#").strip()
+    match = re.match(r"^([A-Za-z_]+)\[", line)
+    if match is not None:
+        return match.group(1)
+    words = line.split()
+    if not words:
+        return None
+    key = words[0]
+    if key in NUMBERED:
+        return key
+    return key.rstrip("=")
+
+
+def keys_of(lines):
+    keys = set()
+    for text in lines:
+        key = line_key(text)
+        if key:
+            keys.add(key)
+    return keys
+
+
+def compositor_keys():
+    """Every key `--dump-config` prints with no config at all, which is every key
+    the parser has.
+    """
+    # An empty config and not no config: without `$WET_CONFIG` the dump reads
+    # the machine's own file, and a missing one is an error
+    directory = tempfile.mkdtemp()
+    path = os.path.join(directory, "empty")
+    with open(path, "w") as file:
+        file.write("# nothing but the defaults\n")
+    environment = dict(os.environ)
+    environment["WET_CONFIG"] = path
+    result = subprocess.run([EXE, "--dump-config"], capture_output=True,
+                            text=True, env=environment, timeout=30)
+    shutil.rmtree(directory, ignore_errors=True)
+    if result.returncode != 0:
+        raise fx.ScenarioError("the dump of the defaults failed: %s"
+                               % result.stderr.strip())
+    # The dump's own header is comments, and `source:` is not a key
+    return keys_of([line for line in result.stdout.splitlines()
+                    if not line.startswith("#")])
+
+
+def check_every_key(example):
+    with open(example, "r") as file:
+        documented = keys_of(file.read().splitlines())
+    if len(documented) < 30:
+        # A parse that found nothing would pass the comparison below
+        raise fx.ScenarioError("only %d keys were read out of %s: %s"
+                               % (len(documented), example,
+                                  sorted(documented)))
+    missing = sorted(compositor_keys() - documented)
+    if missing:
+        raise fx.ScenarioError("the example has no line for %s"
+                               % ", ".join(missing))
+
+
 def main():
     if not os.path.exists(EXAMPLE):
         raise fx.ScenarioError("%s is missing" % os.path.abspath(EXAMPLE))
+
+    # Every key the parser has, before the file is looked at
+    check_every_key(EXAMPLE)
 
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
