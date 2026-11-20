@@ -54,6 +54,13 @@ notify_critical_text_color = #ebdbb2
 notify_icon_size = 24
 # icon_theme = Papirus
 
+# The program a notification's sound is played with, from the client's
+# `sound-file` (a path) or `sound-name` (a name in the freedesktop sound theme).
+# No line is the first player that is installed: canberra-gtk-play, pw-play,
+# paplay, aplay. No player at all is one line in the log and a silent
+# notification — the compositor is not an audio client and does not become one.
+# notify_sound_command = canberra-gtk-play
+
 # The font that message is drawn with, as fontconfig reads it (`fc-match` prints
 # the same string, resolved). No line is the one compiled in, monospace:size=12.
 # A pattern takes a family with a space in it, which is why this value is the rest

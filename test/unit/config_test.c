@@ -185,6 +185,7 @@ static void test_every_key(void) {
 		"notify_critical_text_color = #ffffff\n"
 		"notify_icon_size = 20\n"
 		"icon_theme = Papirus\n"
+		"notify_sound_command = pw-play\n"
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"
@@ -257,6 +258,8 @@ static void test_every_key(void) {
 			config.notify_critical_text_color == 0xffffffff);
 	CHECK("notify_icon_size", config.notify_icon_size == 20);
 	CHECK("icon_theme", strcmp(config.icon_theme, "Papirus") == 0);
+	CHECK("notify_sound_command",
+			strcmp(config.notify_sound_command, "pw-play") == 0);
 	CHECK("font, spaces and all", strcmp(config.font,
 			"DejaVu Sans Mono:style=Bold:size=12") == 0);
 	CHECK("repeat_delay", config.repeat_delay == 300);
@@ -284,6 +287,9 @@ static void test_every_key(void) {
 	 * empty name is what makes the reader look at GTK's setting */
 	CHECK("the default icon", plain.notify_icon_size == 24
 			&& plain.icon_theme[0] == '\0');
+	/* An empty player is "the first one installed", which is the behaviour the
+	 * sound module chooses — the config does not name one by default */
+	CHECK("the default player", plain.notify_sound_command[0] == '\0');
 	CHECK("exec", config.autostart_count == 1
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
@@ -576,6 +582,7 @@ static void test_dump_round_trip(void) {
 		"notify_critical_text_color = #ffffff\n"
 		"notify_icon_size = 20\n"
 		"icon_theme = Papirus\n"
+		"notify_sound_command = pw-play\n"
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"

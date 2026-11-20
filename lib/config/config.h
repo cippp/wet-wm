@@ -189,7 +189,7 @@ enum layout {
 };
 /* How many settings the key table declares. Only the parallel `origin` array
  * below is sized by it: the table is the count, and a row is one setting. */
-#define CONFIG_KEY_MAX 56
+#define CONFIG_KEY_MAX 61
 
 /* Where each value came from: the line in the file or the entry in the env
  * string, 0 when nothing named it and the compiled default stands. The dump
@@ -241,6 +241,9 @@ struct config {
 	// The icon on the plate, in device pixels: 0 is the effect off, as every
 	// other 0 is
 	int notify_icon_size;
+	// The player `sound-file`/`sound-name` are handed to. Empty is the first one
+	// that is installed (canberra-gtk-play, pw-play, paplay, aplay)
+	char notify_sound_command[PATH_MAX];
 	// The theme those icons come from. Empty is the desktop's own (GTK's
 	// setting, then `hicolor`)
 	char icon_theme[CURSOR_THEME];

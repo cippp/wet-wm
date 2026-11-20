@@ -127,6 +127,14 @@ static const struct key keys[] = {
 	// client sent: 0 is off, and the plate is text alone
 	{ "notify_icon_size", KEY_INT, offsetof(struct config, notify_icon_size), 0,
 			0, 128, 24, 0, "notify_icon_size = <px 0..128>", false, true },
+	// The program a notification's sound is played with. No line is the first
+	// player that is installed: a sound is a process the compositor starts and
+	// forgets, not an audio client it becomes
+	{ "notify_sound_command", KEY_STRING,
+			offsetof(struct config, notify_sound_command),
+			sizeof(((struct config *)0)->notify_sound_command), 0, 0, 0, 0,
+			"notify_sound_command = <program, a path or a name in $PATH>", false,
+			true },
 	// The theme those icons come from. No line is the desktop's own choice — the
 	// name GTK is set to, then `hicolor`
 	{ "icon_theme", KEY_STRING, offsetof(struct config, icon_theme),

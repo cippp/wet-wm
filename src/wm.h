@@ -668,6 +668,13 @@ struct wm {
 		// other way in, for `notify-send` and a bar (src/notify_dbus.c)
 		struct notify_bus *bus;
 	} notify;
+	// The players notifications started: the only children this compositor
+	// waits for, reaped by one signal source
+	struct {
+		pid_t pid[4];
+		bool warned;
+		struct wl_event_source *sigchld;
+	} sound;
 	// The X11 windows that are not clients: a menu, a tooltip, a drag icon, drawn
 	// where its program put it and above the windows. They are not windows in this
 	// WM's sense — no layout, no rules, no focus — but the pointer has to be able
@@ -1199,6 +1206,18 @@ enum notify_urgency {
 	NOTIFY_CRITICAL = 2,
 };
 
+/* What a client said about a message besides its text: the name it goes by
+ * (where the icon comes from) and the sound it asked for. A message of the WM's
+ * own has none of it, which is a NULL detail */
+struct notify_detail {
+	const char *app_id;
+	// `sound-file`: a file to play, and `sound-name`: a name in the freedesktop
+	// sound theme. Both is the file, and `suppress_sound` is neither
+	const char *sound_file;
+	const char *sound_name;
+	bool suppress_sound;
+};
+
 /* The toast: the WM saying something of its own, with a font if the build has
  * one. `notify_show()` replaces the message on screen and restarts the clock;
  * `notify_timeout = 0` makes it a log line only. `app_id` is the client's name
@@ -1207,7 +1226,15 @@ enum notify_urgency {
 bool notify_init(struct wm *wm);
 void notify_fini(struct wm *wm);
 void notify_show(struct wm *wm, const char *text, enum notify_urgency urgency,
-		const char *app_id);
+		const struct notify_detail *detail);
+
+/* The sound a message asked for, played by the player already on the machine:
+ * the config's `notify_sound_command`, or the first of canberra-gtk-play,
+ * pw-play, paplay and aplay. No player is a log line once and a silent
+ * notification, never a failed start */
+bool sound_init(struct wm *wm);
+void sound_fini(struct wm *wm);
+void sound_play(struct wm *wm, const char *file, const char *name);
 /* Off the screen now, and the clock with it: what a client on the bus asks for
  * with CloseNotification, and what the timer does when it fires */
 void notify_hide(struct wm *wm);

@@ -303,7 +303,8 @@ static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
 #endif
 
 void notify_show(struct wm *wm, const char *text,
-		enum notify_urgency urgency, const char *app_id) {
+		enum notify_urgency urgency, const struct notify_detail *detail) {
+	const char *app_id = detail != NULL ? detail->app_id : NULL;
 	// Nothing is drawn with the effect off, and the log line the caller wrote is
 	// all the message there is — the same as a build without a font
 	if (wm->config.notify_timeout == 0) {
@@ -346,6 +347,12 @@ void notify_show(struct wm *wm, const char *text,
 	if (wm->notify.timer != NULL) {
 		wl_event_source_timer_update(wm->notify.timer,
 			wm->config.notify_timeout);
+	}
+	// The sound is part of the message and not of the plate: it plays while
+	// the plate is up, and `suppress-sound` is a client asking for a silent
+	// notification
+	if (detail != NULL && !detail->suppress_sound) {
+		sound_play(wm, detail->sound_file, detail->sound_name);
 	}
 #endif
 }

@@ -135,6 +135,7 @@ sources = files(
 	'src/titlebar.c',
 	'src/text.c',
 	'src/notify_dbus.c',
+	'src/sound.c',
 	'src/protocols/clipboard.c',
 	'src/protocols/activation.c',
 	'src/protocols/cursor_shape.c',

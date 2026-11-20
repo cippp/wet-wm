@@ -219,6 +219,9 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	// from. The rest (the icon the client hands over, the sound) is not drawn
 	enum notify_urgency urgency = NOTIFY_NORMAL;
 	const char *desktop_entry = NULL;
+	const char *sound_file = NULL;
+	const char *sound_name = NULL;
+	bool suppress_sound = false;
 	dbus_message_iter_next(&arguments);
 	if (dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_ARRAY) {
 		DBusMessageIter hints;
@@ -245,6 +248,20 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 				const char *entry_name = NULL;
 				dbus_message_iter_get_basic(&value, &entry_name);
 				desktop_entry = entry_name;
+			} else if (key != NULL && strcmp(key, "sound-file") == 0
+					&& dbus_message_iter_get_arg_type(&value)
+						== DBUS_TYPE_STRING) {
+				dbus_message_iter_get_basic(&value, &sound_file);
+			} else if (key != NULL && strcmp(key, "sound-name") == 0
+					&& dbus_message_iter_get_arg_type(&value)
+						== DBUS_TYPE_STRING) {
+				dbus_message_iter_get_basic(&value, &sound_name);
+			} else if (key != NULL && strcmp(key, "suppress-sound") == 0
+					&& dbus_message_iter_get_arg_type(&value)
+						== DBUS_TYPE_BOOLEAN) {
+				dbus_bool_t silent = false;
+				dbus_message_iter_get_basic(&value, &silent);
+				suppress_sound = silent;
 			}
 			if (!dbus_message_iter_next(&hints)) {
 				break;
@@ -281,7 +298,13 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	dbus_message_iter_append_basic(&array, DBUS_TYPE_UINT32, &id);
 	notify_bus_send(bus, reply);
 
-	notify_show(wm, text, urgency, app_id);
+	struct notify_detail detail = {
+		.app_id = app_id,
+		.sound_file = sound_file,
+		.sound_name = sound_name,
+		.suppress_sound = suppress_sound,
+	};
+	notify_show(wm, text, urgency, &detail);
 	// The clock the client asked for, instead of the config's: 0 is a message
 	// that stays until something closes it, and a negative one leaves the
 	// default in place

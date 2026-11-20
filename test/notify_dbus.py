@@ -119,6 +119,25 @@ def frame(compositor):
     return compositor.dump("-")
 
 
+def sound_log(path, want, limit=3.0):
+    """The player that was started, and what it was started with: the script the
+    config names writes its argv to a file, so a sound is a line in a file and
+    the test needs no audio device."""
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        if os.path.exists(path):
+            with open(path) as file:
+                if want in file.read():
+                    return
+        time.sleep(0.02)
+    seen = ""
+    if os.path.exists(path):
+        with open(path) as file:
+            seen = file.read()
+    raise fx.ScenarioError("the player was not started with %r: %r"
+                           % (want, seen))
+
+
 def plate_has(image, colour):
     """Whether the plate's band has a pixel of `colour` in it: where the icon is
     depends on how wide the plate came out, and a scan does not care."""
@@ -157,9 +176,24 @@ def main():
         env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address)
 
         path = os.path.join(directory, "config")
-        with open(path, "w") as file:
-            file.write(CONFIG)
         os.environ["WET_CONFIG"] = path
+
+        # The players a notification starts, as scripts that write their argv
+        # to a file: one named like canberra (flags and a sound name) and one
+        # like everything else (a file). Nothing touches an audio device
+        sound = os.path.join(directory, "sound")
+        canberra = os.path.join(directory, "canberra-gtk-play")
+        plain = os.path.join(directory, "plain-player")
+        for program in (canberra, plain):
+            with open(program, "w") as file:
+                file.write("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> %s\n" % sound)
+            os.chmod(program, 0o755)
+
+        def write_config(command):
+            with open(path, "w") as file:
+                file.write(CONFIG + "notify_sound_command = %s\n" % command)
+
+        write_config(canberra)
 
         # A theme and a desktop entry of the scenario's own, in XDG's own
         # place: the icon is #ff00ff, a colour nothing else draws, so "the
@@ -345,6 +379,50 @@ def main():
                 raise fx.ScenarioError("an entry whose Icon= has an extension "
                                        "draws no icon")
             plate_gone(compositor, "icon by file name", limit=4.0)
+
+            # The sound a client asks for by name: canberra's own spelling, a
+            # flag and the theme's name
+            call(env, "Notify", "string:dbus-send", "uint32:0", "string:",
+                 "string:with a sound name", "string:", "array:string:",
+                 "dict:string:variant:sound-name,string:dialog-warning",
+                 "int32:2500")
+            sound_log(sound, "-i dialog-warning")
+            plate_gone(compositor, "sound name", limit=4.0)
+
+            # The player a file needs: a plain program and the path as its only
+            # argument
+            write_config(plain)
+            compositor.ok("reload")
+            beep = os.path.join(directory, "beep.oga")
+            call(env, "Notify", "string:dbus-send", "uint32:0", "string:",
+                 "string:with a sound file", "string:", "array:string:",
+                 "dict:string:variant:sound-file,string:" + beep, "int32:2500")
+            sound_log(sound, beep)
+            plate_gone(compositor, "sound file", limit=4.0)
+
+            # `suppress-sound` is a client asking for silence, and a client that
+            # asks for a sound the session cannot play is still a plate
+            before = open(sound).read()
+            call(env, "Notify", "string:dbus-send", "uint32:0", "string:",
+                 "string:a silent notification", "string:", "array:string:",
+                 "dict:string:variant:sound-file,string:" + beep
+                 + ",suppress-sound,boolean:true", "int32:2500")
+            time.sleep(0.5)
+            if open(sound).read() != before:
+                raise fx.ScenarioError("suppress-sound still started a player")
+            plate_gone(compositor, "suppressed sound", limit=4.0)
+
+            write_config("/nonexistent/wet-no-player")
+            compositor.ok("reload")
+            call(env, "Notify", "string:dbus-send", "uint32:0", "string:",
+                 "string:no player on this machine", "string:", "array:string:",
+                 "dict:string:variant:sound-file,string:" + beep, "int32:2500")
+            check_pixel(frame(compositor), PLATE_X, PLATE_Y,
+                        "the plate of a message with no player to play it",
+                        PLATE)
+            if open(sound).read() != before:
+                raise fx.ScenarioError("a player that does not exist still ran")
+            plate_gone(compositor, "no player", limit=4.0)
 
             # ...and a client the theme knows nothing about is a plate without
             # a picture, with its message still drawn

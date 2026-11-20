@@ -72,6 +72,7 @@ void wm_fini(struct wm *wm) {
 	notify_bus_fini(wm);
 	// Before the scene goes, which is what its tree and its timer belong to
 	notify_fini(wm);
+	sound_fini(wm);
 	control_destroy(wm->control);
 	if (wm->cursor_mgr != NULL) {
 		wlr_xcursor_manager_destroy(wm->cursor_mgr);
@@ -352,6 +353,9 @@ int main(int argc, char **argv) {
 		wlr_log(WLR_INFO, "wet: no text for messages (built without fcft, or no "
 			"font matches)");
 	}
+	// The players the notifications start, and the one signal source that
+	// reaps them
+	sound_init(&wm);
 	// The bus a notification arrives on, if this session has one and no daemon
 	// already answers for the name: the log line is the whole of what a session
 	// without either loses
