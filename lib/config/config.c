@@ -306,7 +306,8 @@ static const struct key keys[] = {
 			true },
 	{ "rule", KEY_RULE, 0, 0, 0, 0, 0, 0,
 			"rule = <app_id|*> \"<title|*>\" [float|tile] "
-			"[workspace <n>]", false, true },
+			"[workspace <n>] [titlebar <none|float|all>] [tiled_first]",
+			false, true },
 };
 
 _Static_assert(sizeof(keys) / sizeof(keys[0]) <= CONFIG_KEY_MAX,
@@ -1509,6 +1510,7 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		struct rule rule = {
 			.floating = -1,
 			.workspace = 0,
+			.titlebar = -1,
 		};
 		if (strcmp(tokens[0], "*") != 0) {
 			if (strlen(tokens[0]) >= RULE_APP_ID) {
@@ -1532,9 +1534,21 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 					&& i + 1 < count) {
 				good = parse_int(tokens[++i], 1, WORKSPACES,
 						&rule.workspace);
+			} else if (strcmp(tokens[i], "titlebar") == 0
+					&& i + 1 < count) {
+				enum titlebar titlebar;
+				good = titlebar_from_name(tokens[++i], &titlebar);
+				rule.titlebar = titlebar;
+			} else if (strcmp(tokens[i], "tiled_first") == 0) {
+				rule.tiled_first = true;
 			} else {
 				good = false;
 			}
+		}
+		// Two answers to the same question, and no order that would make one
+		// of them the sensible one: the file is refused and says so
+		if (good && rule.tiled_first && rule.floating >= 0) {
+			good = false;
 		}
 		if (!good) {
 			break;
@@ -2079,6 +2093,14 @@ void config_dump(const struct config *config,
 				if (rule->workspace > 0) {
 					fprintf(out, " workspace %d",
 							rule->workspace);
+				}
+				if (rule->titlebar >= 0) {
+					fprintf(out, " titlebar %s",
+							titlebar_to_name(
+									(enum titlebar)rule->titlebar));
+				}
+				if (rule->tiled_first) {
+					fprintf(out, " tiled_first");
 				}
 				fprintf(out, "\n");
 			}

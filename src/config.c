@@ -225,6 +225,9 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// it: a reload changes what the next window gets, not the one on screen
 	memcpy(wm->rules, config->rules, sizeof(wm->rules));
 	wm->rules_count = config->rules_count;
+	// The id that held a `tiled_first` place means nothing against the new list:
+	// the places are counted again from the windows that map after the reload
+	memset(wm->rule_first, 0, sizeof(wm->rule_first));
 	// The file's `monitor` lines go into the same list the channel writes, so a
 	// line and a `monitor off` are one state: the panel stays dark across a
 	// replug, and `monitor on` is what takes its name out. A name the file no

@@ -316,6 +316,12 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	struct wlr_surface *mapped_surface = client_surface(client);
 	wlr_log(WLR_DEBUG, "wet: client %d mapped (%dx%d)", client->id,
 		mapped_surface->current.width, mapped_surface->current.height);
+	// The size it asked for, before the layout configures it: a rule that only
+	// arrives with the title and takes it out of the layout gives it back
+	client->wanted = (struct wlr_box){
+		.width = mapped_surface->current.width,
+		.height = mapped_surface->current.height,
+	};
 	client->mapped = true;
 	// A window a bar can see, from the moment it is on screen
 	foreign_toplevel_add(client);
@@ -651,6 +657,13 @@ static void client_destroy(struct client *client) {
 
 	wl_list_remove(&client->focus_link);
 	wl_list_remove(&client->link);
+	// The one tiled place a `tiled_first` rule gave it comes free: the next
+	// window of that app takes the layout, as the first one did
+	for (int i = 0; i < wm->rules_count; i++) {
+		if (wm->rule_first[i] == client->id) {
+			wm->rule_first[i] = 0;
+		}
+	}
 	if (was_master && successor != NULL) {
 		wl_list_remove(&successor->link);
 		wl_list_insert(&wm->clients, &successor->link);
@@ -785,6 +798,8 @@ void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	client->pid = 0;
 	// No button under the pointer yet: 0 would be the close button lit
 	client->titlebar_hover = -1;
+	// The file's `titlebar`, until a rule says otherwise for this window
+	client->titlebar_rule = -1;
 	// Opaque, or quiet at once when the session is already in the theater mode
 	client->opacity = client_opacity_target(client);
 	if (toplevel->base->surface->resource != NULL) {
@@ -1101,6 +1116,7 @@ static void x11_client_create(struct wm *wm, struct wlr_xwayland_surface *xs) {
 	client->id = ++wm->next_client_id;
 	client->x11 = xs;
 	client->titlebar_hover = -1;
+	client->titlebar_rule = -1;
 	client->opacity = client_opacity_target(client);
 	// The window's own process, from _NET_WM_PID: the Wayland client behind an
 	// X11 surface is Xwayland, so the surface's credentials name one process for

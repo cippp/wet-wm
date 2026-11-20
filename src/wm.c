@@ -723,14 +723,26 @@ void workspace_move(struct wm *wm, struct client *client, int index) {
  * the title, in the app's own case, which is dwl's choice and the one that lets
  * `firefox "Private Browsing"` catch "Private Browsing — Mozilla Firefox".
  *
+ * `tiled_first` asks about the windows of an app and not about the one in front
+ * of it: the first one to match takes the layout and the later ones float, which
+ * is the question a browser — one app_id for its normal window, its private one
+ * and its developer tools — asks and a title rule cannot answer for a page whose
+ * title changes. The tiled place is a client id in the WM (rule_first), so it
+ * comes free again when that window dies.
+ *
  * Called at map and, while the title is still missing, on the title's arrival:
  * a rule that matched on a title has nothing left to wait for, and a window that
- * merely changed its title afterwards is left where the person put it. */
+ * merely changed its title afterwards is left where the person put it. A rule
+ * that arrives that late still has to be carried out on a window that is already
+ * drawn: a float that only flips the flag leaves the window in its tile until
+ * something else arranges, which is a window that floats "after you switch
+ * workspace" and not when its title arrives. */
 void rules_apply(struct wm *wm, struct client *client) {
 	const char *app_id = client_app_id(client);
 	const char *title = client_title(client);
 	int floating = -1;
 	int workspace = 0;
+	int titlebar = -1;
 	bool title_matched = false;
 
 	for (int i = 0; i < wm->rules_count; i++) {
@@ -748,6 +760,19 @@ void rules_apply(struct wm *wm, struct client *client) {
 		if (rule->floating >= 0) {
 			floating = rule->floating;
 		}
+		if (rule->tiled_first) {
+			if (wm->rule_first[i] == client->id) {
+				floating = 0;
+			} else if (wm->rule_first[i] == 0) {
+				wm->rule_first[i] = client->id;
+				floating = 0;
+			} else {
+				floating = 1;
+			}
+		}
+		if (rule->titlebar >= 0) {
+			titlebar = rule->titlebar;
+		}
 		if (rule->workspace > 0) {
 			workspace = rule->workspace;
 		}
@@ -756,8 +781,11 @@ void rules_apply(struct wm *wm, struct client *client) {
 	if (title_matched) {
 		client->rules_pending = false;
 	}
+	bool floating_changed = false;
+	bool titlebar_changed = false;
 	if (floating >= 0 && (bool)floating != client->floating) {
 		client->floating = floating != 0;
+		floating_changed = true;
 		if (client->floating) {
 			// Out of the layout, so nothing is adjacent to it any more (see
 			// toggle_floating())
@@ -766,8 +794,29 @@ void rules_apply(struct wm *wm, struct client *client) {
 			client->snapped = false;
 		}
 	}
+	if (titlebar >= 0 && titlebar != client->titlebar_rule) {
+		client->titlebar_rule = titlebar;
+		titlebar_changed = true;
+	}
 	if (workspace > 0 && workspace != client->workspace) {
 		workspace_move(wm, client, workspace);
+	}
+	// A window that is already on screen and is changed by a title that arrived
+	// late: the flag alone leaves it where it was drawn, so the layout and the
+	// decorations get the news now and not at the next switch of workspace. A
+	// window that leaves the layout this way gets back the size it asked for at
+	// map — the tile's box is the layout's answer, and a float that keeps it is
+	// a window two thirds of the screen wide for no reason — while a float loosened
+	// by hand keeps its box, which is what Super+f has always done
+	if (client->mapped && (floating_changed || titlebar_changed)) {
+		if (floating_changed && client->floating
+				&& client->wanted.width > 0 && client->wanted.height > 0) {
+			client_set_size(client, client->wanted.width,
+					client->wanted.height);
+		}
+		arrange(wm);
+		client_apply_effects(client);
+		effects_refresh_frames(wm);
 	}
 }
 

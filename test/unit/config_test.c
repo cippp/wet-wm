@@ -193,7 +193,8 @@ static void test_every_key(void) {
 		"bind alt+return = spawn foot\n"
 		"bind alt+n = workspace 2\n"
 		"bind alt+shift+n = sendfollow 3\n"
-		"rule = firefox \"Private Browsing\" float workspace 3\n";
+		"rule = firefox \"Private Browsing\" float workspace 3\n"
+		"rule = firefox * titlebar none tiled_first\n";
 
 	char err[256] = "";
 	struct warnings warnings = {0};
@@ -285,11 +286,19 @@ static void test_every_key(void) {
 	CHECK("a screen with no line has no rule",
 			monitor_rules_find(&config.monitor_rules, "HDMI-A-2", NULL)
 			== NULL);
-	CHECK("a rule", config.rules_count == 1
+	CHECK("a rule", config.rules_count == 2
 			&& strcmp(config.rules[0].app_id, "firefox") == 0
 			&& strcmp(config.rules[0].title, "Private Browsing") == 0
 			&& config.rules[0].floating == 1
-			&& config.rules[0].workspace == 3);
+			&& config.rules[0].workspace == 3
+			&& config.rules[0].titlebar == -1
+			&& !config.rules[0].tiled_first);
+	CHECK("a rule that names the bar and the first window",
+			strcmp(config.rules[1].app_id, "firefox") == 0
+			&& config.rules[1].title[0] == '\0'
+			&& config.rules[1].floating == -1
+			&& config.rules[1].titlebar == TITLEBAR_NONE
+			&& config.rules[1].tiled_first);
 	CHECK("no warnings for a file that is right", warnings.count == 0);
 
 	/* The two bindings the file names are in, and the defaults moved onto `alt`:
@@ -545,7 +554,8 @@ static void test_dump_round_trip(void) {
 		"monitor = eDP-1 off\n"
 		"monitor = \"U2720Q\" 2560x1440 scale 1.25 pos 2560,0\n"
 		"bind alt+return = spawn foot -e sh\n"
-		"rule = firefox \"Private Browsing\" float workspace 3\n";
+		"rule = firefox \"Private Browsing\" float workspace 3\n"
+		"rule = firefox * titlebar none tiled_first\n";
 	struct config parsed;
 	char err[256] = "";
 	if (!parse_inline(text, &parsed, err, sizeof(err), NULL)) {

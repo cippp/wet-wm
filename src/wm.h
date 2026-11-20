@@ -189,6 +189,14 @@ struct client {
 	// changes its title on every page, and re-applying them would drag a window
 	// the person moved back to where the rule wanted it
 	bool rules_pending;
+	// The size the client gave itself when it mapped, before the layout
+	// configured it: the tiled place takes it away, and a rule that only arrives
+	// with the title gives it back when it floats the window
+	struct wlr_box wanted;
+	// The `titlebar` a rule gave this window, -1 for the file's own: a bar is a
+	// decoration of the window, and a browser's own windows may want different
+	// answers from the one global setting
+	int titlebar_rule;
 	// Maximized or fullscreen, asked by the user (Super+Shift+m / +f) or by the
 	// client (xdg_toplevel.set_maximized / set_fullscreen). `restore` is the box
 	// that goes with `previous_state`: the geometry to put back on the way out
@@ -600,6 +608,11 @@ struct wm {
 	// reason to walk the file again
 	struct rule rules[MAX_RULES];
 	int rules_count;
+	// For each `tiled_first` rule, the client id that took its one tiled place,
+	// 0 when nobody has: the window that floats because another one already
+	// took it is what the rule is for, and the place comes free again when that
+	// window dies (client_destroy())
+	int rule_first[MAX_RULES];
 	// The WM's modifier held, from the keyboard's modifiers: a drag needs it, and
 	// the device path reads it from the same place a keybinding does
 	bool mod_held;

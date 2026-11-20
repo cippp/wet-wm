@@ -26,7 +26,8 @@ EXE = os.path.abspath(sys.argv[1])
 ENTRIES = ("gaps=8;WM[snap]=4;layout 2=monocle;workspace 3=web;mod=alt;"
            "bind[Super+Return]=spawn foot;blur=2 6;"
            "background=contain ~/pictures/wall.jpg;exec=foot;"
-           "rule=firefox \"Private Browsing\" float workspace 3")
+           "rule=firefox \"Private Browsing\" float workspace 3;"
+           "rule=firefox * titlebar none tiled_first")
 
 WANT = [
     "gaps = 8",
@@ -39,6 +40,7 @@ WANT = [
     "background = contain ~/pictures/wall.jpg",
     "exec = foot",
     "rule = firefox \"Private Browsing\" float workspace 3",
+    "rule = firefox \"*\" titlebar none tiled_first",
 ]
 
 

@@ -371,16 +371,28 @@ shot_dir = ~/Pictures
 # monitor = eDP-1 1920x1200 scale 1.5
 
 # What a window gets, by what it says about itself: `rule = <app_id> "<title>"`
-# and then the actions, `float` or `tile` and `workspace <1..9>`. Both halves of
-# the match are substrings, and `*` is "anything" in either place — the title
-# is what tells Firefox's windows apart, since all of them say `firefox` as
-# their app_id. A rule that says nothing about floating or the workspace leaves
-# that alone, the rules apply in this order, and the last one that speaks wins
-# (a window is on exactly one workspace here, so there is nothing to add up).
-# `float` keeps the size the client gave itself, out of the layout; a window
-# with no matching rule is tiled on the workspace it was started on.
+# and then the actions, `float` or `tile`, `workspace <1..9>`, `titlebar
+# <none|float|all>` and `tiled_first`. Both halves of the match are substrings,
+# and `*` is "anything" in either place — the title is what tells Firefox's
+# windows apart, since all of them say `firefox` as their app_id. A rule that
+# says nothing about floating or the workspace leaves that alone, the rules
+# apply in this order, and the last one that speaks wins (a window is on exactly
+# one workspace here, so there is nothing to add up). `float` keeps the size the
+# client gave itself, out of the layout; a window with no matching rule is tiled
+# on the workspace it was started on.
+#
+# `titlebar` is this window's answer instead of the file's: `none` takes the
+# bar away, `all` gives one to a tiled window too, `float` is a bar only on a
+# window that is out of the layout.
+#
+# `tiled_first` is for one app_id with several windows — a browser, whose normal
+# window, private one and developer tools all say the same name. The first
+# window that matches takes the layout and every later one floats, and the place
+# comes free again when that window closes. It is a float answer of its own, so
+# it cannot share a line with `float` or `tile`.
 # rule = firefox "Private Browsing" workspace 4
-# rule = firefox "Developer Tools" float
+# rule = firefox "Developer Tools" float titlebar none
+# rule = firefox * tiled_first
 # rule = mpv * float
 
 # Programs that start with the compositor, one per line, in this order. They run

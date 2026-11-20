@@ -31,11 +31,13 @@
  * `smart_border` and a border of 0 do not take it away. */
 int client_titlebar(struct client *client) {
 	struct wm *wm = client->wm;
-	if (wm->titlebar == TITLEBAR_NONE
+	enum titlebar titlebar = client->titlebar_rule >= 0
+		? (enum titlebar)client->titlebar_rule : wm->titlebar;
+	if (titlebar == TITLEBAR_NONE
 			|| client->state == WINDOW_FULLSCREEN) {
 		return 0;
 	}
-	if (wm->titlebar == TITLEBAR_FLOAT && !client->floating) {
+	if (titlebar == TITLEBAR_FLOAT && !client->floating) {
 		return 0;
 	}
 	if (wm->titlebar_height > 0) {

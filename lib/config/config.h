@@ -206,12 +206,22 @@ struct config_origin {
  * anything (the file writes `*`), `floating` -1 and `workspace` 0 mean the rule
  * says nothing about that; the rules are applied in the order the file gives
  * them and the last one that speaks wins, which for a window on exactly one
- * workspace is the only thing "the last one" can mean. */
+ * workspace is the only thing "the last one" can mean.
+ *
+ * `tiled_first` is the one answer that is about the windows of an app and not
+ * about the one in front of it: the first window that matches takes the layout
+ * and every later one floats, which is the question a browser with one app_id
+ * for all its windows asks. It sets the float answer itself, so a line that says
+ * both it and `float`/`tile` is refused. */
 struct rule {
 	char app_id[RULE_APP_ID];
 	char title[RULE_TITLE];
 	int floating;
 	int workspace;
+	// -1 is "the file's `titlebar`", which is what a rule that says nothing
+	// gets; the rest are the enum's values
+	int titlebar;
+	bool tiled_first;
 };
 
 struct config {
