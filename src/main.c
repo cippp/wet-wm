@@ -237,7 +237,8 @@ int main(int argc, char **argv) {
 	wm.popup_wait = -1;
 	// Solid green, as the rect this replaced was: a scenario that wants a
 	// backdrop with something to blur asks for the checker
-	wm.background = (struct background){ .cell = 0, .a = 0x00ff00, .b = 0xffffff };
+	wm.background = (struct background){ .cell = 0, .a = 0xff00ff00,
+		.b = 0xffffffff };
 	wm.background_set = true;
 	wm.border_width = BORDER_WIDTH;
 	// dwl's numbers: the master column is 55% of the width and holds one window,

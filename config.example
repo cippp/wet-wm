@@ -84,7 +84,10 @@ new_window = master
 
 # The backdrop under everything: one key, four kinds.
 #
-# A colour, as #RRGGBB (the hash is optional; the default is #00ff00);
+# A colour, as #RRGGBB (the hash is optional; the default is #00ff00), or
+# #RRGGBBAA with an alpha as its last two digits — the alpha is the last pair,
+# as in CSS, and what it draws is that colour blended premultiplied over what is
+# under it, so #44444480 is half transparent grey;
 # `checker <cell> <a> <b>`, the pattern the scenarios measure;
 # `gradient <angle> <a> <b>`, the angle CSS's (clockwise, 0 pointing up); or a
 # path to a picture, `.png`, `.jpg` or `.jpeg` (which need the decoders:
@@ -180,7 +183,7 @@ blur = 2 4
 blur_cache = 0
 
 # The focused window's border as a gradient instead of one colour: the angle in
-# degrees and the two stops, #RRGGBB. The angle is CSS's — 0 runs from the bottom
+# degrees and the two stops, #RRGGBB or #RRGGBBAA. The angle is CSS's — 0 runs from the bottom
 # of the window to the top, 90 from its left to its right — and `gradient_from`
 # is the colour the ramp starts on, `gradient_to` the one it ends on. `off`, the
 # default, keeps the solid ring.

@@ -24,7 +24,7 @@
 /* Between the bar's left edge and the first letter */
 #define TITLEBAR_TEXT_PAD 8
 /* The focused border's colour, as `effects.c` draws it: the bar is the ring */
-#define TITLEBAR_FOCUS 0x005478
+#define TITLEBAR_FOCUS 0xff005478
 
 /* Whether this window gets a bar at all, and how tall it is: the answer every
  * piece of geometry in this file and in place_client() starts from. A fullscreen
@@ -165,7 +165,9 @@ static void titlebar_button_appearance(struct wm *wm, int index, bool hovered,
 }
 
 /* The two buttons at the right end: close first, then max, which puts close at
- * the corner where every bar a person has used puts it */
+ * the corner where every bar a person has used puts it. They are built with the
+ * colour the pointer left them in: the bar is rebuilt on every commit of its
+ * window, and a window under a held button is a window that keeps drawing */
 static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 	struct wm *wm = client->wm;
 	int side = button_side(box.height);
@@ -176,7 +178,8 @@ static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 			break;
 		}
 		float colour[4];
-		titlebar_button_appearance(wm, i, false, colour);
+		titlebar_button_appearance(wm, i, client->titlebar_hover == i,
+			colour);
 		client->titlebar_button[i] = wlr_scene_rect_create(client->group,
 			side, side, colour);
 		if (client->titlebar_button[i] != NULL) {
@@ -219,7 +222,6 @@ void client_titlebar_build(struct client *client) {
 		}
 	}
 
-	client->titlebar_hover = -1;
 	titlebar_build_buttons(client, box);
 
 	// The text node exists even before there is a title: the name may arrive

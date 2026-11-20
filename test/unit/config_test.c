@@ -161,6 +161,9 @@ static void test_every_key(void) {
 		"float_ontop = 1\n"
 		"shadow_color = #112233\n"
 		"shadow_focus_color = #445566\n"
+		/* The last two digits are the alpha, and the dump writes them back in
+		 * the same place: a translucent border survives a reload */
+		"border_unfocused = #11223344\n"
 		"shadow_tiled = 0\n"
 		"shadow_layers = 1\n"
 		"new_window = bottom\n"
@@ -213,16 +216,16 @@ static void test_every_key(void) {
 	CHECK("blur_cache", config.blur_cache);
 	CHECK("gradient", config.gradient
 			&& config.gradient_angle > 44.9f && config.gradient_angle < 45.1f);
-	CHECK("gradient_from", config.gradient_from == 0x112233);
-	CHECK("gradient_to", config.gradient_to == 0x445566);
+	CHECK("gradient_from", config.gradient_from == 0xff112233);
+	CHECK("gradient_to", config.gradient_to == 0xff445566);
 	CHECK("background, a colour", config.background.kind == BACKGROUND_SOLID
-			&& config.background.a == 0x1e1e2e);
+			&& config.background.a == 0xff1e1e2e);
 	CHECK("animations", config.animations_ms == 120);
 	CHECK("mod", config.mod_key == WLR_MODIFIER_ALT);
 	CHECK("default_binds off", !config.default_binds);
 	CHECK("float_ontop", config.float_ontop);
-	CHECK("shadow_color", config.shadow_color == 0x112233);
-	CHECK("shadow_focus_color", config.shadow_focus_color == 0x445566);
+	CHECK("shadow_color", config.shadow_color == 0xff112233);
+	CHECK("shadow_focus_color", config.shadow_focus_color == 0xff445566);
 	CHECK("shadow_tiled off", !config.shadow_tiled);
 	CHECK("shadow_layers", config.shadow_layers);
 	CHECK("new_window", config.new_window == NEW_WINDOW_BOTTOM);
@@ -337,31 +340,32 @@ static void test_background_key(void) {
 		int cell;
 	} cases[] = {
 		{ "background = #123456\n", "a colour", BACKGROUND_SOLID,
-				BACKGROUND_COVER, "", 0x123456, 0, 0 },
+				BACKGROUND_COVER, "", 0xff123456, 0, 0 },
 		{ "background = checker 8 112233 445566\n", "a checker",
-				BACKGROUND_CHECKER, BACKGROUND_COVER, "", 0x112233, 0x445566, 8 },
+				BACKGROUND_CHECKER, BACKGROUND_COVER, "", 0xff112233, 0xff445566, 8 },
 		// The form the dump writes, which is the one a person writes too: the
 		// `#` of a colour is not part of a number, so `%x` never read it
 		{ "background = checker 8 #112233 #445566\n", "a checker with its "
 				"colours as #RRGGBB", BACKGROUND_CHECKER, BACKGROUND_COVER, "",
-				0x112233, 0x445566, 8 },
+				0xff112233, 0xff445566, 8 },
 		{ "background = gradient 90 000000 ffffff\n", "a gradient",
-				BACKGROUND_GRADIENT, BACKGROUND_COVER, "", 0, 0xffffff, 0 },
+				BACKGROUND_GRADIENT, BACKGROUND_COVER, "", 0xff000000,
+				0xffffffff, 0 },
 		{ "background = /tmp/wall.png\n", "a bare path, which is cover",
-				BACKGROUND_IMAGE, BACKGROUND_COVER, "/tmp/wall.png", 0x00ff00,
+				BACKGROUND_IMAGE, BACKGROUND_COVER, "/tmp/wall.png", 0xff00ff00,
 				0, 0 },
 		{ "background = cover /tmp/wall.png\n", "cover",
-				BACKGROUND_IMAGE, BACKGROUND_COVER, "/tmp/wall.png", 0x00ff00,
+				BACKGROUND_IMAGE, BACKGROUND_COVER, "/tmp/wall.png", 0xff00ff00,
 				0, 0 },
 		{ "background = contain /tmp/wall.png\n", "contain",
-				BACKGROUND_IMAGE, BACKGROUND_CONTAIN, "/tmp/wall.png", 0x00ff00,
+				BACKGROUND_IMAGE, BACKGROUND_CONTAIN, "/tmp/wall.png", 0xff00ff00,
 				0, 0 },
 		{ "background = stretch /tmp/wall.jpg\n", "stretch",
-				BACKGROUND_IMAGE, BACKGROUND_STRETCH, "/tmp/wall.jpg", 0x00ff00,
+				BACKGROUND_IMAGE, BACKGROUND_STRETCH, "/tmp/wall.jpg", 0xff00ff00,
 				0, 0 },
 		{ "background = tile ~/wall.jpeg\n", "tile, and `~` kept for the "
 				"decode to expand", BACKGROUND_IMAGE, BACKGROUND_TILE,
-				"~/wall.jpeg", 0x00ff00, 0, 0 },
+				"~/wall.jpeg", 0xff00ff00, 0, 0 },
 	};
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -513,6 +517,9 @@ static void test_dump_round_trip(void) {
 		"float_ontop = 1\n"
 		"shadow_color = #112233\n"
 		"shadow_focus_color = #445566\n"
+		/* The last two digits are the alpha, and the dump writes them back in
+		 * the same place: a translucent border survives a reload */
+		"border_unfocused = #11223344\n"
 		"shadow_tiled = 0\n"
 		"shadow_layers = 1\n"
 		"new_window = bottom\n"
@@ -558,6 +565,10 @@ static void test_dump_round_trip(void) {
 			&& strstr(dumped, "# source: $WET_CONFIG") != NULL);
 	CHECK("the dump says which line a key came from", dumped != NULL
 			&& strstr(dumped, "# line 1") != NULL);
+	CHECK("an alpha is the last two digits of a colour",
+			parsed.border_unfocused == 0x44112233);
+	CHECK("a translucent colour is dumped with its alpha", dumped != NULL
+			&& strstr(dumped, "border_unfocused = #11223344") != NULL);
 
 	struct config again;
 	err[0] = '\0';

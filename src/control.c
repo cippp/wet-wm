@@ -717,15 +717,22 @@ void cmd_output_scale(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-/* Parses a #RRGGBB (the # is optional) into XRGB8888. */
+/* Parses a #RRGGBB or #RRGGBBAA (the # is optional) into 0xAARRGGBB, the way
+ * the config file reads one: the alpha is the last two digits, and six digits
+ * are opaque. */
 bool parse_rgb(const char *text, uint32_t *out) {
 	const char *digits = text[0] == '#' ? text + 1 : text;
-	char *end = NULL;
-	unsigned long value = strtoul(digits, &end, 16);
-	if (*digits == '\0' || (end != NULL && *end != '\0') || value > 0xffffff) {
+	size_t len = strlen(digits);
+	if (len != 6 && len != 8) {
 		return false;
 	}
-	*out = (uint32_t)value;
+	char *end = NULL;
+	unsigned long value = strtoul(digits, &end, 16);
+	if (end == NULL || *end != '\0') {
+		return false;
+	}
+	*out = len == 6 ? (uint32_t)value | 0xff000000
+		: (uint32_t)((value & 0xff) << 24 | value >> 8);
 	return true;
 }
 

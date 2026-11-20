@@ -20,7 +20,9 @@ What the scenario asserts, one property each:
   one place and not two;
 * the two buttons are at the right end, close last, in the colours the file
   gives them — held back at rest, and the one under the pointer is the colour
-  itself;
+  itself, which a rebuild of the bar does not take back;
+* a colour with an alpha is read as `#RRGGBBAA` and drawn blended with what is
+  under it, the scene's premultiplied way;
 * the title is drawn: after a rename the bar holds pixels that are neither its
   background nor a button's, and the rename arrives without the window drawing
   again — the bar is not waiting for the next commit to notice;
@@ -42,10 +44,8 @@ Mutations caught: the bar drawn over the window instead of above it (the
 window's first row would be the bar's colour); the bar's colour not following
 the focus (an unfocused window's bar is still the focused one); the strip not
 being a handle (the drag moves nothing); the double click ignored (the window
-stays `normal`); the band left out (the window keeps its width); the close
-button wired to nothing; the bar left for a resize after the float key; a button
-that keeps its full colour with no pointer on
-it; a button that never takes its colour under the pointer; the height read from
+stays `normal`); the band left out (the window keeps its width); the closebutton wired to nothing; the bar left for a resize after the float key; a button
+that keeps its full colour with no pointer on it; a button that never takes its colour under the pointer; a rebuild that forgets the pointer; the alpha read as part of the colour instead of the top byte; the height read from
 the font instead of the file; and `none` still drawing a bar.
 
 Not covered: the resize cursor. The fixture has no cursor to draw, and the
@@ -222,6 +222,21 @@ def main():
         check_pixel(image, max[0], max[1], "max while close is hovered",
                     want=rest(MAX))
 
+        # A window that keeps drawing has its bar rebuilt around the pointer —
+        # a corner change here stands in for the commits a terminal makes while
+        # the button is held — and the button under the pointer stays lit:
+        # a rebuild is not the pointer leaving
+        compositor.ok("corner_radii 6 6 6 6")
+        image = frame(compositor)
+        check_pixel(image, close[0], close[1], "close under the pointer, reborn",
+                    want=CLOSE)
+        check_pixel(image, max[0], max[1], "max while close is hovered, reborn",
+                    want=rest(MAX))
+        compositor.ok("corner_radii 0 0 0 0")
+        image = frame(compositor)
+        check_pixel(image, close[0], close[1], "close after the second rebuild",
+                    want=CLOSE)
+
         # ...and it gives it back when it leaves, which is the whole hover
         compositor.ok("pointer_motion %d %d" % (WIN_X + 150, WIN_Y + 100))
         image = frame(compositor)
@@ -396,6 +411,28 @@ def main():
                     "the bar of a window that was just floated", want=FOCUSED)
         check_pixel(image, WIN_X + 150, WIN_Y + 2,
                     "the window under that bar", want=BLUE)
+
+    # A translucent colour: `#RRGGBBAA` is read with the alpha last, and what it
+    # draws is that colour blended with what is under it — the scene blends
+    # premultiplied, so half of #444444 over the green backdrop is the colour
+    # with the backdrop showing through, not a brighter grey
+    with open(path, "w") as file:
+        file.write(CONFIG % ("float", BAR)
+                   + "border_unfocused = #44444480\n")
+    os.environ["WET_CONFIG"] = path
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.spawn_client("%s --size %dx%d --color ff0000"
+                                % (CLIENT, WIN_W, WIN_H), control=True)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("move 1 %d %d" % (WIN_X, WIN_Y))
+        compositor.spawn_client("%s --size 200x150 --color 0000ff"
+                                % CLIENT, control=True)
+        compositor.ok("wait_mapped 2")
+        compositor.ok("move 2 500 300")
+        image = frame(compositor)
+        check_pixel(image, WIN_X + 150, WIN_Y - BAR // 2,
+                    "a translucent bar over the backdrop",
+                    want=(34, 161, 34))
 
     print("titlebar: the bar above a float, its buttons and the band around it")
     return 0

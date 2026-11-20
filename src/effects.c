@@ -80,13 +80,17 @@ static float color_channel(uint32_t color, int shift) {
 	return (float)((color >> shift) & 0xff) / 255.0f;
 }
 
-/* A config colour as the four floats the renderer takes: a shadow's, and the
- * resting border's */
+/* A colour as the scene wants it: 0xAARRGGBB in, premultiplied floats out. The
+ * alpha is the file's `#RRGGBBAA` last two digits (0xff when it named six), and
+ * the scene blends premultiplied, so the channels are scaled by it here — a
+ * colour that is only transparent in its alpha byte would be added over what is
+ * under it, brightening instead of fading. */
 void color_rgba(uint32_t color, float out[4]) {
-	out[0] = color_channel(color, 16);
-	out[1] = color_channel(color, 8);
-	out[2] = color_channel(color, 0);
-	out[3] = 1.0f;
+	float alpha = color_channel(color, 24);
+	out[0] = color_channel(color, 16) * alpha;
+	out[1] = color_channel(color, 8) * alpha;
+	out[2] = color_channel(color, 0) * alpha;
+	out[3] = alpha;
 }
 
 /* The shadow a window has: `shadow_color`, or `shadow_focus_color` while it is

@@ -159,10 +159,11 @@ static const struct key keys[] = {
 	// icon set is a decision not taken, and two colours read at a glance
 	{ "titlebar_close_color", KEY_COLOR,
 			offsetof(struct config, titlebar_close_color), 0, 0, 0,
-			0xc05050, 0, "titlebar_close_color = <#RRGGBB>", false, true },
+			0xffc05050, 0, "titlebar_close_color = <#RRGGBB[AA]>", false,
+			true },
 	{ "titlebar_max_color", KEY_COLOR,
 			offsetof(struct config, titlebar_max_color), 0, 0, 0,
-			0x4f9d5a, 0, "titlebar_max_color = <#RRGGBB>", false, true },
+			0xff4f9d5a, 0, "titlebar_max_color = <#RRGGBB[AA]>", false, true },
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
 			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
 			"cursor_theme = <name, a word>", false, true },
@@ -212,10 +213,10 @@ static const struct key keys[] = {
 	// focus; blue is what this compositor has always drawn, and the pair is what
 	// makes the focus readable without looking at the border
 	{ "shadow_color", KEY_COLOR, offsetof(struct config, shadow_color), 0, 0,
-			0, 0x0000ff, 0, "shadow_color = <#RRGGBB>", false, true },
+			0, 0xff0000ff, 0, "shadow_color = <#RRGGBB[AA]>", false, true },
 	{ "shadow_focus_color", KEY_COLOR,
-			offsetof(struct config, shadow_focus_color), 0, 0, 0, 0x0000ff, 0,
-			"shadow_focus_color = <#RRGGBB>", false, true },
+			offsetof(struct config, shadow_focus_color), 0, 0, 0, 0xff0000ff, 0,
+			"shadow_focus_color = <#RRGGBB[AA]>", false, true },
 	// A shadow under a tiled window: on, because the ring and the shadow are what
 	// say a window is a window and not a hole in the tiling. Off, the grid is
 	// flat and only what floats has a shadow
@@ -237,14 +238,15 @@ static const struct key keys[] = {
 			offsetof(struct config, gradient_angle), 0, 360, 0, 45,
 			"gradient = off|<degrees 0..360>", false, true },
 	{ "gradient_from", KEY_COLOR, offsetof(struct config, gradient_from), 0,
-			0, 0, 0x005577, 0, "gradient_from = <#RRGGBB>", false, true },
+			0, 0, 0xff005577, 0, "gradient_from = <#RRGGBB[AA]>", false, true },
 	{ "gradient_to", KEY_COLOR, offsetof(struct config, gradient_to), 0, 0,
-			0, 0x444444, 0, "gradient_to = <#RRGGBB>", false, true },
+			0, 0xff444444, 0, "gradient_to = <#RRGGBB[AA]>", false, true },
 	// The ring on a window that does not have the focus: the same grey the
 	// gradient's resting stop has, because it is the colour the border already
 	// had, and one colour is all this side of the focus needs
 	{ "border_unfocused", KEY_COLOR, offsetof(struct config, border_unfocused), 0,
-			0, 0, 0x444444, 0, "border_unfocused = <#RRGGBB>", false, true },
+			0, 0, 0xff444444, 0, "border_unfocused = <#RRGGBB[AA]>", false,
+			true },
 	// What the ring goes around. `extents` is the default and what this
 	// compositor has always done: the client's own CSD frame stays inside the
 	// ring. `geometry` is for a client that insets its window inside a surface
@@ -268,9 +270,10 @@ static const struct key keys[] = {
 	// had, and a file that names another colour, a checker, a gradient or a
 	// picture is what a person wants instead
 	{ "background", KEY_BACKGROUND, offsetof(struct config, background), 0, 0,
-			0, 0x00ff00, 0,
-			"background = <#RRGGBB> | checker <cell 1..512> <#RRGGBB> "
-			"<#RRGGBB> | gradient <degrees 0..360> <#RRGGBB> <#RRGGBB> | "
+			0, 0xff00ff00, 0,
+			"background = <#RRGGBB[AA]> | checker <cell 1..512> "
+			"<#RRGGBB[AA]> <#RRGGBB[AA]> | gradient <degrees 0..360> "
+			"<#RRGGBB[AA]> <#RRGGBB[AA]> | "
 			"<cover|contain|stretch|tile> <picture>", false, true },
 	{ "animations", KEY_INT, offsetof(struct config, animations_ms), 0, 0,
 			10000, 0, 0, "animations = <ms 0..10000>", false, true },
@@ -926,15 +929,23 @@ static bool looks_like_path(const char *value) {
 
 /* A colour as a person writes it, `#RRGGBB`, or `RRGGBB` like the control
  * channel's commands: the one number a backdrop, a gradient's stops and a
- * border's colour are written in. */
+ * border's colour are written in. `#RRGGBBAA` — or `RRGGBBAA` — carries an alpha
+ * too, and the alpha is the *last* two digits, the way CSS and every other file
+ * a person has written says it; the number itself is kept as 0xAARRGGBB, since
+ * that is the byte the renderer reads. Six digits are an opaque colour. */
 static bool parse_color(const char *text, uint32_t *out) {
 	const char *digits = *text == '#' ? text + 1 : text;
-	char *end = NULL;
-	unsigned long color = strtoul(digits, &end, 16);
-	if (*digits == '\0' || end == NULL || *end != '\0' || color > 0xffffff) {
+	size_t len = strlen(digits);
+	if (len != 6 && len != 8) {
 		return false;
 	}
-	*out = (uint32_t)color;
+	char *end = NULL;
+	unsigned long color = strtoul(digits, &end, 16);
+	if (end == NULL || *end != '\0') {
+		return false;
+	}
+	*out = len == 6 ? (uint32_t)color | 0xff000000
+		: (uint32_t)((color & 0xff) << 24 | color >> 8);
 	return true;
 }
 
@@ -1803,6 +1814,17 @@ static void dump_origin(FILE *out, const struct config *config,
 	}
 }
 
+/* A colour back in the file's own syntax: six digits when it is opaque, eight
+ * when it has an alpha, which is the order parse_color() reads. Almost every
+ * line is the six-digit one. */
+static void dump_color(FILE *out, uint32_t colour) {
+	if ((colour >> 24) == 0xff) {
+		fprintf(out, "#%06x", colour & 0xffffff);
+	} else {
+		fprintf(out, "#%06x%02x", colour & 0xffffff, colour >> 24);
+	}
+}
+
 void config_dump(const struct config *config,
 		const struct config_location *location, FILE *out) {
 	fprintf(out, "# wet: the config as it is in effect\n");
@@ -1836,8 +1858,9 @@ void config_dump(const struct config *config,
 			break;
 		case KEY_COLOR:
 			dump_origin(out, config, key);
-			fprintf(out, "%s = #%06x\n", key->name,
-					*(const uint32_t *)(base + key->offset));
+			fprintf(out, "%s = ", key->name);
+			dump_color(out, *(const uint32_t *)(base + key->offset));
+			fprintf(out, "\n");
 			break;
 		case KEY_MODIFIERS: {
 			char mods[64] = "";
@@ -1933,20 +1956,25 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			switch (config->background.kind) {
 			case BACKGROUND_SOLID:
-				fprintf(out, "background = #%06x\n",
-						config->background.a);
+				fprintf(out, "background = ");
+				dump_color(out, config->background.a);
+				fprintf(out, "\n");
 				break;
 			case BACKGROUND_CHECKER:
-				fprintf(out, "background = checker %d #%06x #%06x\n",
-						config->background.cell,
-						config->background.a,
-						config->background.b);
+				fprintf(out, "background = checker %d ",
+						config->background.cell);
+				dump_color(out, config->background.a);
+				fprintf(out, " ");
+				dump_color(out, config->background.b);
+				fprintf(out, "\n");
 				break;
 			case BACKGROUND_GRADIENT:
-				fprintf(out, "background = gradient %g #%06x #%06x\n",
-						(double)config->background.angle,
-						config->background.a,
-						config->background.b);
+				fprintf(out, "background = gradient %g ",
+						(double)config->background.angle);
+				dump_color(out, config->background.a);
+				fprintf(out, " ");
+				dump_color(out, config->background.b);
+				fprintf(out, "\n");
 				break;
 			case BACKGROUND_IMAGE:
 				fprintf(out, "background = %s %s\n",

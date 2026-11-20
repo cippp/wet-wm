@@ -247,7 +247,7 @@ static void settings_effective(struct wm *wm, struct config *effective) {
 		// screen, so that is what it says
 		memset(&effective->background, 0, sizeof(effective->background));
 		effective->background.kind = BACKGROUND_SOLID;
-		effective->background.a = 0x000000;
+		effective->background.a = 0xff000000;
 	}
 }
 

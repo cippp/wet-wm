@@ -244,7 +244,6 @@ static void snap_finish(struct wm *wm, struct client *client) {
 	client->snap_box = (struct wlr_box){ .x = client->group->node.x,
 		.y = client->group->node.y, .width = surface->current.width,
 		.height = surface->current.height };
-	snap_box_into_output(wm, client, &client->snap_box);
 	client->snapped = true;
 	client_set_position(client, box.x + border, box.y + border + title);
 	client_set_size(client, width, height);
@@ -254,15 +253,38 @@ static void snap_finish(struct wm *wm, struct client *client) {
 	}
 }
 
-/* A snapped window comes back to the box it had before the snap: the drag that
- * starts is of a floating window, and the half it covers belongs to the snap. */
-static void snap_release(struct client *client) {
+/* A snapped window comes back to the size it had before the snap, and where the
+ * pointer is: the corner it had is the one the drag that snapped it went past,
+ * so putting it back there hands back a window the pointer is not on. The
+ * pointer keeps the share of the window it has — a fifth in from the left, say —
+ * so the window comes back around it instead of jumping. The box is then pulled
+ * onto the output, because the share of a window dragged past an edge can still
+ * be off screen. */
+static void snap_release(struct wm *wm, struct client *client) {
 	if (client == NULL || !client->snapped) {
 		return;
 	}
 	client->snapped = false;
-	client_set_position(client, client->snap_box.x, client->snap_box.y);
-	client_set_size(client, client->snap_box.width, client->snap_box.height);
+	struct wlr_surface *surface = client_surface(client);
+	int x = client->group->node.x;
+	int y = client->group->node.y;
+	int width = surface->current.width;
+	int height = surface->current.height;
+	int restored_x = client->snap_box.x;
+	int restored_y = client->snap_box.y;
+	if (width > 0 && height > 0) {
+		double share_x = (wm->pointer_x - x) / (double)width;
+		double share_y = (wm->pointer_y - y) / (double)height;
+		share_x = share_x < 0 ? 0 : (share_x > 1 ? 1 : share_x);
+		share_y = share_y < 0 ? 0 : (share_y > 1 ? 1 : share_y);
+		restored_x = (int)(wm->pointer_x - share_x * client->snap_box.width);
+		restored_y = (int)(wm->pointer_y - share_y * client->snap_box.height);
+	}
+	struct wlr_box box = { .x = restored_x, .y = restored_y,
+		.width = client->snap_box.width, .height = client->snap_box.height };
+	snap_box_into_output(wm, client, &box);
+	client_set_position(client, box.x, box.y);
+	client_set_size(client, box.width, box.height);
 }
 
 /* The drag itself, once the window and the box it started from are known: the
@@ -274,11 +296,13 @@ static void start_drag(struct wm *wm, struct client *client, struct wlr_box geo,
 	// It is out of the layout from this press on, so it is not tiled any more:
 	// the same tell as Super+f, and the configure that next resizes it says so
 	client_set_tiled(client, false);
-	// A snapped window is dragged as the floating window it was: the box it had
-	// before the snap is where the drag starts from
+	// A snapped window is dragged as the floating window it was: it comes back to
+	// the size it had, around the pointer, and the drag starts from there
 	if (client->snapped) {
-		snap_release(client);
-		geo = client->snap_box;
+		snap_release(wm, client);
+		geo = (struct wlr_box){ .x = client->group->node.x,
+			.y = client->group->node.y, .width = client->snap_box.width,
+			.height = client->snap_box.height };
 	}
 	wm->grabbed = client;
 	wm->grab_geo = geo;
