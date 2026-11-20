@@ -474,6 +474,10 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 			client->has_effect_object = has_effect;
 			client_apply_effects(client);
 		}
+		// The corners follow what the buffers are, and a commit can change that
+		// without changing the box: the first buffer arrives, a subsurface
+		// appears, the client moves its window inside its surface
+		client_apply_corner_radii(client);
 	}
 	// A carded window that draws again has a new picture, so the card follows
 	// it: an overview shows what the window draws, not the frame it had when

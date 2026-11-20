@@ -1154,6 +1154,7 @@ void notify_preferred_scale(struct wm *wm, struct wlr_surface *surface);
 struct wlr_box client_box(struct client *client);
 struct wlr_box client_frame_box(struct client *client);
 void client_apply_effects(struct client *client);
+void client_apply_corner_radii(struct client *client);
 void effects_refresh_frames(struct wm *wm);
 uint32_t wm_border_focus(struct wm *wm);
 void client_paint_titlebar(struct client *client);

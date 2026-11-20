@@ -21,9 +21,58 @@ static void frame_colour(struct client *client, uint32_t colour,
 // compositor can assert its numbers on the other. `shadow_color` is the key that
 // names another colour.
 
+/* The radii a window's buffers are given: the corners of the window's own box,
+ * and only those. Every buffer of the tree used to get all four, which rounds
+ * the corners of a subsurface that sits *inside* the window — a notch of the
+ * parent at the corner of a video or a toolbar, which is a shape the client did
+ * not ask for. The radius belongs to the window's outer edge, and a buffer takes
+ * a corner's radius only when it reaches both edges of that corner; the other
+ * way round, a client that draws its title bar in a subsurface above its buffer
+ * has the window's top corners in the subsurface, where they belong, and the
+ * buffer under it is square there.
+ *
+ * `box` is in the coordinates of the tree being walked, which for a window is
+ * its surface's: the xdg geometry, whose origin is where the window starts. */
+struct corner_source {
+	struct fx_corner_radii radii;
+	struct wlr_box box;
+};
+
+static void set_all_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
+		void *data) {
+	wlr_scene_buffer_set_corner_radii(buffer,
+		*(const struct fx_corner_radii *)data);
+}
+
 void set_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
 		void *data) {
-	wlr_scene_buffer_set_corner_radii(buffer, *(const struct fx_corner_radii *)data);
+	const struct corner_source *source = data;
+	int width = buffer->dst_width > 0 ? buffer->dst_width
+		: buffer->buffer != NULL ? buffer->buffer->width : 0;
+	int height = buffer->dst_height > 0 ? buffer->dst_height
+		: buffer->buffer != NULL ? buffer->buffer->height : 0;
+	if (width <= 0 || height <= 0) {
+		// Nothing to place: the radii are the window's, as they always were
+		wlr_scene_buffer_set_corner_radii(buffer, source->radii);
+		return;
+	}
+	const struct wlr_box *box = &source->box;
+	bool left = sx <= box->x;
+	bool right = sx + width >= box->x + box->width;
+	bool top = sy <= box->y;
+	bool bottom = sy + height >= box->y + box->height;
+	wlr_scene_buffer_set_corner_radii(buffer, corner_radii_new(
+		top && left ? source->radii.top_left : 0,
+		top && right ? source->radii.top_right : 0,
+		bottom && right ? source->radii.bottom_right : 0,
+		bottom && left ? source->radii.bottom_left : 0));
+}
+
+/* The radii for every buffer of one tree, and the box the radii belong to */
+static void apply_corner_radii(struct wlr_scene_tree *tree, struct wlr_box box,
+		struct fx_corner_radii radii) {
+	struct corner_source source = { .radii = radii, .box = box };
+	wlr_scene_node_for_each_buffer(&tree->node, set_corner_radii, &source);
 }
 
 /* A window at less than full strength: every buffer of its surface's tree is
@@ -405,6 +454,36 @@ struct wlr_box client_frame_box(struct client *client) {
 	return frame;
 }
 
+/* The corners of the window's buffers, and nothing else: the radii the current
+ * state and the config ask for, given to the buffers that reach the window's
+ * edges. A commit can change that without changing the window's box — a client's
+ * first buffer arrives after the map, a subsurface appears, `--geometry` moves
+ * the box inside the surface — so this also runs on every commit of a mapped
+ * window, where it costs a walk and, unless the corners changed, no damage. */
+void client_apply_corner_radii(struct client *client) {
+	struct wm *wm = client->wm;
+	struct fx_corner_radii radii = client->state == WINDOW_NORMAL
+		&& client_decorated(client) ? wm->corner_radii
+		: (struct fx_corner_radii){0};
+	// The window's box in the tree's coordinates: the walk starts at the surface
+	// tree, whose own node sits at (-geometry.x, -geometry.y) (see
+	// scene_xdg_surface_update_position()), so the box always begins at the
+	// tree's origin and is as big as the window geometry — the buffers inside
+	// land where the window is, title bar in a subsurface above it included
+	// An X11 window has no xdg toplevel: its surface is the whole window
+	struct wlr_box box = {0};
+	if (client->toplevel != NULL) {
+		box = client->toplevel->base->geometry;
+	}
+	struct wlr_surface *surface = client_surface(client);
+	if (box.width <= 0 || box.height <= 0) {
+		box = (struct wlr_box){ .width = surface->current.width,
+			.height = surface->current.height };
+	}
+	box.x = box.y = 0;
+	apply_corner_radii(client->scene_tree, box, radii);
+}
+
 void client_apply_effects(struct client *client) {
 	struct wm *wm = client->wm;
 	struct wlr_surface *surface = client_surface(client);
@@ -570,8 +649,7 @@ void client_apply_effects(struct client *client) {
 	client->effect_box = box;
 	client_paint_border(client);
 
-	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_corner_radii,
-		&radii);
+	client_apply_corner_radii(client);
 	client_opacity_apply(client);
 
 	// The window is created before the effects, so it has to stay on top
@@ -704,8 +782,11 @@ void layer_surface_apply_effects(struct layer_surface *layer_surface) {
 	struct wm *wm = layer_surface->wm;
 	struct fx_corner_radii corners = layer_corner_radii(wm, layer_surface);
 
+	// A layer surface takes the radii as they come: it is one surface the client
+	// gives the size of, and the boxes in it are the client's own content.
+	// `layer_corner_radii()` already says which of its corners touch the screen
 	wlr_scene_node_for_each_buffer(&layer_surface->scene_layer->tree->node,
-		set_corner_radii, &corners);
+		set_all_corner_radii, &corners);
 
 	// A shadow only under the surfaces that are above the windows: a background
 	// layer surface is the wallpaper, and a shadow around it is a line along the
