@@ -20,7 +20,9 @@ What the scenario asserts, one property each:
 * the key bound to `theater` is the same toggle;
 * the ramp: half of a 1000 ms move from 100% to 40% is 70%, so the window is
   three quarters of each with the scene's premultiplied way;
-* `theater = 1` in the file starts the session in the mode.
+* `theater = 1` in the file starts the session in the mode;
+* with `opacity_effects = 1`, the ring of a quiet window is quiet too, while the
+  focused one's stays opaque.
 
 Mutations caught: the mode on every window and not only the quiet ones (the
 focused window dims too); the target read once and never again (the toggle does
@@ -129,6 +131,24 @@ def main():
         image = frame(compositor)
         check_pixel(image, ONE_X + 150, ONE_Y + 100,
                     "and again turns it off", want=RED)
+
+    # `opacity_effects = 1`: the frame goes down with the window, so the ring
+    # of a quiet window is the resting grey at 40% over the backdrop — the same
+    # strength the window's buffers are drawn at, not the file's `opacity`
+    with open(path, "w") as file:
+        file.write((CONFIG % (0, 0)).replace("border = 0", "border = 4")
+                   + "opacity_effects = 1\n")
+    os.environ["WET_CONFIG"] = path
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        spawn_two(compositor)
+        compositor.ok("theater 1")
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "the quiet window", want=QUIET)
+        check_pixel(image, ONE_X - 2, ONE_Y + 100,
+                    "its ring goes down with it", want=(27, 180, 27))
+        check_pixel(image, TWO_X - 2, TWO_Y + 100,
+                    "the focused ring stays opaque", want=(0, 84, 120))
 
     # The ramp: the clock is pinned before the windows map, so the open
     # animation (the same `animations`) is over by the time the mode is turned

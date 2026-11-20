@@ -226,6 +226,9 @@ void client_opacity_focus(struct client *client) {
 	if (client->blur != NULL) {
 		wlr_scene_node_set_enabled(&client->blur->node, target >= 1.0f);
 	}
+	// A frame that follows its window is painted with the strength it is heading
+	// for, so the ring does not wait for the next focus change to notice
+	client_paint_border(client);
 }
 
 /* The theater mode, on or off: every window is told the new target and the ramps

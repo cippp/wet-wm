@@ -1133,6 +1133,7 @@ void client_apply_effects(struct client *client);
 void effects_refresh_frames(struct wm *wm);
 uint32_t wm_border_focus(struct wm *wm);
 void client_paint_titlebar(struct client *client);
+void client_paint_border(struct client *client);
 float client_opacity_target(struct client *client);
 void client_opacity_apply(struct client *client);
 

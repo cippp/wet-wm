@@ -16,7 +16,7 @@ option(
 	'wallpaper',
 	type: 'feature',
 	value: 'auto',
-	description: 'PNG decoder for a background picture (auto: use libpng when it is found; disabled: a colour, a checker or a gradient only, and no libpng in the build)',
+	description: 'Picture decoders for a background: libpng for .png, libjpeg-turbo for .jpg and .jpeg (auto: each is used when it is found; disabled: a colour, a checker or a gradient only, and neither library in the build)',
 )
 
 option(

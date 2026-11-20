@@ -11,8 +11,9 @@
  * over the window is painted with the same one, so the two cannot drift apart. */
 #define BORDER_FOCUSED 0xff005478
 
-static float frame_alpha(struct wm *wm);
-static void frame_colour(struct wm *wm, uint32_t colour, float out[4]);
+static float frame_alpha(struct client *client);
+static void frame_colour(struct client *client, uint32_t colour,
+		float out[4]);
 // The backdrop defaults to #00ff00 (see struct background for the pattern a
 // scenario can ask for instead). The shadow is blue by default, like dwl's test
 // configuration, for the reason it is blue there: over a green background only
@@ -138,7 +139,7 @@ static void client_paint_shadow(struct client *client) {
 	uint32_t color = client->id == client->wm->focused
 		? client->wm->shadow_focus_color : client->wm->shadow_color;
 	float rgba[4];
-	frame_colour(client->wm, color, rgba);
+	frame_colour(client, color, rgba);
 	wlr_scene_shadow_set_color(client->shadow, rgba);
 }
 
@@ -151,17 +152,18 @@ uint32_t wm_border_focus(struct wm *wm) {
 
 /* How much of the ring, the bar and the shadow is drawn: a window at less than
  * full strength takes them with it when `opacity_effects` asks for that, and
- * leaves them opaque otherwise */
-static float frame_alpha(struct wm *wm) {
-	return wm->opacity_effects ? (float)wm->opacity / 100.0f : 1.0f;
+ * leaves them opaque otherwise. The strength is the window's own target and not
+ * the file's number, so the theater mode dims the frame of a window it dims */
+static float frame_alpha(struct client *client) {
+	return client->wm->opacity_effects ? client_opacity_target(client) : 1.0f;
 }
 
 /* A frame colour in the scene's terms: the alpha the window's strength asks for,
  * and the channels already scaled by it, because the scene blends premultiplied
  * — an alpha on its own would add the full colour and brighten what is under it */
-static void frame_colour(struct wm *wm, uint32_t colour, float out[4]) {
+static void frame_colour(struct client *client, uint32_t colour, float out[4]) {
 	color_rgba(colour, out);
-	float alpha = frame_alpha(wm);
+	float alpha = frame_alpha(client);
 	for (int i = 0; i < 3; i++) {
 		out[i] *= alpha;
 	}
@@ -179,7 +181,7 @@ static void frame_colour(struct wm *wm, uint32_t colour, float out[4]) {
 static void frame_set_gradient(struct client *client,
 		struct wlr_scene_rect *rect) {
 	struct wm *wm = client->wm;
-	float alpha = frame_alpha(wm);
+	float alpha = frame_alpha(client);
 	const float colors[8] = {
 		color_channel(wm->gradient_from, 16) * alpha,
 		color_channel(wm->gradient_from, 8) * alpha,
@@ -221,8 +223,8 @@ void client_paint_titlebar(struct client *client) {
 		return;
 	}
 	float colour[4];
-	frame_colour(wm, focused ? wm_border_focus(wm) : wm->border_unfocused,
-		colour);
+	frame_colour(client, focused ? wm_border_focus(wm)
+		: wm->border_unfocused, colour);
 	wlr_scene_rect_set_color(client->titlebar, colour);
 }
 
@@ -239,7 +241,7 @@ void client_paint_border(struct client *client) {
 		}
 	} else {
 		float colour[4];
-		frame_colour(wm, focused ? wm_border_focus(wm)
+		frame_colour(client, focused ? wm_border_focus(wm)
 			: wm->border_unfocused, colour);
 		for (int i = 0; i < client->border_count; i++) {
 			wlr_scene_rect_set_color(client->border[i], colour);
