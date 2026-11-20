@@ -231,6 +231,13 @@ struct config {
 	// How long the toast stays on screen, in ms. 0 is the effect switched off:
 	// nothing is drawn and the message is only logged
 	int notify_timeout;
+	// The plate and its letters, for an ordinary message and for one a client
+	// marked as critical (`urgency = 2` on the bus): a colour with an alpha, so a
+	// translucent plate is the last two digits
+	uint32_t notify_color;
+	uint32_t notify_text_color;
+	uint32_t notify_critical_color;
+	uint32_t notify_critical_text_color;
 	// The font the WM's own messages are drawn with, as an fcft/fontconfig
 	// pattern. Empty is the one compiled in, which is what a file that says
 	// nothing gets

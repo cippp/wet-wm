@@ -375,7 +375,7 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
 	if (location.text[0] == '\0') {
 		snprintf(err, errlen, "no config: $WET_CONFIG and "
 			"$XDG_CONFIG_HOME are empty");
-		notify_show(wm, err);
+		notify_show(wm, err, NOTIFY_NORMAL);
 		return false;
 	}
 	if (!location.inline_text) {
@@ -389,7 +389,7 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
 		// the compositor was started from is behind the windows by then. Both
 		// callers — the key and the channel — go through here, so the message
 		// is in one place
-		notify_show(wm, err);
+		notify_show(wm, err, NOTIFY_NORMAL);
 		return false;
 	}
 	warnings_log(&warnings);

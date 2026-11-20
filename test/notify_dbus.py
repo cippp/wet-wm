@@ -22,6 +22,9 @@ One property each:
   comes back as `ActionInvoked`, and the plate goes. `actions` is the capability
   a browser reads before it sends anything at all.
 
+* a `urgency` of 2 is the plate in the config's critical colour, while 0 and 1
+  are the ordinary one: the hint is read, not ignored.
+
 The last phase is a real client (`notify-send`, which is libnotify's own tool and
 so the shape a browser sends) rather than `dbus-send`, whose hints dictionary is
 empty and which no program does.
@@ -58,9 +61,13 @@ WIDTH, HEIGHT = 800, 600
 # colours src/notify.c draws with
 BACKGROUND = (0, 255, 0)
 PLATE = (0x1d, 0x20, 0x21)
+# ...and the plate of a message a client marked critical. The config below sets
+# it to a colour nothing else draws, so the key is read and not a constant
+CRITICAL = (0x33, 0x66, 0x99)
 # The config's own timeout is much longer than the one the client asks for, so
 # the plate going away is the client's timeout being read and not a coincidence
-CONFIG = "background = #00ff00\nlayout = tile\nborder = 0\nnotify_timeout = 8000\n"
+CONFIG = ("background = #00ff00\nlayout = tile\nborder = 0\n"
+          "notify_timeout = 8000\nnotify_critical_color = #336699\n")
 
 # The middle of the top edge, where the plate goes: inside its top padding, above
 # the text
@@ -237,6 +244,25 @@ def main():
                 check_pixel(frame(compositor), PLATE_X, PLATE_Y,
                             "the plate a libnotify client raised", PLATE)
                 plate_gone(compositor, "libnotify", limit=4.0)
+
+                # The hint that changes the plate: `urgency` is a byte, and 2 is
+                # the one a person must not miss. 0 and 1 are the ordinary
+                # colours — the same pixels, not a different shade
+                for urgency, want, what in (("low", PLATE, "a low-urgency"),
+                                            ("critical", CRITICAL,
+                                             "a critical")):
+                    sent = subprocess.run(
+                        ["notify-send", "-a", "firefox", "-u", urgency,
+                         "-t", "2500", "libnotify", "the urgency hint"],
+                        capture_output=True, text=True, env=env, timeout=20)
+                    if sent.returncode != 0:
+                        raise fx.ScenarioError(
+                            "notify-send -u %s failed: %s"
+                            % (urgency, sent.stderr.strip()))
+                    check_pixel(frame(compositor), PLATE_X, PLATE_Y,
+                                "the plate %s notification raised" % what,
+                                want)
+                    plate_gone(compositor, "urgency", limit=4.0)
 
         print("notify_dbus: a notification on the bus is the plate the channel "
               "draws")

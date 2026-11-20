@@ -106,6 +106,23 @@ static const struct key keys[] = {
 	// the effect off, as every other 0 is
 	{ "notify_timeout", KEY_INT, offsetof(struct config, notify_timeout), 0, 0,
 			60000, 4000, 0, "notify_timeout = <ms 0..60000>", false, true },
+	// The plate a message is drawn on, and its letters — a dark plate and light
+	// letters are what every toast looks like, so the file that says nothing
+	// keeps them. `urgency = 2` on the bus is the one a person must not miss:
+	// the same plate in the close button's red, by default, so a critical
+	// message is red without a line of config
+	{ "notify_color", KEY_COLOR, offsetof(struct config, notify_color), 0, 0,
+			0, 0xff1d2021, 0, "notify_color = <#RRGGBB[AA]>", false, true },
+	{ "notify_text_color", KEY_COLOR,
+			offsetof(struct config, notify_text_color), 0, 0, 0,
+			0xffebdbb2, 0, "notify_text_color = <#RRGGBB[AA]>", false, true },
+	{ "notify_critical_color", KEY_COLOR,
+			offsetof(struct config, notify_critical_color), 0, 0, 0,
+			0xffc05050, 0, "notify_critical_color = <#RRGGBB[AA]>", false, true },
+	{ "notify_critical_text_color", KEY_COLOR,
+			offsetof(struct config, notify_critical_text_color), 0, 0, 0,
+			0xffebdbb2, 0, "notify_critical_text_color = <#RRGGBB[AA]>", false,
+			true },
 	// The font the toast is drawn with, as fontconfig reads it (`fc-match`
 	// prints the same string, resolved). No line is the one compiled in, which
 	// is why this stays empty rather than naming it here

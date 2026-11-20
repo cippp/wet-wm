@@ -34,6 +34,18 @@ snap = 0
 # screen. 0 is the effect off — the message is a log line and nothing is drawn.
 notify_timeout = 4000
 
+# The plate that message is drawn on, and its letters: `#RRGGBB`, or
+# `#RRGGBBAA` with the alpha last (a translucent plate). The dark plate and the
+# light letters are what every toast looks like, so these are the defaults.
+notify_color = #1d2021
+notify_text_color = #ebdbb2
+
+# ...and the plate of a message a client marked critical (`urgency = 2` on the
+# bus): the close button's red, so a battery warning is red without a line of
+# config. `urgency` 0 and 1 are the plate above.
+notify_critical_color = #c05050
+notify_critical_text_color = #ebdbb2
+
 # The font that message is drawn with, as fontconfig reads it (`fc-match` prints
 # the same string, resolved). No line is the one compiled in, monospace:size=12.
 # A pattern takes a family with a space in it, which is why this value is the rest

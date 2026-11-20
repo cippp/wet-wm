@@ -17,12 +17,6 @@
  * says. Text is the whole reason this file exists: a box with no message in it
  * would be a rectangle, and the message is what a person needs to read. */
 
-/* The message's own look: a dark plate and light letters, the way every toast
- * looks. Theme keys are not this: they arrive with the bar, which is where a
- * person tunes them */
-#define NOTIFY_BACKGROUND 0xff1d2021
-#define NOTIFY_TEXT 0xffebdbb2
-
 /* Space between the letters and the plate's edge, and between the plate and the
  * top of the screen */
 #define NOTIFY_PAD 10
@@ -43,13 +37,18 @@ static void notify_dismiss(struct wm *wm) {
 #ifdef HAVE_FCFT
 
 /* The message, drawn into pixels by the text module: the plate's colour under the
- * whole box and the line over it */
-static struct wlr_buffer *notify_draw(struct wm *wm, const char *text) {
-	// The config's font, read when a message is drawn rather than at start-up,
-	// because the config is loaded after this module is initialized
+ * whole box and the line over it. The colours are the config's, read here rather
+ * than at start-up, because the config is loaded after this module is
+ * initialized — and a critical message is the critical pair */
+static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
+		enum notify_urgency urgency) {
+	bool critical = urgency >= NOTIFY_CRITICAL;
+	uint32_t foreground = critical ? wm->config.notify_critical_text_color
+		: wm->config.notify_text_color;
+	uint32_t background = critical ? wm->config.notify_critical_color
+		: wm->config.notify_color;
 	struct fcft_font *font = text_font(wm->config.font);
-	return text_draw(font, text, NOTIFY_TEXT, NOTIFY_BACKGROUND, NOTIFY_PAD,
-		-1);
+	return text_draw(font, text, foreground, background, NOTIFY_PAD, -1);
 }
 
 #endif
@@ -132,7 +131,8 @@ static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
 
 #endif
 
-void notify_show(struct wm *wm, const char *text) {
+void notify_show(struct wm *wm, const char *text,
+		enum notify_urgency urgency) {
 	// Nothing is drawn with the effect off, and the log line the caller wrote is
 	// all the message there is — the same as a build without a font
 	if (wm->config.notify_timeout == 0) {
@@ -147,7 +147,7 @@ void notify_show(struct wm *wm, const char *text) {
 	}
 
 #ifdef HAVE_FCFT
-	struct wlr_buffer *buffer = notify_draw(wm, text);
+	struct wlr_buffer *buffer = notify_draw(wm, text, urgency);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the message: %s", text);
 		return;

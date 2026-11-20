@@ -1189,12 +1189,22 @@ struct client *client_for_toplevel(struct wm *wm,
 /* X11: a window Xwayland made. It is a client like any other once its surface
  * exists (the associate event), which is when the public part of it is known */
 void handle_xwayland_new_surface(struct wl_listener *listener, void *data);
+/* How urgent a message is, as the bus says it: the numbers are the hint's own.
+ * A critical one is drawn in the critical colours — red by default — because a
+ * notification a person must not miss has to be different from a clock. A
+ * message of the WM's own is normal */
+enum notify_urgency {
+	NOTIFY_LOW = 0,
+	NOTIFY_NORMAL = 1,
+	NOTIFY_CRITICAL = 2,
+};
+
 /* The toast: the WM saying something of its own, with a font if the build has
  * one. `notify_show()` replaces the message on screen and restarts the clock;
  * `notify_timeout = 0` makes it a log line only */
 bool notify_init(struct wm *wm);
 void notify_fini(struct wm *wm);
-void notify_show(struct wm *wm, const char *text);
+void notify_show(struct wm *wm, const char *text, enum notify_urgency urgency);
 /* Off the screen now, and the clock with it: what a client on the bus asks for
  * with CloseNotification, and what the timer does when it fires */
 void notify_hide(struct wm *wm);

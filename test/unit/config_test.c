@@ -178,6 +178,11 @@ static void test_every_key(void) {
 		"cursor_theme = Bibata-Modern-Classic\n"
 		"cursor_size = 32\n"
 		"notify_timeout = 2500\n"
+		"notify_color = #101010\n"
+		"notify_text_color = #f0f0f0\n"
+		/* A translucent plate: the alpha is the last two digits */
+		"notify_critical_color = #cc222288\n"
+		"notify_critical_text_color = #ffffff\n"
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"
@@ -242,6 +247,12 @@ static void test_every_key(void) {
 			"Bibata-Modern-Classic") == 0);
 	CHECK("cursor_size", config.cursor_size == 32);
 	CHECK("notify_timeout", config.notify_timeout == 2500);
+	CHECK("notify_color", config.notify_color == 0xff101010);
+	CHECK("notify_text_color", config.notify_text_color == 0xfff0f0f0);
+	CHECK("notify_critical_color, with its alpha",
+			config.notify_critical_color == 0x88cc2222);
+	CHECK("notify_critical_text_color",
+			config.notify_critical_text_color == 0xffffffff);
 	CHECK("font, spaces and all", strcmp(config.font,
 			"DejaVu Sans Mono:style=Bold:size=12") == 0);
 	CHECK("repeat_delay", config.repeat_delay == 300);
@@ -258,6 +269,13 @@ static void test_every_key(void) {
 			&& plain.repeat_delay == 600);
 	CHECK("the default scroll", plain.scroll_speed > 0.99f
 			&& plain.scroll_speed < 1.01f && !plain.focus_on_scroll);
+	/* A file that says nothing keeps the plate this compositor always drew, and
+	 * a critical message is the close button's red */
+	CHECK("the default plate", plain.notify_color == 0xff1d2021
+			&& plain.notify_text_color == 0xffebdbb2);
+	CHECK("the default critical plate",
+			plain.notify_critical_color == 0xffc05050
+			&& plain.notify_critical_text_color == 0xffebdbb2);
 	CHECK("exec", config.autostart_count == 1
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
@@ -543,6 +561,11 @@ static void test_dump_round_trip(void) {
 		"cursor_theme = Bibata-Modern-Classic\n"
 		"cursor_size = 32\n"
 		"notify_timeout = 2500\n"
+		"notify_color = #101010\n"
+		"notify_text_color = #f0f0f0\n"
+		/* A translucent plate: the alpha is the last two digits */
+		"notify_critical_color = #cc222288\n"
+		"notify_critical_text_color = #ffffff\n"
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"
@@ -587,6 +610,8 @@ static void test_dump_round_trip(void) {
 			parsed.border_unfocused == 0x44112233);
 	CHECK("a translucent colour is dumped with its alpha", dumped != NULL
 			&& strstr(dumped, "border_unfocused = #11223344") != NULL);
+	CHECK("a translucent plate is dumped with its alpha", dumped != NULL
+			&& strstr(dumped, "notify_critical_color = #cc222288") != NULL);
 
 	struct config again;
 	err[0] = '\0';

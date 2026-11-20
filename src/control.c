@@ -1498,7 +1498,7 @@ void cmd_notify(struct control *control, int argc, char **argv, void *data) {
 			break;
 		}
 	}
-	notify_show(wm, text);
+	notify_show(wm, text, NOTIFY_NORMAL);
 	control_reply_ok(control, argv[0]);
 }
 
