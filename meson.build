@@ -241,7 +241,7 @@ if test_client != ''
 		'default_binds', 'shadow_options', 'send_follow', 'new_window',
 		'float_close', 'cursor_surface', 'state_maximize',
 		'input', 'monitor_description', 'monitor_position', 'placement',
-		'titlebar', 'opacity', 'theater']
+		'titlebar', 'opacity', 'theater', 'fullscreen_chrome']
 		test(
 			scenario,
 			python3,
