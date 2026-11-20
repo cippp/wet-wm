@@ -10,3 +10,4 @@
 subdir('monitor')
 subdir('background')
 subdir('config')
+subdir('icon')

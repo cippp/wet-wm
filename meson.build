@@ -192,6 +192,18 @@ background_unit = executable(
 )
 test('background_unit', background_unit, suite: 'unit')
 
+# The theme and the rasterizer, from a theme written into a temporary data
+# directory: no file installed, no output, no renderer. With `-Dsvg=false` the
+# same test runs and asserts the other half — the build says it cannot read an
+# SVG — which is why the picture it writes is an SVG
+icon_unit = executable(
+	'icon_unit',
+	'test/unit/icon_test.c',
+	c_args: icon_args,
+	dependencies: [icon_dep],
+)
+test('icon_unit', icon_unit, suite: 'unit')
+
 # The scenarios that need this compositor and not the fixture: the fixture has no
 # config file, so none of these can run there. The test client is umbrella's,
 # taken as a path at configure time

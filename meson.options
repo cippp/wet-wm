@@ -20,6 +20,13 @@ option(
 )
 
 option(
+	'svg',
+	type: 'boolean',
+	value: true,
+	description: 'The SVG half of the icon lookup, with the vendored nanosvg (true: a theme that only installs a scalable SVG is read; false: the rasterizer leaves the build and only PNG icons are found, with a message where an SVG would have been)',
+)
+
+option(
 	'dbus',
 	type: 'feature',
 	value: 'auto',
