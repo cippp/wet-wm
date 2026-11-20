@@ -34,14 +34,17 @@ What the scenario asserts, one property each:
 * `titlebar_height` moves the bar's top edge and nothing else;
 * `titlebar = none` is the border alone: the pixels above the window are the
   backdrop, and the window's first row is its own;
-* `titlebar = all` gives a tiled window a bar too, above its tile.
+* `titlebar = all` gives a tiled window a bar too, above its tile;
+* Super+f on a tiled window builds one in that press, though the window keeps the
+  box it had and nothing about it is resized.
 
 Mutations caught: the bar drawn over the window instead of above it (the
 window's first row would be the bar's colour); the bar's colour not following
 the focus (an unfocused window's bar is still the focused one); the strip not
 being a handle (the drag moves nothing); the double click ignored (the window
 stays `normal`); the band left out (the window keeps its width); the close
-button wired to nothing; a button that keeps its full colour with no pointer on
+button wired to nothing; the bar left for a resize after the float key; a button
+that keeps its full colour with no pointer on
 it; a button that never takes its colour under the pointer; the height read from
 the font instead of the file; and `none` still drawing a bar.
 
@@ -67,6 +70,7 @@ WIDTH, HEIGHT = 800, 600
 
 BACKGROUND = (0, 255, 0)
 RED = (255, 0, 0)
+BLUE = (0, 0, 255)
 # The focused border's colour, which is also the focused bar's:
 # effects.c's BORDER_FOCUSED, and the one `placement.py` checks
 FOCUSED = (0, 84, 120)
@@ -363,6 +367,35 @@ def main():
         check_pixel(image, WIDTH // 2, BAR + 10, "the tiled window", want=RED)
         check_pixel(image, WIDTH // 2, HEIGHT - 5, "the tile's bottom row",
                     want=RED)
+
+    # Super+f: the bar follows what the window is, not what its box is. A tiled
+    # window has none, and the key that makes it floating is the only thing that
+    # changed — the box it keeps is the box it had, so nothing resized it, and a
+    # bar that waits for a resize is a bar that is not there
+    with open(path, "w") as file:
+        file.write(CONFIG.replace("layout = float", "layout = tile")
+                   .replace("rule = umbrella-toplevel * float\n", "")
+                   % ("float", BAR))
+    os.environ["WET_CONFIG"] = path
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test", "-d"]) as compositor:
+        # Two of them: `smart_border` leaves the lone tiled window bare, and a
+        # window that goes from bare to framed would be rebuilt for a reason the
+        # float key did not give it
+        compositor.spawn_client("%s --size %dx%d --color ff0000"
+                                % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("wait_mapped 1")
+        compositor.spawn_client("%s --size %dx%d --color 0000ff"
+                                % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("wait_mapped 2")
+        compositor.ok("key f")
+        # Where the bar can be seen: the floated window kept the tile's box, and
+        # its bar is above that box
+        compositor.ok("move 2 %d %d" % (WIN_X, WIN_Y))
+        image = frame(compositor)
+        check_pixel(image, WIN_X + 150, WIN_Y - BAR // 2,
+                    "the bar of a window that was just floated", want=FOCUSED)
+        check_pixel(image, WIN_X + 150, WIN_Y + 2,
+                    "the window under that bar", want=BLUE)
 
     print("titlebar: the bar above a float, its buttons and the band around it")
     return 0

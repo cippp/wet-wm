@@ -181,6 +181,47 @@ static bool snap_target(struct wm *wm, struct client *client,
 	return true;
 }
 
+/* A box brought onto the output: the box a snap gives back is where the drag
+ * started from, and the drag that snapped the window went past an edge — so
+ * that corner can be outside every screen, and the window handed back there is
+ * one nobody can reach. The frame is pulled inside the usable area, the way
+ * place_client() does it for a window that is placed rather than dragged. */
+static void snap_box_into_output(struct wm *wm, struct client *client,
+		struct wlr_box *box) {
+	struct output *output = output_of_client(wm, client);
+	if (output == NULL) {
+		return;
+	}
+	struct wlr_box area = output->usable;
+	if (area.width <= 0 || area.height <= 0) {
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
+			&area);
+	}
+	if (area.width <= 0 || area.height <= 0) {
+		return;
+	}
+	int border = client_border(client);
+	int title = client_titlebar(client);
+	int width = box->width + 2 * border;
+	int height = box->height + 2 * border + title;
+	int x = box->x - border;
+	int y = box->y - border - title;
+	if (x + width > area.x + area.width) {
+		x = area.x + area.width - width;
+	}
+	if (y + height > area.y + area.height) {
+		y = area.y + area.height - height;
+	}
+	if (x < area.x) {
+		x = area.x;
+	}
+	if (y < area.y) {
+		y = area.y;
+	}
+	box->x = x + border;
+	box->y = y + border + title;
+}
+
 /* The drag is over: a floating window released near an edge covers that half,
  * and remembers the box a later drag gives back. The window is configured to the
  * size inside the box minus the border, as every other placement does, so the
@@ -203,6 +244,7 @@ static void snap_finish(struct wm *wm, struct client *client) {
 	client->snap_box = (struct wlr_box){ .x = client->group->node.x,
 		.y = client->group->node.y, .width = surface->current.width,
 		.height = surface->current.height };
+	snap_box_into_output(wm, client, &client->snap_box);
 	client->snapped = true;
 	client_set_position(client, box.x + border, box.y + border + title);
 	client_set_size(client, width, height);
@@ -1714,6 +1756,11 @@ void toggle_floating(struct wm *wm) {
 			client->floating ? "floating" : "tiled");
 	}
 	arrange(wm);
+	// The decorations follow what the window is and not the box it has: a window
+	// that just became floating gets the bar `titlebar = float` gives it, and a
+	// tiled one loses it, without waiting for a resize — the box is the one it
+	// had, so nothing else in this arrange() would have rebuilt them
+	client_apply_effects(client);
 }
 
 /* dwl's setmfact(): the master column as a fraction of the width, moved by a
