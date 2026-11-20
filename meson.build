@@ -447,8 +447,10 @@ if test_client != ''
 	# A browser is the client this was measured with: it sends no notification to
 	# a server that cannot take an action, whatever the message says. The test
 	# Firefox is in `tools/` and is not something a machine has to have, so the
-	# scenario is registered only where that binary is — and it is the slowest
-	# test here (a browser's first start), which is why it gets its own timeout
+	# scenario is registered only where that binary is. It is in a suite of its
+	# own, `browser`, because it starts a browser: the everyday run is
+	# `meson test --no-suite browser`, and the browser run is
+	# `meson test --suite browser` — anything that needs Firefox goes there
 	firefox = fs.exists('../tools/firefox-nightly/firefox')
 	if firefox
 		test(
@@ -459,7 +461,7 @@ if test_client != ''
 				wet_exe.full_path(),
 				meson.current_source_dir() + '/../tools/firefox-nightly/firefox',
 			],
-			suite: 'gpu',
+			suite: 'browser',
 			timeout: 240,
 		)
 	endif
