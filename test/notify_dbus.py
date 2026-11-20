@@ -17,7 +17,14 @@ One property each:
 * the id it answers is what closes it: `CloseNotification` takes the plate off
   the screen;
 * the timeout is the client's: a notification that asks for a short one goes by
-  itself, without anything else asking.
+  itself, without anything else asking;
+* a click on the plate is the default action: the notification's `default` key
+  comes back as `ActionInvoked`, and the plate goes. `actions` is the capability
+  a browser reads before it sends anything at all.
+
+The last phase is a real client (`notify-send`, which is libnotify's own tool and
+so the shape a browser sends) rather than `dbus-send`, whose hints dictionary is
+empty and which no program does.
 
 The bus is this scenario's (`dbus-daemon --session`, an address of its own) and
 is handed to the compositor explicitly — the harness never gives a compositor a
@@ -63,6 +70,9 @@ PLATE_Y = 28
 NAME = "org.freedesktop.Notifications"
 PATH = "/org/freedesktop/Notifications"
 
+# The left button, in the protocol's numbering (`pointer <x> <y> <button>`)
+BTN_LEFT = 0x110
+
 
 def call(env, method, *arguments, timeout=20):
     """One method call on this scenario's bus, and its reply as text."""
@@ -105,7 +115,7 @@ def plate_gone(compositor, what, limit=3.0):
 
 
 def main():
-    for program in ("dbus-daemon", "dbus-send"):
+    for program in ("dbus-daemon", "dbus-send", "dbus-monitor"):
         if shutil.which(program) is None:
             print("notify_dbus: skipped, %s is not on this machine" % program)
             return
@@ -113,7 +123,7 @@ def main():
     directory = tempfile.mkdtemp()
     bus = subprocess.Popen(
         ["dbus-daemon", "--session", "--nofork", "--print-address"],
-        stdout=subprocess.PIPE, text=True)
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
         address = bus.stdout.readline().strip()
         if address == "":
@@ -144,7 +154,13 @@ def main():
             if "body" not in capabilities:
                 raise fx.ScenarioError("the server does not offer body: %r"
                                        % (capabilities,))
-            for offered in ("actions", "body-markup"):
+            # `actions` has to be there: Firefox offers a default action on
+            # every notification and sends nothing at all to a server that
+            # cannot take one. `body-markup` is still a promise not kept
+            if "actions" not in capabilities:
+                raise fx.ScenarioError("the server does not offer actions: %r"
+                                       % (capabilities,))
+            for offered in ("body-markup", "persistence"):
                 if offered in capabilities:
                     raise fx.ScenarioError("the server offers %r and does not "
                                            "implement it" % offered)
@@ -173,6 +189,36 @@ def main():
             check_pixel(frame(compositor), PLATE_X, PLATE_Y,
                         "the plate a brief notification raised", PLATE)
             plate_gone(compositor, "Expired")
+
+            # A click on the plate is the default action, and the bus hears it
+            signals = os.path.join(directory, "signals")
+            monitor = subprocess.Popen(
+                ["dbus-monitor", "--session",
+                 "type='signal',interface='org.freedesktop.Notifications'"],
+                stdout=open(signals, "w"), stderr=subprocess.DEVNULL, env=env)
+            try:
+                time.sleep(0.5)
+                call(env, "Notify", "string:dbus-send", "uint32:0",
+                     "string:", "string:clickable", "string:",
+                     "array:string:default,Activate",
+                     "dict:string:variant:", "int32:8000")
+                check_pixel(frame(compositor), PLATE_X, PLATE_Y,
+                            "the plate an action notification raised", PLATE)
+                compositor.ok("pointer %d %d %d" % (PLATE_X, PLATE_Y,
+                                                    BTN_LEFT))
+                plate_gone(compositor, "Clicked")
+            finally:
+                monitor.terminate()
+                monitor.wait(timeout=10)
+            with open(signals) as file:
+                seen = file.read()
+            if "member=ActionInvoked" not in seen \
+                    or 'string "default"' not in seen:
+                raise fx.ScenarioError("the click did not invoke the action: "
+                                       "%r" % seen[-400:])
+            if "member=NotificationClosed" not in seen:
+                raise fx.ScenarioError("the clicked plate was not closed on "
+                                       "the bus: %r" % seen[-400:])
 
             # The client a browser is: Firefox speaks through libnotify, so
             # libnotify's own tool is the shape that has to work — an `app_name`,

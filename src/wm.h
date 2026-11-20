@@ -656,6 +656,10 @@ struct wm {
 	// everything, for `notify_timeout` ms. One at a time
 	struct {
 		struct wlr_scene_tree *tree;
+		// Where the plate is, in the layout's coordinates, for as long as it is
+		// on screen: the pointer's click test is this box
+		struct wlr_box box;
+		bool has_box;
 		struct wl_event_source *timer;
 		// Whether a font was loaded: a build without fcft draws nothing and the
 		// log line is the whole message
@@ -1194,11 +1198,18 @@ void notify_show(struct wm *wm, const char *text);
 /* Off the screen now, and the clock with it: what a client on the bus asks for
  * with CloseNotification, and what the timer does when it fires */
 void notify_hide(struct wm *wm);
+/* A click on the plate, when the point lands inside it: the notification's
+ * default action, and then the message goes. True when the click was the
+ * plate's and nothing under it should hear about it */
+bool notify_click(struct wm *wm, double x, double y);
 /* The name `org.freedesktop.Notifications` on the session bus, when the build
  * has libdbus-1 and no other daemon owns it. Both are no-ops otherwise, and a
  * bus that is not there is a log line: the channel's `notify` needs neither */
 bool notify_bus_init(struct wm *wm);
 void notify_bus_fini(struct wm *wm);
+/* The action a click on the plate means: `ActionInvoked` with the key the client
+ * called `default`. Nothing is sent when the notification offered none */
+void notify_bus_activate(struct wm *wm);
 /* The message on screen is gone at the bus's request, or by its clock: the
  * clients that sent it are told (the interface's NotificationClosed) */
 void notify_bus_closed(struct wm *wm, uint32_t reason);

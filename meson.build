@@ -443,4 +443,24 @@ if test_client != ''
 			timeout: 120,
 		)
 	endif
+
+	# A browser is the client this was measured with: it sends no notification to
+	# a server that cannot take an action, whatever the message says. The test
+	# Firefox is in `tools/` and is not something a machine has to have, so the
+	# scenario is registered only where that binary is — and it is the slowest
+	# test here (a browser's first start), which is why it gets its own timeout
+	firefox = fs.exists('../tools/firefox-nightly/firefox')
+	if firefox
+		test(
+			'notify_firefox',
+			python3,
+			args: [
+				files('test/notify_firefox.py'),
+				wet_exe.full_path(),
+				meson.current_source_dir() + '/../tools/firefox-nightly/firefox',
+			],
+			suite: 'gpu',
+			timeout: 240,
+		)
+	endif
 endif

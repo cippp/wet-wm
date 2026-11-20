@@ -461,6 +461,12 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		}
 	} else if (state == WL_POINTER_BUTTON_STATE_PRESSED
 			&& button == BTN_LEFT) {
+		// The plate is above everything and is not a client's surface: a click
+		// that lands on it is the notification's, and nothing under it hears the
+		// press
+		if (notify_click(wm, wm->pointer_x, wm->pointer_y)) {
+			return;
+		}
 		// The decorations a person presses without a key: the bar (drag, the
 		// two buttons, a double click that fills the screen or empties it) and
 		// the band around a float. The bar first, because it is above the band

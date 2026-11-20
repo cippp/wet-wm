@@ -37,6 +37,7 @@ static void notify_dismiss(struct wm *wm) {
 		wlr_scene_node_destroy(&wm->notify.tree->node);
 		wm->notify.tree = NULL;
 	}
+	wm->notify.has_box = false;
 }
 
 #ifdef HAVE_FCFT
@@ -58,6 +59,22 @@ void notify_hide(struct wm *wm) {
 	if (wm->notify.timer != NULL) {
 		wl_event_source_timer_update(wm->notify.timer, 0);
 	}
+}
+
+bool notify_click(struct wm *wm, double x, double y) {
+	const struct wlr_box *box = &wm->notify.box;
+	if (wm->notify.tree == NULL || !wm->notify.has_box
+			|| x < box->x || y < box->y
+			|| x >= box->x + box->width || y >= box->y + box->height) {
+		return false;
+	}
+	// A click is the notification's default action when it has one, and the
+	// message goes either way: reason 2 is the person closing it, which is what
+	// a click on a toast is
+	notify_bus_activate(wm);
+	notify_hide(wm);
+	notify_bus_closed(wm, 2);
+	return true;
 }
 
 static int notify_timeout(void *data) {
@@ -92,12 +109,12 @@ static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
 		const struct wlr_box *box) {
 	int width = scene_buffer->dst_width > 0 ? scene_buffer->dst_width
 		: scene_buffer->buffer != NULL ? scene_buffer->buffer->width : 0;
+	int height = scene_buffer->dst_height > 0 ? scene_buffer->dst_height
+		: scene_buffer->buffer != NULL ? scene_buffer->buffer->height : 0;
 	int max = (int)(box->width * NOTIFY_MAX_WIDTH);
 	if (width > max && max > 0) {
-		int height = scene_buffer->buffer != NULL
-			? scene_buffer->buffer->height : 0;
-		wlr_scene_buffer_set_dest_size(scene_buffer, max,
-			height * max / width);
+		height = height * max / width;
+		wlr_scene_buffer_set_dest_size(scene_buffer, max, height);
 		width = max;
 	}
 	int x = box->x + (box->width - width) / 2;
@@ -106,6 +123,11 @@ static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
 	}
 	wlr_scene_node_set_position(&wm->notify.tree->node, x,
 		box->y + NOTIFY_MARGIN);
+	// Where the plate ended up, as drawn: the pointer's click test, and the
+	// same box a screenshot of the plate would have
+	wm->notify.box = (struct wlr_box){ .x = x, .y = box->y + NOTIFY_MARGIN,
+		.width = width, .height = height };
+	wm->notify.has_box = true;
 }
 
 #endif

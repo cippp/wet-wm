@@ -43,6 +43,11 @@ struct notify_bus {
 	// id is how a client replaces or closes the message it sent
 	uint32_t shown_id;
 	uint32_t next_id;
+	// The action a click on the plate means — the pair the client called
+	// `default` — and whether the notification on screen has one. An empty key
+	// is a message that only has a close
+	char action_key[64];
+	bool has_action;
 };
 
 /* The bus's own end, in this compositor's event loop: a read that is ready is
@@ -104,7 +109,11 @@ static DBusMessage *notify_bus_capabilities(DBusMessage *call) {
 		dbus_message_unref(reply);
 		return NULL;
 	}
-	const char *capabilities[] = { "body" };
+	// `actions` is the one a browser insists on: Firefox offers the person a
+	// "default" action on every notification it sends, and a server that cannot
+	// take one gets no notification at all. The plate is clickable, so the
+	// capability is not a claim it cannot keep
+	const char *capabilities[] = { "actions", "body" };
 	for (size_t i = 0; i < sizeof(capabilities) / sizeof(capabilities[0]); i++) {
 		const char *capability = capabilities[i];
 		if (!dbus_message_iter_append_basic(&array, DBUS_TYPE_STRING,
@@ -179,7 +188,31 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	if (dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_STRING) {
 		dbus_message_iter_get_basic(&arguments, &body);
 	}
-	dbus_message_iter_next(&arguments); // the actions: none, and not offered
+	// The actions are one flat list of strings, a key and then the label a
+	// person would see: `["default", "Activate"]` is one action. Only the
+	// `default` key is used here — a click on the plate means that one, and the
+	// rest of it is the menu a bar draws, not this
+	bus->has_action = false;
+	bus->action_key[0] = '\0';
+	dbus_message_iter_next(&arguments); // the actions
+	if (dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_ARRAY) {
+		DBusMessageIter actions;
+		bool key = true;
+		dbus_message_iter_recurse(&arguments, &actions);
+		while (dbus_message_iter_get_arg_type(&actions) == DBUS_TYPE_STRING) {
+			const char *text = NULL;
+			dbus_message_iter_get_basic(&actions, &text);
+			if (key && text != NULL && strcmp(text, "default") == 0) {
+				snprintf(bus->action_key, sizeof(bus->action_key), "%s",
+					text);
+				bus->has_action = true;
+			}
+			key = !key;
+			if (!dbus_message_iter_next(&actions)) {
+				break;
+			}
+		}
+	}
 	dbus_message_iter_next(&arguments); // the hints: urgency is not drawn here
 	dbus_message_iter_next(&arguments); // the timeout, and the last argument
 	dbus_int32_t expire_timeout = -1;
@@ -366,10 +399,33 @@ void notify_bus_fini(struct wm *wm) {
 	free(bus);
 }
 
+/* A click on the plate, as the bus hears it: the default action's key, and the
+ * client does the rest (a browser focuses the tab the message came from). Sent
+ * once — a second click is a message that is already gone */
+void notify_bus_activate(struct wm *wm) {
+	struct notify_bus *bus = wm->notify.bus;
+
+	if (bus == NULL || bus->shown_id == 0 || !bus->has_action) {
+		return;
+	}
+	bus->has_action = false;
+	DBusMessage *signal = dbus_message_new_signal(NOTIFY_PATH,
+		NOTIFY_INTERFACE, "ActionInvoked");
+	if (signal == NULL) {
+		return;
+	}
+	dbus_uint32_t id = bus->shown_id;
+	const char *key = bus->action_key;
+	DBusMessageIter array;
+	dbus_message_iter_init_append(signal, &array);
+	dbus_message_iter_append_basic(&array, DBUS_TYPE_UINT32, &id);
+	dbus_message_iter_append_basic(&array, DBUS_TYPE_STRING, &key);
+	notify_bus_send(bus, signal);
+}
+
 /* The toast is gone and a client put it there: the bus says so, which is how a
  * bar knows the notification it counts is no longer on the screen. Reason 1 is
- * the clock (expired), 3 is CloseNotification; there is no "dismissed by the
- * person" here, because the plate is not clickable */
+ * the clock (expired), 2 is a click on the plate, 3 is CloseNotification */
 void notify_bus_closed(struct wm *wm, uint32_t reason) {
 	struct notify_bus *bus = wm->notify.bus;
 
@@ -388,6 +444,7 @@ void notify_bus_closed(struct wm *wm, uint32_t reason) {
 	dbus_message_iter_append_basic(&array, DBUS_TYPE_UINT32, &reason);
 	notify_bus_send(bus, signal);
 	bus->shown_id = 0;
+	bus->has_action = false;
 }
 
 #else
@@ -402,6 +459,9 @@ void notify_bus_fini(struct wm *wm) {
 }
 
 void notify_bus_closed(struct wm *wm, uint32_t reason) {
+}
+
+void notify_bus_activate(struct wm *wm) {
 }
 
 #endif
