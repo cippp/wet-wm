@@ -775,6 +775,17 @@ struct wm {
 	uint32_t shadow_focus_color;
 	bool shadow_tiled;
 	bool shadow_layers;
+	// How strongly a window is drawn, in percent: 100 is opaque and what a file
+	// that says nothing gets. Below it the window is blended with what is under
+	// the scene there — the wallpaper, not the window below it, because nothing
+	// keeps a copy of the layers underneath — so a translucent window is a pane
+	// onto the backdrop, and the blur goes with it (it would sit opaque behind
+	// the window)
+	int opacity;
+	// ...and whether the ring, the bar and the shadow follow it down (on) or
+	// stay opaque at any alpha (off, the default): a bar at 40% is a bar that
+	// cannot be read, and a faint ring does not say which window has the focus
+	bool opacity_effects;
 	// The ring of opaque rects around every window, default BORDER_WIDTH, and
 	// the floating's own: -1 is the same ring, 0 lets a float be read by its
 	// title bar alone
@@ -1098,6 +1109,8 @@ struct wlr_box client_box(struct client *client);
 struct wlr_box client_frame_box(struct client *client);
 void client_apply_effects(struct client *client);
 void effects_refresh_frames(struct wm *wm);
+uint32_t wm_border_focus(struct wm *wm);
+void client_paint_titlebar(struct client *client);
 
 /* client.c */
 void handle_client_map(struct wl_listener *listener, void *data);

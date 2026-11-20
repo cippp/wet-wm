@@ -23,9 +23,6 @@
 #define TITLEBAR_MIN 24
 /* Between the bar's left edge and the first letter */
 #define TITLEBAR_TEXT_PAD 8
-/* The focused border's colour, as `effects.c` draws it: the bar is the ring */
-#define TITLEBAR_FOCUS 0xff005478
-
 /* Whether this window gets a bar at all, and how tall it is: the answer every
  * piece of geometry in this file and in place_client() starts from. A fullscreen
  * window is the screen and has no bar; a maximized one keeps its bar, so the
@@ -62,14 +59,11 @@ static struct wlr_box titlebar_box(struct client *client, int height) {
 	};
 }
 
-/* The bar's background: the focused ring's colour, or the resting one */
+/* The bar's background: the focused ring's colour, or the resting one. The ring
+ * decides what that is (`wm_border_focus()`), so the two cannot disagree; the
+ * gradient on top of it is `client_paint_titlebar()`'s, and it is the ring's */
 static uint32_t titlebar_background(struct wm *wm, bool focused) {
-	if (!focused) {
-		return wm->border_unfocused;
-	}
-	// `gradient_from` is the stop the focused ring starts at, and the one it is
-	// painted with when there is no gradient
-	return wm->gradient ? wm->gradient_from : TITLEBAR_FOCUS;
+	return focused ? wm_border_focus(wm) : wm->border_unfocused;
 }
 
 /* Ink that reads on that background: white on a dark bar, black on a light one.
@@ -220,6 +214,9 @@ void client_titlebar_build(struct client *client) {
 		if (radii.top_left > 0 || radii.top_right > 0) {
 			wlr_scene_rect_set_corner_radii(client->titlebar, radii);
 		}
+		// The colour it is created with is the ring's, but a ring with a gradient
+		// is a gradient on the bar too, measured against the same range
+		client_paint_titlebar(client);
 	}
 
 	titlebar_build_buttons(client, box);
@@ -257,13 +254,9 @@ void client_titlebar_focus(struct client *client) {
 	if (client->titlebar == NULL && client->titlebar_text_node == NULL) {
 		return;
 	}
-	struct wm *wm = client->wm;
-	bool focused = wm->focused == client->id;
-	if (client->titlebar != NULL) {
-		float background[4];
-		color_rgba(titlebar_background(wm, focused), background);
-		wlr_scene_rect_set_color(client->titlebar, background);
-	}
+	// The same paint the borders got, so a gradient (or an alpha, with
+	// `opacity_effects`) changes on the bar in the same pass
+	client_paint_titlebar(client);
 	titlebar_draw_text(client, false);
 }
 

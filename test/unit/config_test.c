@@ -117,6 +117,8 @@ static void test_defaults(void) {
 	CHECK("no effects by default", config.blur_passes == 0
 			&& config.blur_radius == 0 && config.shadow_sigma == 0.0f);
 	CHECK("the cache is off by default", !config.blur_cache);
+	CHECK("a window is opaque by default, and its frame with it",
+			config.opacity == 100 && !config.opacity_effects);
 	CHECK("every workspace starts with no layout of its own",
 			config.workspace_layout[0] == -1
 			&& config.workspace_layout[WORKSPACES - 1] == -1);
@@ -166,6 +168,8 @@ static void test_every_key(void) {
 		"border_unfocused = #11223344\n"
 		"shadow_tiled = 0\n"
 		"shadow_layers = 1\n"
+		"opacity = 60\n"
+		"opacity_effects = 1\n"
 		"new_window = bottom\n"
 		"cursor_theme = Bibata-Modern-Classic\n"
 		"cursor_size = 32\n"

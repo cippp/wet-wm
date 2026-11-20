@@ -61,7 +61,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", "umbrella", "test"))
 import fxscenario as fx
-from fxscenario import check_pixel
+from fxscenario import check_pixel, pixel
 
 EXE = os.path.abspath(sys.argv[1])
 CLIENT = os.path.abspath(sys.argv[2])
@@ -433,6 +433,33 @@ def main():
         check_pixel(image, WIN_X + 150, WIN_Y - BAR // 2,
                     "a translucent bar over the backdrop",
                     want=(34, 161, 34))
+
+    # The bar is part of the ring: with a gradient on, the bar and the ring are
+    # painted against the *window's* box grown by the bar, so the bar continues
+    # the ramp upwards instead of starting one of its own — a bar measured
+    # against itself would be a full red-to-blue ramp in its own height, and the
+    # colours would not meet at its bottom edge
+    with open(path, "w") as file:
+        file.write(CONFIG.replace("border = 0", "border = 4")
+                   % ("float", BAR)
+                   + "gradient = 0\ngradient_from = ff0000\n"
+                   + "gradient_to = 0000ff\n")
+    os.environ["WET_CONFIG"] = path
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.spawn_client("%s --size %dx%d --color ff0000"
+                                % (CLIENT, WIN_W, WIN_H), control=True)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("move 1 %d %d" % (WIN_X, WIN_Y + 50))
+        image = frame(compositor)
+        bar = pixel(image, WIN_X + 150, WIN_Y + 50 - BAR // 2)
+        ring = pixel(image, WIN_X - 2, WIN_Y + 50 - BAR // 2)
+        expect(all(abs(a - b) <= 6 for a, b in zip(bar, ring)),
+               "the bar is %r at the ring's height, the ring %r" % (bar, ring))
+        # ...and the ramp runs through both: near the top of the range the bar
+        # is blue, a little further down it is not
+        top = pixel(image, WIN_X + 150, WIN_Y + 50 - BAR + 4)
+        expect(abs(top[2] - 255) <= 16 and top[0] <= 16,
+               "the top of the bar is %r, not the ramp's blue" % (top,))
 
     print("titlebar: the bar above a float, its buttons and the band around it")
     return 0

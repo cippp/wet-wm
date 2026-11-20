@@ -226,6 +226,16 @@ static const struct key keys[] = {
 	// of the screen, and a shadow under it is a line of dirt along the edge
 	{ "shadow_layers", KEY_BOOL, offsetof(struct config, shadow_layers), 0, 0,
 			1, 0, 0, "shadow_layers = <0|1>", false, true },
+	// A window at less than full strength: blended with whatever is under the
+	// scene there, which is the wallpaper and not the window below it, because
+	// nothing keeps a copy of the layers underneath
+	{ "opacity", KEY_INT, offsetof(struct config, opacity), 0, 0, 100, 100, 0,
+			"opacity = <percent 0..100, 100 is opaque>", false, true },
+	// ...and whether the ring, the bar and the shadow go down with it. Off: a
+	// bar at 40% is a bar that cannot be read, and a faint ring does not say
+	// which window has the focus
+	{ "opacity_effects", KEY_BOOL, offsetof(struct config, opacity_effects), 0, 0,
+			1, 0, 0, "opacity_effects = <0|1>", false, true },
 	{ "radius", KEY_RADIUS, offsetof(struct config, corner_radii), 0, 0, 200,
 			0, 0, "radius = <px 0..200>", false, false },
 	{ "corner_radii", KEY_RADII, offsetof(struct config, corner_radii), 0, 0,

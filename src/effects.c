@@ -5,9 +5,14 @@
  */
 #include "wm.h"
 
-static const float BORDER_FOCUSED[4] = {0.0f, 0.33f, 0.47f, 1.0f};
+/* The focused ring's plain colour, in the file's `#RRGGBB` order — the #005577
+ * dwl's test configuration starts from. A file that asks for a gradient paints
+ * the ring with its first stop instead (see `wm_border_focus()`), and the bar
+ * over the window is painted with the same one, so the two cannot drift apart. */
+#define BORDER_FOCUSED 0xff005478
 
-   // #005577
+static float frame_alpha(struct wm *wm);
+static void frame_colour(struct wm *wm, uint32_t colour, float out[4]);
 // The backdrop defaults to #00ff00 (see struct background for the pattern a
 // scenario can ask for instead). The shadow is blue by default, like dwl's test
 // configuration, for the reason it is blue there: over a green background only
@@ -18,6 +23,15 @@ static const float BORDER_FOCUSED[4] = {0.0f, 0.33f, 0.47f, 1.0f};
 void set_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
 		void *data) {
 	wlr_scene_buffer_set_corner_radii(buffer, *(const struct fx_corner_radii *)data);
+}
+
+/* A window at less than full strength: every buffer of its surface's tree is
+ * drawn with that alpha, which is what `opacity` asks for and what the scene
+ * blends. The popups in the same tree come along, or a menu over a translucent
+ * window would be the one opaque thing in it */
+static void set_opacity(struct wlr_scene_buffer *buffer, int sx, int sy,
+		void *data) {
+	wlr_scene_buffer_set_opacity(buffer, *(const float *)data);
 }
 
 bool corner_radii_is_empty(struct fx_corner_radii radii) {
@@ -103,58 +117,114 @@ static void client_paint_shadow(struct client *client) {
 	uint32_t color = client->id == client->wm->focused
 		? client->wm->shadow_focus_color : client->wm->shadow_color;
 	float rgba[4];
-	color_rgba(color, rgba);
+	frame_colour(client->wm, color, rgba);
 	wlr_scene_shadow_set_color(client->shadow, rgba);
+}
+
+/* The colour of a focused frame: the gradient's first stop when the file asks
+ * for a gradient, and the plain focus colour otherwise. This is the one place
+ * that decides it, and the bar over the window paints with it too */
+uint32_t wm_border_focus(struct wm *wm) {
+	return wm->gradient ? wm->gradient_from : BORDER_FOCUSED;
+}
+
+/* How much of the ring, the bar and the shadow is drawn: a window at less than
+ * full strength takes them with it when `opacity_effects` asks for that, and
+ * leaves them opaque otherwise */
+static float frame_alpha(struct wm *wm) {
+	return wm->opacity_effects ? (float)wm->opacity / 100.0f : 1.0f;
+}
+
+/* A frame colour in the scene's terms: the alpha the window's strength asks for,
+ * and the channels already scaled by it, because the scene blends premultiplied
+ * — an alpha on its own would add the full colour and brighten what is under it */
+static void frame_colour(struct wm *wm, uint32_t colour, float out[4]) {
+	color_rgba(colour, out);
+	float alpha = frame_alpha(wm);
+	for (int i = 0; i < 3; i++) {
+		out[i] *= alpha;
+	}
+	out[3] *= alpha;
+}
+
+/* The gradient of a frame, measured against the window's box and not against the
+ * rect that draws a piece of it: the four opaque strips, the rounded ring and the
+ * bar above them all get the same range, so the ring reads as one gradient all
+ * the way round and the bar continues it upwards instead of starting a gradient
+ * of its own (which is the seam a bar with a range of its own would show at the
+ * corners). A strip that lies outside the range (the top one above the window,
+ * say) gets the stop the range's end has, which is the colour that side of the
+ * ring should be. */
+static void frame_set_gradient(struct client *client,
+		struct wlr_scene_rect *rect) {
+	struct wm *wm = client->wm;
+	float alpha = frame_alpha(wm);
+	const float colors[8] = {
+		color_channel(wm->gradient_from, 16) * alpha,
+		color_channel(wm->gradient_from, 8) * alpha,
+		color_channel(wm->gradient_from, 0) * alpha, alpha,
+		color_channel(wm->gradient_to, 16) * alpha,
+		color_channel(wm->gradient_to, 8) * alpha,
+		color_channel(wm->gradient_to, 0) * alpha, alpha,
+	};
+	struct wlr_box box = client->effect_box;
+	struct fx_gradient gradient = {
+		.kind = FX_GRADIENT_LINEAR,
+		.angle = wm->gradient_angle,
+		.range = {
+			.x = box.x - (int)rect->node.x,
+			.y = box.y - (int)rect->node.y,
+			.width = box.width,
+			.height = box.height,
+		},
+		.origin = { 0.5f, 0.5f },
+		.blend = true,
+		.colors_size = 2,
+		.colors = colors,
+	};
+	wlr_scene_rect_set_gradient(rect, &gradient);
+}
+
+/* The bar is painted with the ring's colour and, when there is one, the ring's
+ * gradient against the ring's own range: the window's box grown by the bar, so the
+ * colour runs from the top of the bar down the sides with no seam where they
+ * meet. A gradient measured against the bar alone would restart at its top */
+void client_paint_titlebar(struct client *client) {
+	if (client->titlebar == NULL) {
+		return;
+	}
+	struct wm *wm = client->wm;
+	bool focused = wm->focused == client->id;
+	if (focused && wm->gradient) {
+		frame_set_gradient(client, client->titlebar);
+		return;
+	}
+	float colour[4];
+	frame_colour(wm, focused ? wm_border_focus(wm) : wm->border_unfocused,
+		colour);
+	wlr_scene_rect_set_color(client->titlebar, colour);
 }
 
 /* The border of the focused window as a gradient of two stops, when the config
  * asks for one; every other window, and every window when it does not, keeps a
- * solid ring. The gradient is a function of the position in the *window*, not in
- * the rect that draws a piece of the ring: the four opaque strips and the
- * rounded ring are all given the window's box as their range, so the ring reads
- * as one gradient all the way round instead of four small ones that meet at the
- * corners at different colours. A strip that lies outside the range (the top one
- * above the window, say) gets the stop the range's end has, which is the colour
- * that side of the ring should be. */
-static void client_paint_border(struct client *client) {
+ * solid ring. The bar above the window is the same frame, so it is painted here
+ * too, with the same colour and range. */
+void client_paint_border(struct client *client) {
 	struct wm *wm = client->wm;
 	bool focused = client->id == wm->focused;
 	if (focused && wm->gradient) {
-		const float colors[8] = {
-			color_channel(wm->gradient_from, 16),
-			color_channel(wm->gradient_from, 8),
-			color_channel(wm->gradient_from, 0), 1.0f,
-			color_channel(wm->gradient_to, 16),
-			color_channel(wm->gradient_to, 8),
-			color_channel(wm->gradient_to, 0), 1.0f,
-		};
-		struct wlr_box box = client->effect_box;
 		for (int i = 0; i < client->border_count; i++) {
-			struct wlr_scene_rect *rect = client->border[i];
-			struct fx_gradient gradient = {
-				.kind = FX_GRADIENT_LINEAR,
-				.angle = wm->gradient_angle,
-				.range = {
-					.x = box.x - (int)rect->node.x,
-					.y = box.y - (int)rect->node.y,
-					.width = box.width,
-					.height = box.height,
-				},
-				.origin = { 0.5f, 0.5f },
-				.blend = true,
-				.colors_size = 2,
-				.colors = colors,
-			};
-			wlr_scene_rect_set_gradient(rect, &gradient);
+			frame_set_gradient(client, client->border[i]);
 		}
-		return;
+	} else {
+		float colour[4];
+		frame_colour(wm, focused ? wm_border_focus(wm)
+			: wm->border_unfocused, colour);
+		for (int i = 0; i < client->border_count; i++) {
+			wlr_scene_rect_set_color(client->border[i], colour);
+		}
 	}
-	float resting[4];
-	color_rgba(wm->border_unfocused, resting);
-	for (int i = 0; i < client->border_count; i++) {
-		wlr_scene_rect_set_color(client->border[i],
-			focused ? BORDER_FOCUSED : resting);
-	}
+	client_paint_titlebar(client);
 }
 
 /* The border is the only feedback the focus has, so it is redrawn from the
@@ -383,8 +453,12 @@ void client_apply_effects(struct client *client) {
 		}
 	}
 
+	// A translucent window has no blur of its own: the blur node is opaque by
+	// nature, and behind a window at 60% it would be a sharp-edged sheet of
+	// blurred backdrop in the middle of the pane. `opacity` is what the window
+	// is drawn at, so the blur waits until it is opaque again
 	if (client->state != WINDOW_FULLSCREEN && wm->blur_passes > 0
-			&& wm->blur_radius > 0) {
+			&& wm->blur_radius > 0 && wm->opacity >= 100) {
 		// ext-background-effect-v1 is wlroots' job now: a surface with an effect
 		// object gets its blur node from the scene, the size and place of the
 		// region the client committed, and this compositor draws nothing for it
@@ -469,6 +543,9 @@ void client_apply_effects(struct client *client) {
 
 	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_corner_radii,
 		&radii);
+	float opacity = (float)wm->opacity / 100.0f;
+	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_opacity,
+		&opacity);
 
 	// The window is created before the effects, so it has to stay on top
 	wlr_scene_node_raise_to_top(&client->scene_tree->node);

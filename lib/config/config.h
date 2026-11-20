@@ -293,6 +293,15 @@ struct config {
 	// screen, and a shadow under it is a line of dirt)
 	bool shadow_tiled;
 	bool shadow_layers;
+	// How strongly a window is drawn, in percent: 100 is opaque, which is what a
+	// file that says nothing gets. Below it the window is blended with what is
+	// under the scene there — the wallpaper, not the window below it — and its
+	// blur is dropped, since an opaque one behind a translucent window is a
+	// sheet of blurred backdrop in the middle of the pane
+	int opacity;
+	// Whether the ring, the bar and the shadow follow the window down (on) or
+	// stay opaque at any alpha (off, the default)
+	bool opacity_effects;
 	// Whether the compiled bindings exist at all. 0 leaves only the `bind` lines
 	// the file names, so a key nobody wrote does nothing; on by default, because
 	// a file that says nothing about keys is a file with the WM's keys
