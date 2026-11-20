@@ -174,6 +174,24 @@ def main():
                         "the plate a brief notification raised", PLATE)
             plate_gone(compositor, "Expired")
 
+            # The client a browser is: Firefox speaks through libnotify, so
+            # libnotify's own tool is the shape that has to work — an `app_name`,
+            # a `desktop-entry` and an `urgency` hint, and an icon this server
+            # does not draw. `dbus-send` above sends an empty hints dictionary,
+            # which is not what any real client sends
+            if shutil.which("notify-send") is not None:
+                sent = subprocess.run(
+                    ["notify-send", "-a", "firefox", "-u", "normal",
+                     "-i", "firefox", "-t", "2500", "libnotify",
+                     "the client a browser uses"],
+                    capture_output=True, text=True, env=env, timeout=20)
+                if sent.returncode != 0:
+                    raise fx.ScenarioError("notify-send failed: %s"
+                                           % sent.stderr.strip())
+                check_pixel(frame(compositor), PLATE_X, PLATE_Y,
+                            "the plate a libnotify client raised", PLATE)
+                plate_gone(compositor, "libnotify", limit=4.0)
+
         print("notify_dbus: a notification on the bus is the plate the channel "
               "draws")
     finally:

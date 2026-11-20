@@ -179,9 +179,9 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	if (dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_STRING) {
 		dbus_message_iter_get_basic(&arguments, &body);
 	}
-	dbus_message_iter_next(&arguments);
 	dbus_message_iter_next(&arguments); // the actions: none, and not offered
 	dbus_message_iter_next(&arguments); // the hints: urgency is not drawn here
+	dbus_message_iter_next(&arguments); // the timeout, and the last argument
 	dbus_int32_t expire_timeout = -1;
 	if (dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_INT32) {
 		dbus_message_iter_get_basic(&arguments, &expire_timeout);
