@@ -186,6 +186,16 @@ shadow = 12
 # cannot be read, and a faint ring does not say which window has the focus.
 # opacity_effects = 1
 
+# The theater mode: the windows without the focus are drawn quieter, so the one
+# in use is the one that reads. The key below toggles it, and the file only says
+# which way the session starts (0, the default).
+# theater = 0
+# bind super+shift+t = theater
+
+# How quiet an unfocused window is in that mode, in percent. 100, the default, is
+# the same as `opacity`, which is the mode doing nothing.
+# opacity_unfocused = 40
+
 # Blur: the number of passes (0..8) and the radius (0..64). `blur = 0 0`, the
 # default, is no blur and no blur nodes at all.
 blur = 2 4

@@ -862,6 +862,9 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_FLOAT:
 		toggle_floating(wm);
 		break;
+	case BIND_THEATER:
+		theater_set(wm, !wm->theater);
+		break;
 	case BIND_WORKSPACE:
 		workspace_switch(wm, binding->arg);
 		break;

@@ -119,6 +119,8 @@ static void test_defaults(void) {
 	CHECK("the cache is off by default", !config.blur_cache);
 	CHECK("a window is opaque by default, and its frame with it",
 			config.opacity == 100 && !config.opacity_effects);
+	CHECK("the theater mode is off by default, and nothing is quiet",
+			!config.theater && config.opacity_unfocused == 100);
 	CHECK("every workspace starts with no layout of its own",
 			config.workspace_layout[0] == -1
 			&& config.workspace_layout[WORKSPACES - 1] == -1);
@@ -170,6 +172,8 @@ static void test_every_key(void) {
 		"shadow_layers = 1\n"
 		"opacity = 60\n"
 		"opacity_effects = 1\n"
+		"theater = 1\n"
+		"opacity_unfocused = 35\n"
 		"new_window = bottom\n"
 		"cursor_theme = Bibata-Modern-Classic\n"
 		"cursor_size = 32\n"

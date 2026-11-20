@@ -320,6 +320,16 @@ struct client {
 	bool animation_closing;
 	int64_t animation_start_ms;
 	int animation_duration_ms;
+	// The strength the window is drawn at now, and the ramp it is on: the focus
+	// (and the theater mode) moves the target, `animations` is the length of
+	// the move, and `opacity_to` is what says whether a new focus asks for a
+	// new ramp or the one already running is heading where it should
+	float opacity;
+	float opacity_from;
+	float opacity_to;
+	bool opacity_running;
+	int64_t opacity_start_ms;
+	int opacity_duration_ms;
 	// A popup is a surface of its own above the window, so the compositor
 	// counts them for `wait_popups`: a scenario cannot see the client's state
 	struct wl_listener new_popup;
@@ -786,6 +796,13 @@ struct wm {
 	// stay opaque at any alpha (off, the default): a bar at 40% is a bar that
 	// cannot be read, and a faint ring does not say which window has the focus
 	bool opacity_effects;
+	// `theater`: the windows without the focus are drawn at `opacity_unfocused`,
+	// so the one in use is the one that reads. Off by default, toggled at
+	// runtime by `theater` on the channel and by the key the file binds to it
+	bool theater;
+	// The strength an unfocused window gets while the theater mode is on, in
+	// percent. 100 is the same as `opacity`, which is the mode doing nothing
+	int opacity_unfocused;
 	// The ring of opaque rects around every window, default BORDER_WIDTH, and
 	// the floating's own: -1 is the same ring, 0 lets a float be read by its
 	// title bar alone
@@ -979,6 +996,11 @@ int64_t animation_now(struct wm *wm);
 void animation_set_slot(struct wm *wm, struct wlr_scene_node *node,
 		bool closing, const struct fx_animation_parameters *parameters);
 bool animation_update(struct wm *wm);
+// Walks every window towards its target strength and returns whether one is
+// still moving; what `animation_update()` calls before the fades
+bool opacity_update(struct wm *wm);
+void client_opacity_focus(struct client *client);
+void theater_set(struct wm *wm, bool on);
 // A copy of a visible subtree, its buffers locked: what a fade can run on once
 // the original is gone. NULL for a node that is not drawn
 struct wlr_scene_node *snapshot_node(struct wlr_scene_node *node,
@@ -1111,6 +1133,8 @@ void client_apply_effects(struct client *client);
 void effects_refresh_frames(struct wm *wm);
 uint32_t wm_border_focus(struct wm *wm);
 void client_paint_titlebar(struct client *client);
+float client_opacity_target(struct client *client);
+void client_opacity_apply(struct client *client);
 
 /* client.c */
 void handle_client_map(struct wl_listener *listener, void *data);
@@ -1254,6 +1278,7 @@ void cmd_pointer_release(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_wait_popups(struct control *control, int argc, char **argv,
 		void *data);
+void cmd_theater(struct control *control, int argc, char **argv, void *data);
 void cmd_corner_radii(struct control *control, int argc, char **argv,
 		void *data);
 bool transform_from_name(const char *name, enum wl_output_transform *out);

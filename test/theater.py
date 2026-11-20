@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""The theater mode: the window in use is the loud one.
+
+`theater` is a mode, not an effect: with it on, the windows without the focus are
+drawn at `opacity_unfocused` percent, so the one being typed into is the one that
+reads. It is toggled at runtime — by `theater` on the channel, and by the key the
+file binds to it (`bind alt+t = theater`) — and the file only says which way the
+session starts.
+
+The move to the new strength is a ramp as long as `animations`: it walks the
+buffers of the window, which is why it fades through what is behind the window
+and not through black. With `animations = 0` it is a step, and that is what the
+first half of this scenario pins.
+
+What the scenario asserts, one property each:
+
+* with the mode off, both windows are as opaque as their file says;
+* `theater 1` draws the unfocused window at 40% and leaves the focused one
+  alone, and `theater 0` puts it back;
+* the key bound to `theater` is the same toggle;
+* the ramp: half of a 1000 ms move from 100% to 40% is 70%, so the window is
+  three quarters of each with the scene's premultiplied way;
+* `theater = 1` in the file starts the session in the mode.
+
+Mutations caught: the mode on every window and not only the quiet ones (the
+focused window dims too); the target read once and never again (the toggle does
+nothing); the ramp applied at the end instead of walked (the halfway frame is
+the last one); the file's `theater` ignored (the session starts opaque).
+"""
+
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "..", "umbrella", "test"))
+import fxscenario as fx
+from fxscenario import check_pixel
+
+EXE = os.path.abspath(sys.argv[1])
+CLIENT = os.path.abspath(sys.argv[2])
+
+WIDTH, HEIGHT = 800, 600
+
+BACKGROUND = (0, 255, 0)
+RED = (255, 0, 0)
+BLUE = (0, 0, 255)
+# 40% of red over the green backdrop, and 70%: (0.4, 0.6, 0) and (0.7, 0.3, 0)
+QUIET = (102, 153, 0)
+MIDWAY = (178, 76, 0)
+
+WIN_W, WIN_H = 300, 200
+ONE_X, ONE_Y = 100, 100
+TWO_X, TWO_Y = 450, 100
+
+CONFIG = """\
+layout = float
+rule = umbrella-toplevel * float
+border = 0
+titlebar = none
+gaps = 0
+out_gaps = 0
+blur = 0 0
+shadow = 0
+radius = 0
+background = #00ff00
+animations = %d
+theater = %d
+opacity_unfocused = 40
+bind alt+t = theater
+"""
+DURATION = 1000
+
+
+def write_config(path, animations, theater):
+    with open(path, "w") as file:
+        file.write(CONFIG % (animations, theater))
+    os.environ["WET_CONFIG"] = path
+
+
+def frame(compositor):
+    compositor.ok("settle")
+    return compositor.dump("-")
+
+
+def spawn_two(compositor):
+    compositor.spawn_client("%s --size %dx%d --color ff0000"
+                            % (CLIENT, WIN_W, WIN_H), control=True)
+    compositor.ok("wait_mapped 1")
+    compositor.ok("move 1 %d %d" % (ONE_X, ONE_Y))
+    compositor.spawn_client("%s --size %dx%d --color 0000ff"
+                            % (CLIENT, WIN_W, WIN_H), control=True)
+    compositor.ok("wait_mapped 2")
+    compositor.ok("move 2 %d %d" % (TWO_X, TWO_Y))
+
+
+def main():
+    directory = tempfile.mkdtemp()
+    path = os.path.join(directory, "config")
+
+    # A step: no `animations`, so the toggle is the picture it asked for
+    write_config(path, 0, 0)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        spawn_two(compositor)
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "both windows are opaque with the mode off", want=RED)
+        check_pixel(image, TWO_X + 150, TWO_Y + 100,
+                    "the focused window is opaque", want=BLUE)
+
+        compositor.ok("theater 1")
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "the unfocused window is quiet", want=QUIET)
+        check_pixel(image, TWO_X + 150, TWO_Y + 100,
+                    "the focused window stays loud", want=BLUE)
+
+        compositor.ok("theater 0")
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "the mode off puts the window back", want=RED)
+
+        # The key the file binds is the same toggle
+        compositor.ok("key alt+t")
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "the bound key turns the mode on", want=QUIET)
+        compositor.ok("key alt+t")
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "and again turns it off", want=RED)
+
+    # The ramp: the clock is pinned before the windows map, so the open
+    # animation (the same `animations`) is over by the time the mode is turned
+    # on, and the move is the only thing animating
+    write_config(path, DURATION, 0)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("animation_clock 0")
+        spawn_two(compositor)
+        compositor.ok("animation_clock %d" % DURATION)
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "the open animation is over", want=RED)
+
+        compositor.ok("theater 1")
+        compositor.ok("animation_clock %d" % (DURATION + DURATION // 2))
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "half of the move is three quarters of each", want=MIDWAY)
+
+        compositor.ok("animation_clock %d" % (DURATION * 2))
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "the move ends at the unfocused strength", want=QUIET)
+
+    # The file's `theater = 1`: the session starts in the mode
+    write_config(path, 0, 1)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        spawn_two(compositor)
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "the file starts the session in the mode", want=QUIET)
+
+    print("theater: the unfocused window is quiet, the focused one stays loud, "
+          "the key and the channel are the same toggle, and the move ramps")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(fx.run("theater", main))

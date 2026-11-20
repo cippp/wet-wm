@@ -589,6 +589,38 @@ void cmd_corner_radii(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
+/*
+ * theater [<0|1>]
+ *
+ * The theater mode, on or off, or toggled when the argument is left out: the
+ * windows without the focus are drawn at `opacity_unfocused`, and the move to it
+ * is a ramp as long as `animations`. The keyboard focus is not moved — a quiet
+ * window is still the one being typed into. The key bound to `theater` runs the
+ * same thing.
+ */
+void cmd_theater(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc > 2) {
+		control_reply_err(control, argv[0], "usage: %s [<0|1>]", argv[0]);
+		return;
+	}
+	bool on = !wm->theater;
+	if (argc == 2) {
+		if (strcmp(argv[1], "0") == 0) {
+			on = false;
+		} else if (strcmp(argv[1], "1") == 0) {
+			on = true;
+		} else {
+			control_reply_err(control, argv[0], "the theater mode is 0 or 1");
+			return;
+		}
+	}
+	theater_set(wm, on);
+
+	control_reply_ok(control, argv[0]);
+}
+
 /* Rotates every output. The scene is not touched: the renderer maps scene
  * coordinates into the rotated buffer, and with them the corner radii. */
 bool transform_from_name(const char *name, enum wl_output_transform *out) {

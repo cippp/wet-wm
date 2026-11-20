@@ -236,6 +236,16 @@ static const struct key keys[] = {
 	// which window has the focus
 	{ "opacity_effects", KEY_BOOL, offsetof(struct config, opacity_effects), 0, 0,
 			1, 0, 0, "opacity_effects = <0|1>", false, true },
+	// The theater mode: the windows without the focus are drawn quieter, so the
+	// one in use is the one that reads. The key bound to `theater` toggles it;
+	// the file only says which way the session starts
+	{ "theater", KEY_BOOL, offsetof(struct config, theater), 0, 0, 1, 0, 0,
+			"theater = <0|1>", false, true },
+	// ...and how quiet: the unfocused window's strength in percent. 100, the
+	// default, is the same as `opacity` and the mode does nothing
+	{ "opacity_unfocused", KEY_INT, offsetof(struct config, opacity_unfocused),
+			0, 0, 100, 100, 0, "opacity_unfocused = <percent 0..100>", false,
+			true },
 	{ "radius", KEY_RADIUS, offsetof(struct config, corner_radii), 0, 0, 200,
 			0, 0, "radius = <px 0..200>", false, false },
 	{ "corner_radii", KEY_RADII, offsetof(struct config, corner_radii), 0, 0,
@@ -450,6 +460,10 @@ void config_defaults(struct config *config) {
 	config->bindings[config->binding_count++] = (struct keybinding){
 		.mods = mod, .sym = XKB_KEY_space, .action = BIND_LAYOUT,
 		.arg = LAYOUT_FLOAT };
+	// The theater mode: Super+Shift+t, beside the three layouts on `t` and `m`
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod | WLR_MODIFIER_SHIFT, .sym = XKB_KEY_t,
+		.action = BIND_THEATER };
 	for (int i = 1; i <= WORKSPACES; i++) {
 		xkb_keysym_t sym = XKB_KEY_1 + (i - 1);
 		config->bindings[config->binding_count++] = (struct keybinding){
@@ -558,6 +572,7 @@ static const struct action actions[] = {
 		{ "incnmaster", BIND_INCNMASTER, 3 },
 		{ "layout", BIND_LAYOUT, 4 },
 	{ "shot", BIND_SHOT, 5 },
+	{ "theater", BIND_THEATER, 0 },
 };
 
 /* "workspace 2", "send 3", "quit": an action and its argument, if it has one. */

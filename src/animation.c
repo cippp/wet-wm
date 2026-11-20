@@ -163,9 +163,95 @@ void animation_set_slot(struct wm *wm, struct wlr_scene_node *node,
 		parameters);
 }
 
+/*
+ * The strength of a window is not a slot like the fades: it is a number on each
+ * buffer of its tree, so the move towards the target is a walk over those
+ * buffers, a frame at a time, on the same clock. A slot would be the renderer's
+ * program and would have to fade through black; this fades through what is
+ * behind the window, which is what "quieter" means here.
+ */
+bool opacity_update(struct wm *wm) {
+	const int64_t now = animation_now(wm);
+	bool running = false;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client->opacity_running) {
+			continue;
+		}
+		float progress = 1.0f;
+		if (client->opacity_duration_ms > 0) {
+			progress = (float)(now - client->opacity_start_ms)
+				/ (float)client->opacity_duration_ms;
+		}
+		if (progress < 0.0f) {
+			progress = 0.0f;
+		}
+		if (progress >= 1.0f) {
+			client->opacity = client->opacity_to;
+			client->opacity_running = false;
+			client_opacity_apply(client);
+			continue;
+		}
+		client->opacity = client->opacity_from
+			+ (client->opacity_to - client->opacity_from) * progress;
+		client_opacity_apply(client);
+		running = true;
+	}
+	return running;
+}
+
+/* The target the focus asks for, and the ramp that gets there. Setting the same
+ * target twice starts nothing: a rebuild of the effects, or a reload that does
+ * not touch the strength, must not restart a move that is under way */
+void client_opacity_focus(struct client *client) {
+	struct wm *wm = client->wm;
+	float target = client_opacity_target(client);
+	if (client->opacity_running && client->opacity_to == target) {
+		return;
+	}
+	if (!client->opacity_running && client->opacity != target) {
+		client->opacity_from = client->opacity;
+		client->opacity_to = target;
+		client->opacity_start_ms = animation_now(wm);
+		client->opacity_duration_ms = wm->animations_ms;
+		client->opacity_running = client->opacity_duration_ms > 0;
+		if (!client->opacity_running) {
+			client->opacity = target;
+			client_opacity_apply(client);
+		}
+	}
+	// The blur waits for a window that is not translucent, and the walk above is
+	// what makes it translucent: the node is there for the effect, its drawing
+	// follows the target
+	if (client->blur != NULL) {
+		wlr_scene_node_set_enabled(&client->blur->node, target >= 1.0f);
+	}
+}
+
+/* The theater mode, on or off: every window is told the new target and the ramps
+ * do the rest. The keyboard focus is not moved — a window that is quiet is still
+ * the one being typed into */
+void theater_set(struct wm *wm, bool on) {
+	if (wm->theater == on) {
+		return;
+	}
+	wm->theater = on;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		client_opacity_focus(client);
+	}
+	// The frame a window redraws is not this: the target moved on every window,
+	// and a frame has to be drawn for them to be seen. `runtime_changed()` asks
+	// for one the same way an effects command does
+	runtime_changed(wm);
+}
+
 bool animation_update(struct wm *wm) {
+	// Before the fades: the walk over the buffers is what the frames below
+	// commit, and it runs on a renderer without an animation pass too
+	const bool quiet = opacity_update(wm);
 	if (!wm->animation_supported) {
-		return false;
+		return quiet;
 	}
 
 	const int64_t now = animation_now(wm);
@@ -233,7 +319,7 @@ bool animation_update(struct wm *wm) {
 		animation_set_slot(wm, fading->node, true, &parameters);
 		running = true;
 	}
-	return running;
+	return running || quiet;
 }
 
 /*

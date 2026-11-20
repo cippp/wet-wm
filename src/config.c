@@ -162,6 +162,8 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->shadow_layers = config->shadow_layers;
 	wm->opacity = config->opacity;
 	wm->opacity_effects = config->opacity_effects;
+	wm->theater = config->theater;
+	wm->opacity_unfocused = config->opacity_unfocused;
 	wm->corner_radii = config->corner_radii;
 	// A renderer with no animation pass draws the built-in fades only on Vulkan;
 	// a config that asks for one where there is none keeps the compositor

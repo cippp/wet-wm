@@ -785,6 +785,8 @@ void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	client->pid = 0;
 	// No button under the pointer yet: 0 would be the close button lit
 	client->titlebar_hover = -1;
+	// Opaque, or quiet at once when the session is already in the theater mode
+	client->opacity = client_opacity_target(client);
 	if (toplevel->base->surface->resource != NULL) {
 		wl_client_get_credentials(
 			wl_resource_get_client(toplevel->base->surface->resource),
@@ -1099,6 +1101,7 @@ static void x11_client_create(struct wm *wm, struct wlr_xwayland_surface *xs) {
 	client->id = ++wm->next_client_id;
 	client->x11 = xs;
 	client->titlebar_hover = -1;
+	client->opacity = client_opacity_target(client);
 	// The window's own process, from _NET_WM_PID: the Wayland client behind an
 	// X11 surface is Xwayland, so the surface's credentials name one process for
 	// every X11 window there is and a spawn_client would answer with the wrong

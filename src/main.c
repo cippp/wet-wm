@@ -631,6 +631,7 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "perf_frame", cmd_perf_frame, &wm);
 	control_add_command(wm.control, "perf_stop", cmd_perf_stop, &wm);
 	control_add_command(wm.control, "corner_radii", cmd_corner_radii, &wm);
+	control_add_command(wm.control, "theater", cmd_theater, &wm);
 	control_add_command(wm.control, "frame_stats", cmd_frame_stats, &wm);
 	control_add_command(wm.control, "output_transform", cmd_output_transform, &wm);
 	control_add_command(wm.control, "output_mode", cmd_output_mode, &wm);

@@ -127,6 +127,7 @@ enum binding_action {
 	BIND_LAYOUT,
 	// arg: what to photograph, an `enum shot_target`
 	BIND_SHOT,
+	BIND_THEATER,
 };
 
 /* How long a command a binding runs may be */
@@ -188,7 +189,7 @@ enum layout {
 };
 /* How many settings the key table declares. Only the parallel `origin` array
  * below is sized by it: the table is the count, and a row is one setting. */
-#define CONFIG_KEY_MAX 48
+#define CONFIG_KEY_MAX 56
 
 /* Where each value came from: the line in the file or the entry in the env
  * string, 0 when nothing named it and the compiled default stands. The dump
@@ -302,6 +303,13 @@ struct config {
 	// Whether the ring, the bar and the shadow follow the window down (on) or
 	// stay opaque at any alpha (off, the default)
 	bool opacity_effects;
+	// Whether the session starts in the theater mode: the windows without the
+	// focus are drawn at `opacity_unfocused`, and the key bound to `theater`
+	// toggles it
+	bool theater;
+	// The strength an unfocused window gets in that mode, in percent. 100, the
+	// default, is the mode doing nothing
+	int opacity_unfocused;
 	// Whether the compiled bindings exist at all. 0 leaves only the `bind` lines
 	// the file names, so a key nobody wrote does nothing; on by default, because
 	// a file that says nothing about keys is a file with the WM's keys

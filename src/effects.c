@@ -34,6 +34,27 @@ static void set_opacity(struct wlr_scene_buffer *buffer, int sx, int sy,
 	wlr_scene_buffer_set_opacity(buffer, *(const float *)data);
 }
 
+/* The strength this window should be drawn at: `opacity`, unless the theater
+ * mode is on and the window is not the one in use — then `opacity_unfocused`.
+ * The bar, the ring and the blur are not part of this: they read the same answer
+ * only when `opacity_effects` asks them to */
+float client_opacity_target(struct client *client) {
+	struct wm *wm = client->wm;
+	if (wm->theater && client->id != wm->focused) {
+		return (float)wm->opacity_unfocused / 100.0f;
+	}
+	return (float)wm->opacity / 100.0f;
+}
+
+/* The value the buffers carry: `client_opacity()`'s ramp, or the target once it
+ * has arrived. The popups in the same tree come along, or a menu over a quiet
+ * window would be the one loud thing on screen */
+void client_opacity_apply(struct client *client) {
+	float opacity = client->opacity;
+	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_opacity,
+		&opacity);
+}
+
 bool corner_radii_is_empty(struct fx_corner_radii radii) {
 	return radii.top_left == 0 && radii.top_right == 0 &&
 		radii.bottom_right == 0 && radii.bottom_left == 0;
@@ -233,6 +254,9 @@ void client_apply_focus(struct client *client) {
 	client_paint_border(client);
 	client_paint_shadow(client);
 	client_titlebar_focus(client);
+	// The window's strength is the focus's too, in the theater mode: the ramp
+	// starts here, and the frame that it moves is not the ring but the buffers
+	client_opacity_focus(client);
 	// X11 wants to be told, even though the keys do not depend on it: the seat
 	// hands them to the surface and Xwayland routes them to the X window it has
 	// told X is focused, so typing works without this — what does not is the
@@ -453,12 +477,8 @@ void client_apply_effects(struct client *client) {
 		}
 	}
 
-	// A translucent window has no blur of its own: the blur node is opaque by
-	// nature, and behind a window at 60% it would be a sharp-edged sheet of
-	// blurred backdrop in the middle of the pane. `opacity` is what the window
-	// is drawn at, so the blur waits until it is opaque again
 	if (client->state != WINDOW_FULLSCREEN && wm->blur_passes > 0
-			&& wm->blur_radius > 0 && wm->opacity >= 100) {
+			&& wm->blur_radius > 0) {
 		// ext-background-effect-v1 is wlroots' job now: a surface with an effect
 		// object gets its blur node from the scene, the size and place of the
 		// region the client committed, and this compositor draws nothing for it
@@ -476,6 +496,13 @@ void client_apply_effects(struct client *client) {
 			}
 		}
 		if (client->blur != NULL) {
+			// A translucent window has no blur of its own: the node is opaque by
+			// nature, and behind a window at 60% it would be a sharp-edged sheet
+			// of blurred backdrop in the middle of the pane. It is disabled rather
+			// than destroyed because the focus moves back and forth — the node
+			// exists for as long as the effect does, and only the drawing waits
+			wlr_scene_node_set_enabled(&client->blur->node,
+				client_opacity_target(client) >= 1.0f);
 			// Below the shadow, as in dwl: a blur that sampled the shadow would
 			// blur the window's own shadow into its backdrop
 			wlr_scene_node_lower_to_bottom(&client->blur->node);
@@ -543,9 +570,7 @@ void client_apply_effects(struct client *client) {
 
 	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_corner_radii,
 		&radii);
-	float opacity = (float)wm->opacity / 100.0f;
-	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_opacity,
-		&opacity);
+	client_opacity_apply(client);
 
 	// The window is created before the effects, so it has to stay on top
 	wlr_scene_node_raise_to_top(&client->scene_tree->node);
