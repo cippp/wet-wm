@@ -195,12 +195,19 @@ static void state_write(struct wm *wm) {
 		struct output *screen = output_of_client(wm, client);
 		const char *output = screen != NULL
 			? screen->wlr_output->name : "-";
+		// The box the window's surface has — the group's node, which is the
+		// surface's corner, and what the last configure gave it — and the size
+		// it asked for when it mapped: the two numbers a person needs to see
+		// whether the layout stretched a window or the window kept its own
 		text_add(&text, "client %d workspace %d output %s %s %s %s "
-			"app_id %s title %s\n",
+			"geom %d,%d %dx%d wanted %dx%d app_id %s title %s\n",
 			client->id, client->workspace, output,
 			client->floating ? "float" : "tile",
 			wm->focused == client->id ? "focused" : "unfocused",
 			window_state_name(client->state),
+			(int)client->group->node.x, (int)client->group->node.y,
+			client->configured_width, client->configured_height,
+			client->wanted.width, client->wanted.height,
 			app_id[0] != '\0' ? app_id : "-",
 			title[0] != '\0' ? title : "-");
 	}

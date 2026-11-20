@@ -25,6 +25,7 @@ the files worth having:
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -62,6 +63,31 @@ def expect(condition, message):
         raise SystemExit("runtime_files: " + message)
 
 
+# The size of a tile depends on the screen, the gaps and the master factor, so
+# the exact comparison blanks it; what it leaves is every other field, and the
+# numbers themselves are the two checks below
+BOX = re.compile(r" geom -?\d+,-?\d+ \d+x\d+ wanted \d+x\d+ ")
+
+
+def without_box(lines):
+    return [BOX.sub(" geom <box> ", line) for line in lines]
+
+
+def box(line):
+    """The `geom x,y wxh` of a client line, as a tuple of numbers."""
+    fields = line.split()
+    at = fields.index("geom")
+    x, y = fields[at + 1].split(",")
+    width, height = fields[at + 2].split("x")
+    return int(x), int(y), int(width), int(height)
+
+
+def wanted(line):
+    """The size the client asked for when it mapped."""
+    width, height = line.split()[line.split().index("wanted") + 1].split("x")
+    return int(width), int(height)
+
+
 def main():
     directory = tempfile.mkdtemp()
     config = write_config(directory, [
@@ -96,11 +122,11 @@ def main():
                         % (workspace, name, windows))
         for client, focus in ((2, "focused"), (1, "unfocused")):
             want.append("client %d workspace 1 output HEADLESS-1 tile %s normal "
-                        "app_id umbrella-toplevel title test window"
+                        "geom <box> app_id umbrella-toplevel title test window"
                         % (client, focus))
 
         state = read(compositor, "state").splitlines()
-        expect(state == want, "the state after two windows: %s"
+        expect(without_box(state) == want, "the state after two windows: %s"
                % "\n".join(state))
 
         # Another workspace: what is on screen changes, where the windows are
@@ -123,15 +149,33 @@ def main():
         expect("workspace 2 code tile mfact 55 nmaster 1 windows 0" in state,
                "the second one has none")
 
+        # The two sizes on a window's line: the box the tile gave it, and the
+        # size it asked for at map. They differ because the layout stretched it,
+        # which is what makes the pair worth reading at all
+        tiled = [line for line in state if line.startswith("client 2 ")][0]
+        expect(wanted(tiled) == (WIN_W, WIN_H),
+               "the size the window asked for: %r" % tiled)
+        expect(box(tiled)[2:] != (WIN_W, WIN_H),
+               "the layout did not stretch the window, so the two sizes say "
+               "nothing: %r" % tiled)
+
         # Float and the focus are words on the client's line
         compositor.ok("key 1")
         compositor.ok("key f")
         compositor.ok("settle")
         state = read(compositor, "state").splitlines()
-        expect("client 2 workspace 1 output HEADLESS-1 float focused normal "
-               "app_id umbrella-toplevel title test window" in state,
-               "the window that was floated: %s"
-               % "; ".join(line for line in state if line.startswith("client ")))
+        floated = [line for line in state if line.startswith("client 2 ")]
+        expect(len(floated) == 1, "the floated window: %s" % state)
+        expect(without_box(floated)[0] ==
+               "client 2 workspace 1 output HEADLESS-1 float focused normal "
+               "geom <box> app_id umbrella-toplevel title test window",
+               "the window that was floated: %r" % floated[0])
+        # Floating keeps the box it had, which is the whole difference from a
+        # tile coming back: the window does not jump, it stops being stretched
+        # next time it is configured
+        expect(box(floated[0]) == box(tiled),
+               "the floated window kept the box it had: %r, not %r"
+               % (floated[0], tiled))
 
         # The settings: the file that was read, and where it came from
         text = read(compositor, "settings")

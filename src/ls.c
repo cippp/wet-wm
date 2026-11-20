@@ -46,6 +46,11 @@ struct client_record {
 	const char *floating;
 	const char *focus;
 	char state[16];
+	/* The box the surface has and the size it asked for at map: a file from a
+	 * session of an older build has neither, which is what `has_box` says */
+	bool has_box;
+	int x, y, width, height;
+	int wanted_width, wanted_height;
 	char app_id[128];
 	const char *title;
 };
@@ -146,12 +151,26 @@ static bool parse_client(const char *line, struct client_record *client) {
 	char focus[16];
 	int offset = 0;
 
+	client->has_box = false;
 	int fields = sscanf(line, "client %d workspace %d output %63s %7s %15s %15s"
-		" app_id %127s title %n", &client->id, &client->workspace,
-		client->output, floating, focus, client->state, client->app_id,
-		&offset);
-	if (fields != 7 || offset == 0) {
-		return false;
+		" geom %d,%d %dx%d wanted %dx%d app_id %127s title %n",
+		&client->id, &client->workspace, client->output, floating, focus,
+		client->state, &client->x, &client->y, &client->width,
+		&client->height, &client->wanted_width, &client->wanted_height,
+		client->app_id, &offset);
+	if (fields == 13 && offset > 0) {
+		client->has_box = true;
+	} else {
+		// A state file a session of an older build wrote: it has no box, and
+		// the tree is still the tree its windows make
+		offset = 0;
+		fields = sscanf(line, "client %d workspace %d output %63s %7s %15s"
+			" %15s app_id %127s title %n", &client->id,
+			&client->workspace, client->output, floating, focus,
+			client->state, client->app_id, &offset);
+		if (fields != 7 || offset == 0) {
+			return false;
+		}
 	}
 	// The title is the free text and the reason it is last: it is never parsed
 	client->title = line + offset;
@@ -188,9 +207,25 @@ static size_t clients_of(struct client_record *clients, size_t count,
 				|| clients[i].workspace != workspace) {
 			continue;
 		}
-		printf("    %2d  %-*s  %-5s %-9s %-10s  %s\n", clients[i].id,
-			(int)width, clients[i].app_id, clients[i].floating,
-			clients[i].focus, clients[i].state, clients[i].title);
+		// The box the window has and the one it asked for, in the same two
+		// columns for every window: a `-` where an older file said nothing
+		char place[24], size[24], wanted[24];
+		if (clients[i].has_box) {
+			snprintf(place, sizeof(place), "%d,%d", clients[i].x,
+				clients[i].y);
+			snprintf(size, sizeof(size), "%dx%d", clients[i].width,
+				clients[i].height);
+			snprintf(wanted, sizeof(wanted), "%dx%d",
+				clients[i].wanted_width, clients[i].wanted_height);
+		} else {
+			snprintf(place, sizeof(place), "-");
+			snprintf(size, sizeof(size), "-");
+			snprintf(wanted, sizeof(wanted), "-");
+		}
+		printf("    %2d  %-*s  %-5s %-9s %-10s  %-11s %-11s %-11s  %s\n",
+			clients[i].id, (int)width, clients[i].app_id,
+			clients[i].floating, clients[i].focus, clients[i].state,
+			place, size, wanted, clients[i].title);
 	}
 	return matched;
 }

@@ -54,7 +54,10 @@ WIN_W, WIN_H = 200, 150
 
 CONFIG = "border = 4\nlayout = tile\n"
 
-STATE = re.compile(r"^client (\d+) .* (normal|maximized|fullscreen) app_id ")
+# The state word, then the box the window has (a file from an older build has
+# none) and the names
+STATE = re.compile(r"^client (\d+) .* (normal|maximized|fullscreen)"
+                   r" (?:geom -?\d+,-?\d+ \d+x\d+ wanted \d+x\d+ )?app_id ")
 
 
 def read_state(compositor, client):

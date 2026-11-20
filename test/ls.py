@@ -187,6 +187,13 @@ def main():
                 if window.split()[0] == focused[0] and "focused" in window],
                "the focused window %r is not the focused line: %r"
                % (focused[0], windows))
+        # A window's line says the box it has and the size it asked for, in
+        # columns of their own: the tree answers "why is this one that big"
+        # without a `cat` of the file
+        expect(all(" %dx%d " % (WIN_W, WIN_H) in window for window in windows),
+               "the sizes asked for in the tree: %r" % windows)
+        expect(all(len(window.split()) >= 7 for window in windows),
+               "a window line lost a column: %r" % windows)
 
         # A second workspace: both of them have windows now, so both are printed,
         # and the mark moves with the session
