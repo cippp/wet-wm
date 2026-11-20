@@ -4,6 +4,8 @@
 
 #include <drm_fourcc.h>
 #include <pixman.h>
+
+#include "icon.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -181,8 +183,9 @@ static void text_draw_glyph(struct fcft_font *font, pixman_image_t *image,
 	}
 }
 
-struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
-		uint32_t fg, uint32_t bg, int pad, int max_width) {
+static struct wlr_buffer *text_draw_line(struct fcft_font *font,
+		const char *text, uint32_t fg, uint32_t bg, int pad, int max_width,
+		const struct icon_image *icon, int gap) {
 	if (font == NULL || text == NULL || text[0] == '\0') {
 		return NULL;
 	}
@@ -206,11 +209,19 @@ struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
 		advance += run->glyphs[i]->advance.x;
 	}
 
+	// An icon is part of the line: it sits at the left edge, the text starts
+	// after it, and the plate is as tall as the taller of the two
+	int lead = icon != NULL ? icon->width + gap : 0;
+	int content = font->height;
+	if (icon != NULL && icon->height > content) {
+		content = icon->height;
+	}
+
 	// A line that does not fit ends in an ellipsis: the biggest prefix whose
 	// advance leaves room for the three dots, and the buffer is the width it was
 	// given, so two titles in a row are two boxes of the same size
 	size_t shown = run->count;
-	int width = advance + 2 * pad;
+	int width = advance + lead + 2 * pad;
 	struct fcft_text_run *ellipsis = NULL;
 	if (max_width >= 0 && width > max_width) {
 		uint32_t dots[] = { 0x2026 };
@@ -222,7 +233,7 @@ struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
 				dots_advance += ellipsis->glyphs[i]->advance.x;
 			}
 		}
-		int budget = max_width - 2 * pad - dots_advance;
+		int budget = max_width - 2 * pad - lead - dots_advance;
 		shown = 0;
 		int used = 0;
 		while (shown < run->count) {
@@ -236,7 +247,7 @@ struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
 		width = max_width;
 	}
 
-	int height = font->height + 2 * pad;
+	int height = content + 2 * pad;
 	if (width <= 0 || height <= 0) {
 		if (ellipsis != NULL) {
 			fcft_text_run_destroy(ellipsis);
@@ -291,8 +302,22 @@ struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
 		return NULL;
 	}
 
-	const int top = pad;
-	int pen = pad;
+	// The picture, at the left edge and centred on the line. `lib/icon` hands
+	// over premultiplied ARGB8888, which is what pixman's a8r8g8b8 is
+	if (icon != NULL) {
+		pixman_image_t *picture = pixman_image_create_bits(PIXMAN_a8r8g8b8,
+			icon->width, icon->height, icon->pixels,
+			(size_t)icon->width * 4);
+		if (picture != NULL) {
+			pixman_image_composite32(PIXMAN_OP_OVER, picture, NULL, image,
+				0, 0, 0, 0, pad, pad + (content - icon->height) / 2,
+				icon->width, icon->height);
+			pixman_image_unref(picture);
+		}
+	}
+
+	const int top = pad + (content - font->height) / 2;
+	int pen = pad + lead;
 	for (size_t i = 0; i < shown; i++) {
 		const struct fcft_glyph *glyph = run->glyphs[i];
 		text_draw_glyph(font, image, fill, glyph, pen, top);
@@ -311,6 +336,17 @@ struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
 	pixman_image_unref(image);
 	fcft_text_run_destroy(run);
 	return &buffer->base;
+}
+
+struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
+		uint32_t fg, uint32_t bg, int pad, int max_width) {
+	return text_draw_line(font, text, fg, bg, pad, max_width, NULL, 0);
+}
+
+struct wlr_buffer *text_draw_icon(struct fcft_font *font, const char *text,
+		uint32_t fg, uint32_t bg, int pad, int max_width,
+		const struct icon_image *icon, int gap) {
+	return text_draw_line(font, text, fg, bg, pad, max_width, icon, gap);
 }
 
 #else /* !HAVE_FCFT */
@@ -332,6 +368,12 @@ int text_height(struct fcft_font *font) {
 
 struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
 		uint32_t fg, uint32_t bg, int pad, int max_width) {
+	return NULL;
+}
+
+struct wlr_buffer *text_draw_icon(struct fcft_font *font, const char *text,
+		uint32_t fg, uint32_t bg, int pad, int max_width,
+		const struct icon_image *icon, int gap) {
 	return NULL;
 }
 

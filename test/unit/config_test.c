@@ -183,6 +183,8 @@ static void test_every_key(void) {
 		/* A translucent plate: the alpha is the last two digits */
 		"notify_critical_color = #cc222288\n"
 		"notify_critical_text_color = #ffffff\n"
+		"notify_icon_size = 20\n"
+		"icon_theme = Papirus\n"
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"
@@ -253,6 +255,8 @@ static void test_every_key(void) {
 			config.notify_critical_color == 0x88cc2222);
 	CHECK("notify_critical_text_color",
 			config.notify_critical_text_color == 0xffffffff);
+	CHECK("notify_icon_size", config.notify_icon_size == 20);
+	CHECK("icon_theme", strcmp(config.icon_theme, "Papirus") == 0);
 	CHECK("font, spaces and all", strcmp(config.font,
 			"DejaVu Sans Mono:style=Bold:size=12") == 0);
 	CHECK("repeat_delay", config.repeat_delay == 300);
@@ -276,6 +280,10 @@ static void test_every_key(void) {
 	CHECK("the default critical plate",
 			plain.notify_critical_color == 0xffc05050
 			&& plain.notify_critical_text_color == 0xffebdbb2);
+	/* The icon is on by default at 24 px, and the theme is the desktop's own: an
+	 * empty name is what makes the reader look at GTK's setting */
+	CHECK("the default icon", plain.notify_icon_size == 24
+			&& plain.icon_theme[0] == '\0');
 	CHECK("exec", config.autostart_count == 1
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
@@ -566,6 +574,8 @@ static void test_dump_round_trip(void) {
 		/* A translucent plate: the alpha is the last two digits */
 		"notify_critical_color = #cc222288\n"
 		"notify_critical_text_color = #ffffff\n"
+		"notify_icon_size = 20\n"
+		"icon_theme = Papirus\n"
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"

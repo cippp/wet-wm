@@ -123,6 +123,15 @@ static const struct key keys[] = {
 			offsetof(struct config, notify_critical_text_color), 0, 0, 0,
 			0xffebdbb2, 0, "notify_critical_text_color = <#RRGGBB[AA]>", false,
 			true },
+	// The icon a message carries, in device pixels, from the `desktop-entry` the
+	// client sent: 0 is off, and the plate is text alone
+	{ "notify_icon_size", KEY_INT, offsetof(struct config, notify_icon_size), 0,
+			0, 128, 24, 0, "notify_icon_size = <px 0..128>", false, true },
+	// The theme those icons come from. No line is the desktop's own choice — the
+	// name GTK is set to, then `hicolor`
+	{ "icon_theme", KEY_STRING, offsetof(struct config, icon_theme),
+			sizeof(((struct config *)0)->icon_theme), 0, 0, 0, 0,
+			"icon_theme = <name, a word>", false, true },
 	// The font the toast is drawn with, as fontconfig reads it (`fc-match`
 	// prints the same string, resolved). No line is the one compiled in, which
 	// is why this stays empty rather than naming it here

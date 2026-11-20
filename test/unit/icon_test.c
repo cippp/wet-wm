@@ -165,6 +165,17 @@ static void test_theme(char *root, const char *data_home) {
 		strstr(err, "-Dsvg") != NULL);
 #endif
 
+	// A path is not a name: an entry that says `Icon=/usr/share/…/x.png` is
+	// decoded as the file it is, with no theme in the way
+	struct icon_image by_path = {0};
+	char path_to[PATH_MAX];
+	snprintf(path_to, sizeof(path_to), "%s/icons/testtheme/16x16/apps/box.svg",
+		data_home);
+	CHECK("a path is decoded", icon_lookup(&theme, path_to, 16, &by_path, err,
+		sizeof(err)));
+	CHECK("at the size asked for", by_path.width == 16 && by_path.height == 16);
+	icon_image_fini(&by_path);
+
 	// A name the theme does not have
 	struct icon_image none = {0};
 	err[0] = '\0';

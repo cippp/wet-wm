@@ -1201,10 +1201,13 @@ enum notify_urgency {
 
 /* The toast: the WM saying something of its own, with a font if the build has
  * one. `notify_show()` replaces the message on screen and restarts the clock;
- * `notify_timeout = 0` makes it a log line only */
+ * `notify_timeout = 0` makes it a log line only. `app_id` is the client's name
+ * for itself (`desktop-entry` on the bus): it is what the plate's icon comes
+ * from, and NULL for a message of our own */
 bool notify_init(struct wm *wm);
 void notify_fini(struct wm *wm);
-void notify_show(struct wm *wm, const char *text, enum notify_urgency urgency);
+void notify_show(struct wm *wm, const char *text, enum notify_urgency urgency,
+		const char *app_id);
 /* Off the screen now, and the clock with it: what a client on the bus asks for
  * with CloseNotification, and what the timer does when it fires */
 void notify_hide(struct wm *wm);

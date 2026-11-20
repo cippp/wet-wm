@@ -238,6 +238,12 @@ struct config {
 	uint32_t notify_text_color;
 	uint32_t notify_critical_color;
 	uint32_t notify_critical_text_color;
+	// The icon on the plate, in device pixels: 0 is the effect off, as every
+	// other 0 is
+	int notify_icon_size;
+	// The theme those icons come from. Empty is the desktop's own (GTK's
+	// setting, then `hicolor`)
+	char icon_theme[CURSOR_THEME];
 	// The font the WM's own messages are drawn with, as an fcft/fontconfig
 	// pattern. Empty is the one compiled in, which is what a file that says
 	// nothing gets

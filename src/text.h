@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 struct fcft_font;
+struct icon_image;
 struct wlr_buffer;
 
 /* The pattern a config that says nothing gets: the first consumer of text in
@@ -37,3 +38,10 @@ int text_height(struct fcft_font *font);
  * could be allocated. */
 struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
 		uint32_t fg, uint32_t bg, int pad, int max_width);
+
+/* The same line with an icon at its left edge, `gap` px before the text: the
+ * plate is as tall as the taller of the two and the text is centred on it. The
+ * image is premultiplied ARGB8888 and is not freed — it is the caller's */
+struct wlr_buffer *text_draw_icon(struct fcft_font *font, const char *text,
+		uint32_t fg, uint32_t bg, int pad, int max_width,
+		const struct icon_image *icon, int gap);

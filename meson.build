@@ -156,10 +156,10 @@ wet_exe = executable(
 	layer_shell_server_header,
 	control_sources,
 	include_directories: include_directories('src', 'lib', 'lib/monitor',
-		'lib/config', 'lib/background', control_dir),
+		'lib/config', 'lib/background', 'lib/icon', control_dir),
 	link_with: [lib_monitor, lib_config],
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
-		background_dep, fcft_dep, dbus_dep],
+		background_dep, icon_dep, fcft_dep, dbus_dep],
 )
 
 # The unit tests: no output, no client, no renderer — a compositor build without

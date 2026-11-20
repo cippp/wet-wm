@@ -213,11 +213,12 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 			}
 		}
 	}
-	// The hints: a dictionary, and the one this draws is `urgency` — a byte,
-	// 0 low, 1 normal, 2 critical, which is the complaint a battery or a message
-	// a person must not miss is marked with. Everything else in it (the icon,
-	// the desktop entry, the sound) is not drawn
+	// The hints: a dictionary, and two of them are drawn. `urgency` — a byte,
+	// 0 low, 1 normal, 2 critical — is the plate's colour, and `desktop-entry`
+	// is the client's name for itself, which is where the plate's icon comes
+	// from. The rest (the icon the client hands over, the sound) is not drawn
 	enum notify_urgency urgency = NOTIFY_NORMAL;
+	const char *desktop_entry = NULL;
 	dbus_message_iter_next(&arguments);
 	if (dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_ARRAY) {
 		DBusMessageIter hints;
@@ -228,21 +229,22 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 			const char *key = NULL;
 			dbus_message_iter_get_basic(&entry, &key);
 			dbus_message_iter_next(&entry);
-			if (key == NULL || strcmp(key, "urgency") != 0) {
-				if (!dbus_message_iter_next(&hints)) {
-					break;
-				}
-				continue;
-			}
 			dbus_message_iter_recurse(&entry, &value);
-			uint8_t hint = 0;
-			if (dbus_message_iter_get_arg_type(&value) == DBUS_TYPE_BYTE) {
+			if (key != NULL && strcmp(key, "urgency") == 0
+					&& dbus_message_iter_get_arg_type(&value) == DBUS_TYPE_BYTE) {
+				uint8_t hint = 0;
 				dbus_message_iter_get_basic(&value, &hint);
 				// Anything above the three the spec has is a client calling
 				// names: `critical` is the one meaning something is wrong
 				if (hint <= NOTIFY_CRITICAL) {
 					urgency = (enum notify_urgency)hint;
 				}
+			} else if (key != NULL && strcmp(key, "desktop-entry") == 0
+					&& dbus_message_iter_get_arg_type(&value)
+						== DBUS_TYPE_STRING) {
+				const char *entry_name = NULL;
+				dbus_message_iter_get_basic(&value, &entry_name);
+				desktop_entry = entry_name;
 			}
 			if (!dbus_message_iter_next(&hints)) {
 				break;
@@ -254,7 +256,11 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	if (dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_INT32) {
 		dbus_message_iter_get_basic(&arguments, &expire_timeout);
 	}
-	(void)app_name;
+	// The entry is the client's own name for itself; a client that sends no
+	// hint has only the application name, and the icon lookup takes it as the
+	// theme's name for the same thing
+	const char *app_id = desktop_entry != NULL && desktop_entry[0] != '\0'
+		? desktop_entry : app_name;
 
 	char text[NOTIFY_TEXT_MAX];
 	if (body[0] != '\0') {
@@ -275,7 +281,7 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	dbus_message_iter_append_basic(&array, DBUS_TYPE_UINT32, &id);
 	notify_bus_send(bus, reply);
 
-	notify_show(wm, text, urgency);
+	notify_show(wm, text, urgency, app_id);
 	// The clock the client asked for, instead of the config's: 0 is a message
 	// that stays until something closes it, and a negative one leaves the
 	// default in place

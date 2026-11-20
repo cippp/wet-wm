@@ -2,13 +2,16 @@
 
 #include "wm.h"
 
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wayland-server-core.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 
+#include "icon.h"
 #include "text.h"
 
 /* The one line the WM has to say something of its own: a config that does not
@@ -21,6 +24,8 @@
  * top of the screen */
 #define NOTIFY_PAD 10
 #define NOTIFY_MARGIN 24
+/* ...and between an icon and the text after it */
+#define NOTIFY_ICON_GAP 8
 
 /* No message is wider than this share of the output: a config error is a
  * sentence, and a plate across the whole screen is not a notification */
@@ -36,19 +41,185 @@ static void notify_dismiss(struct wm *wm) {
 
 #ifdef HAVE_FCFT
 
+/* The theme the icons come from: the config's name, or the one the desktop is
+ * set to. GTK's `settings.ini` is where every bar reads it, and `hicolor` is the
+ * one every theme inherits, so a machine that says nothing still has the
+ * specification's fallback */
+static void icon_theme_name(struct wm *wm, char *out, size_t len) {
+	if (wm->config.icon_theme[0] != '\0') {
+		snprintf(out, len, "%s", wm->config.icon_theme);
+		return;
+	}
+	const char *home = getenv("HOME");
+	char path[PATH_MAX];
+	snprintf(path, sizeof(path), "%s/gtk-3.0/settings.ini",
+		home != NULL ? home : "");
+	FILE *file = fopen(path, "r");
+	if (file == NULL) {
+		snprintf(out, len, "hicolor");
+		return;
+	}
+	snprintf(out, len, "hicolor");
+	char line[512];
+	while (fgets(line, sizeof(line), file) != NULL) {
+		char *value = strchr(line, '=');
+		if (value == NULL
+				|| strncmp(line, "gtk-icon-theme-name", 19) != 0) {
+			continue;
+		}
+		value++;
+		while (*value == ' ' || *value == '\t') {
+			value++;
+		}
+		size_t length = strcspn(value, "\r\n");
+		value[length] = '\0';
+		if (*value == '"' || *value == '\'') {
+			value++;
+			value[strcspn(value, "\"'")] = '\0';
+		}
+		if (*value != '\0') {
+			snprintf(out, len, "%s", value);
+		}
+		break;
+	}
+	fclose(file);
+}
+
+/* The `Icon=` of the desktop entry `app_id` names: `<app_id>.desktop` under the
+ * applications directories, XDG's order (`$XDG_DATA_HOME`, then
+ * `$XDG_DATA_DIRS`). False when no entry or no `Icon=` — a client that says
+ * nothing is a plate with no picture and its message still drawn */
+static bool desktop_entry_icon(const char *app_id, char *out, size_t len) {
+	if (app_id[0] == '\0' || strchr(app_id, '/') != NULL) {
+		return false;
+	}
+	const char *home = getenv("HOME");
+	char dirs[6 * PATH_MAX];
+	snprintf(dirs, sizeof(dirs), "%s/.local/share:/usr/local/share:/usr/share",
+		home != NULL ? home : "");
+	const char *env = getenv("XDG_DATA_HOME");
+	char search[8 * PATH_MAX];
+	snprintf(search, sizeof(search), "%s:%s", env != NULL ? env : "", dirs);
+
+	const char *begin = search;
+	while (*begin != '\0') {
+		const char *end = strchr(begin, ':');
+		size_t length = end != NULL ? (size_t)(end - begin) : strlen(begin);
+		if (length > 0 && length < PATH_MAX) {
+			char path[PATH_MAX];
+			snprintf(path, sizeof(path), "%.*s/applications/%s.desktop",
+				(int)length, begin, app_id);
+			FILE *file = fopen(path, "r");
+			if (file != NULL) {
+				bool in_entry = false, found = false;
+				char line[512];
+				while (!found && fgets(line, sizeof(line), file) != NULL) {
+					if (line[0] == '[') {
+						// The first group is the entry's; the actions
+						// after it carry keys of their own
+						if (in_entry) {
+							break;
+						}
+						in_entry = strncmp(line, "[Desktop Entry]", 15) == 0;
+						continue;
+					}
+					if (!in_entry || strncmp(line, "Icon=", 5) != 0) {
+						continue;
+					}
+					char *value = line + 5;
+					value[strcspn(value, "\r\n")] = '\0';
+					snprintf(out, len, "%s", value);
+					found = true;
+				}
+				fclose(file);
+				if (found) {
+					return true;
+				}
+			}
+		}
+		if (end == NULL) {
+			break;
+		}
+		begin = end + 1;
+	}
+	return false;
+}
+
+/* The picture for a client's message: the entry's `Icon=` from the theme, or —
+ * a client that has an entry but no `Icon=`, or no entry at all — the name it
+ * gave itself, which is how an `app_id` is usually named after its icon. False
+ * when the theme has neither: the message is drawn without a picture */
+static bool notify_icon(struct wm *wm, const char *app_id,
+		struct icon_image *image) {
+	if (app_id == NULL || wm->config.notify_icon_size <= 0) {
+		return false;
+	}
+	char name[ICON_MESSAGE_MAX];
+	if (!desktop_entry_icon(app_id, name, sizeof(name))) {
+		snprintf(name, sizeof(name), "%s", app_id);
+	}
+	char err[256] = "";
+	char theme_name[ICON_THEME_MAX];
+	icon_theme_name(wm, theme_name, sizeof(theme_name));
+
+	struct icon_theme theme;
+	if (!icon_theme_load(&theme, theme_name, err, sizeof(err))) {
+		return false;
+	}
+	// `Icon=/usr/share/pixmaps/foo.png` is a path and not a name — the library
+	// decodes it without a theme — and the rest is the theme's own lookup
+	bool found = icon_lookup(&theme, name, wm->config.notify_icon_size, image,
+		err, sizeof(err));
+	// `Icon=firefox.svg` is a file name in a name's clothes: a theme indexes
+	// names without an extension, so the suffix is dropped and the name tried
+	// again
+	if (!found) {
+		static const char *suffixes[] = { ".png", ".svg", ".xpm" };
+		char bare[ICON_MESSAGE_MAX];
+		snprintf(bare, sizeof(bare), "%s", name);
+		char *dot = strrchr(bare, '.');
+		if (dot != NULL) {
+			for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]);
+					i++) {
+				if (strcmp(dot, suffixes[i]) != 0) {
+					continue;
+				}
+				*dot = '\0';
+				found = icon_lookup(&theme, bare, wm->config.notify_icon_size,
+					image, err, sizeof(err));
+				break;
+			}
+		}
+	}
+	if (!found && strcmp(name, app_id) != 0) {
+		found = icon_lookup(&theme, app_id, wm->config.notify_icon_size,
+			image, err, sizeof(err));
+	}
+	icon_theme_fini(&theme);
+	return found;
+}
+
 /* The message, drawn into pixels by the text module: the plate's colour under the
  * whole box and the line over it. The colours are the config's, read here rather
  * than at start-up, because the config is loaded after this module is
  * initialized — and a critical message is the critical pair */
 static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
-		enum notify_urgency urgency) {
+		enum notify_urgency urgency, const char *app_id) {
 	bool critical = urgency >= NOTIFY_CRITICAL;
 	uint32_t foreground = critical ? wm->config.notify_critical_text_color
 		: wm->config.notify_text_color;
 	uint32_t background = critical ? wm->config.notify_critical_color
 		: wm->config.notify_color;
+	struct icon_image icon;
+	bool has_icon = notify_icon(wm, app_id, &icon);
 	struct fcft_font *font = text_font(wm->config.font);
-	return text_draw(font, text, foreground, background, NOTIFY_PAD, -1);
+	struct wlr_buffer *buffer = text_draw_icon(font, text, foreground,
+		background, NOTIFY_PAD, -1, has_icon ? &icon : NULL,
+		NOTIFY_ICON_GAP);
+	if (has_icon) {
+		icon_image_fini(&icon);
+	}
+	return buffer;
 }
 
 #endif
@@ -132,7 +303,7 @@ static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
 #endif
 
 void notify_show(struct wm *wm, const char *text,
-		enum notify_urgency urgency) {
+		enum notify_urgency urgency, const char *app_id) {
 	// Nothing is drawn with the effect off, and the log line the caller wrote is
 	// all the message there is — the same as a build without a font
 	if (wm->config.notify_timeout == 0) {
@@ -147,7 +318,7 @@ void notify_show(struct wm *wm, const char *text,
 	}
 
 #ifdef HAVE_FCFT
-	struct wlr_buffer *buffer = notify_draw(wm, text, urgency);
+	struct wlr_buffer *buffer = notify_draw(wm, text, urgency, app_id);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the message: %s", text);
 		return;

@@ -46,6 +46,14 @@ notify_text_color = #ebdbb2
 notify_critical_color = #c05050
 notify_critical_text_color = #ebdbb2
 
+# The icon on the plate, in device pixels, from the `desktop-entry` the client
+# sends: the entry's `Icon=` looked up in `icon_theme`. 0 is the effect off —
+# the plate is text alone, which is also what a client the theme does not know
+# gets. No line for `icon_theme` is the desktop's own choice: the name GTK is set
+# to (`~/.config/gtk-3.0/settings.ini`), then `hicolor`.
+notify_icon_size = 24
+# icon_theme = Papirus
+
 # The font that message is drawn with, as fontconfig reads it (`fc-match` prints
 # the same string, resolved). No line is the one compiled in, monospace:size=12.
 # A pattern takes a family with a space in it, which is why this value is the rest

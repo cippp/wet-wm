@@ -67,7 +67,16 @@ CRITICAL = (0x33, 0x66, 0x99)
 # The config's own timeout is much longer than the one the client asks for, so
 # the plate going away is the client's timeout being read and not a coincidence
 CONFIG = ("background = #00ff00\nlayout = tile\nborder = 0\n"
-          "notify_timeout = 8000\nnotify_critical_color = #336699\n")
+          "notify_timeout = 8000\nnotify_critical_color = #336699\n"
+          "notify_icon_size = 24\nicon_theme = wet-test\n")
+
+# The icon the client's desktop entry points at: a solid square nothing else
+# draws, so "the plate has a picture" is one pixel
+ICON = (255, 0, 255)
+ICON_SVG = ("<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'>"
+            "<rect width='24' height='24' fill='#ff00ff'/></svg>")
+THEME = ("[Icon Theme]\nName=wet-test\nDirectories=24x24/apps\n\n"
+         "[24x24/apps]\nSize=24\nType=Fixed\n")
 
 # The middle of the top edge, where the plate goes: inside its top padding, above
 # the text
@@ -110,6 +119,16 @@ def frame(compositor):
     return compositor.dump("-")
 
 
+def plate_has(image, colour):
+    """Whether the plate's band has a pixel of `colour` in it: where the icon is
+    depends on how wide the plate came out, and a scan does not care."""
+    for y in range(24, 24 + 46):
+        for x in range(0, WIDTH):
+            if pixel(image, x, y) == tuple(colour):
+                return True
+    return False
+
+
 def plate_gone(compositor, what, limit=3.0):
     """The plate leaves on its own or on request, and the screen is the
     background again: polled, because the clock is the compositor's."""
@@ -141,6 +160,33 @@ def main():
         with open(path, "w") as file:
             file.write(CONFIG)
         os.environ["WET_CONFIG"] = path
+
+        # A theme and a desktop entry of the scenario's own, in XDG's own
+        # place: the icon is #ff00ff, a colour nothing else draws, so "the
+        # plate has a picture" is one pixel
+        data = os.path.join(directory, "data")
+        apps = os.path.join(data, "applications")
+        theme_icon = os.path.join(data, "icons", "wet-test", "24x24", "apps")
+        os.makedirs(apps)
+        os.makedirs(theme_icon)
+        with open(os.path.join(data, "icons", "wet-test", "index.theme"),
+                  "w") as file:
+            file.write(THEME)
+        with open(os.path.join(theme_icon, "wet-test-icon.svg"), "w") as file:
+            file.write(ICON_SVG)
+        with open(os.path.join(apps, "wet-test-app.desktop"), "w") as file:
+            file.write("[Desktop Entry]\nName=Wet test\nIcon=wet-test-icon\n")
+        # A second entry whose `Icon=` is a path, which the spec allows and a
+        # real entry on this machine uses
+        with open(os.path.join(apps, "wet-test-path.desktop"), "w") as file:
+            file.write("[Desktop Entry]\nName=Wet test, by path\nIcon=%s\n"
+                       % os.path.join(theme_icon, "wet-test-icon.svg"))
+        # ...and one that names the file, extension and all, which is a name
+        # with an extension in the theme's eyes
+        with open(os.path.join(apps, "wet-test-ext.desktop"), "w") as file:
+            file.write("[Desktop Entry]\nName=Wet test, by file name\n"
+                       "Icon=wet-test-icon.svg\n")
+        os.environ["XDG_DATA_HOME"] = data
 
         with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"],
                            bus=address) as compositor:
@@ -263,6 +309,57 @@ def main():
                                 "the plate %s notification raised" % what,
                                 want)
                     plate_gone(compositor, "urgency", limit=4.0)
+
+            # The icon: the client names a desktop entry, the entry names an
+            # icon, and the icon is drawn at the plate's left edge
+            call(env, "Notify", "string:dbus-send", "uint32:0", "string:",
+                 "string:with an icon", "string:", "array:string:",
+                 "dict:string:variant:desktop-entry,string:wet-test-app",
+                 "int32:2500")
+            image = frame(compositor)
+            check_pixel(image, PLATE_X, PLATE_Y,
+                        "the plate of a message with an icon", PLATE)
+            if not plate_has(image, ICON):
+                raise fx.ScenarioError("the plate has no icon in it: the "
+                                       "desktop entry's Icon= is not drawn")
+            plate_gone(compositor, "icon", limit=4.0)
+
+            # The same picture named by path, without a theme in the way
+            call(env, "Notify", "string:dbus-send", "uint32:0", "string:",
+                 "string:an icon by path", "string:", "array:string:",
+                 "dict:string:variant:desktop-entry,string:wet-test-path",
+                 "int32:2500")
+            image = frame(compositor)
+            if not plate_has(image, ICON):
+                raise fx.ScenarioError("an entry whose Icon= is a path draws no "
+                                       "icon")
+            plate_gone(compositor, "icon by path", limit=4.0)
+
+            # The same icon named with its extension
+            call(env, "Notify", "string:dbus-send", "uint32:0", "string:",
+                 "string:an icon by file name", "string:", "array:string:",
+                 "dict:string:variant:desktop-entry,string:wet-test-ext",
+                 "int32:2500")
+            image = frame(compositor)
+            if not plate_has(image, ICON):
+                raise fx.ScenarioError("an entry whose Icon= has an extension "
+                                       "draws no icon")
+            plate_gone(compositor, "icon by file name", limit=4.0)
+
+            # ...and a client the theme knows nothing about is a plate without
+            # a picture, with its message still drawn
+            call(env, "Notify", "string:nothing-here", "uint32:0",
+                 "string:", "string:no icon for this one", "string:",
+                 "array:string:",
+                 "dict:string:variant:desktop-entry,string:nothing-here",
+                 "int32:2500")
+            image = frame(compositor)
+            check_pixel(image, PLATE_X, PLATE_Y,
+                        "the plate of a client without an icon", PLATE)
+            if plate_has(image, ICON):
+                raise fx.ScenarioError("a client with no theme entry still has "
+                                       "an icon")
+            plate_gone(compositor, "no icon", limit=4.0)
 
         print("notify_dbus: a notification on the bus is the plate the channel "
               "draws")
