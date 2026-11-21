@@ -232,6 +232,19 @@ struct client {
 	// "Never floated" and "floated, and its corner is where a person put it" are
 	// two different things, and 0,0 is a place a window can be
 	bool float_box_set;
+	// The box the window is being drawn in on its way to the one the layout gave
+	// it: `to` is where it is going, `from` where it set off, `shown` what the
+	// last frame drew (see client_animation_start() in animation.c). Nothing here
+	// is read unless `running` is set: without an animation the window is at
+	// `asked`, and the group's node is where the setters put it
+	struct {
+		bool running;
+		struct wlr_box from;
+		struct wlr_box to;
+		struct wlr_box shown;
+		int64_t start_ms;
+		int duration_ms;
+	} anim;
 	// The handle a bar sees this window through
 	// (foreign-toplevel-management), NULL until the window maps: a toplevel
 	// that never draws is not in the list anybody switches with
@@ -1406,6 +1419,10 @@ void cmd_set_effects(struct control *control, int argc, char **argv,
 /* animation.c */
 void client_start_animation(struct wm *wm, struct client *client,
 		bool closing, int duration_ms);
+void client_animation_start(struct client *client, struct wlr_box from,
+		struct wlr_box to);
+void client_animation_stop(struct client *client);
+bool client_animation_update(struct wm *wm);
 
 /* control.c */
 void cmd_animate(struct control *control, int argc, char **argv, void *data);

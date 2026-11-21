@@ -229,7 +229,7 @@ if test_client != ''
 		'modifiers', 'master',
 		'workspace_layout', 'workspace_settings', 'layouts', 'focus_walk',
 		'effects_release', 'layer_corners', 'border_gradient',
-		'smart_border', 'close_animation', 'config_example',
+		'smart_border', 'close_animation', 'slide', 'config_example',
 		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
 		'wallpaper_cache', 'blur_resample',
 		'background_gradient', 'background_fit', 'config_dump',

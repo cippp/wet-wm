@@ -401,6 +401,15 @@ struct wlr_box client_frame_box(struct client *client) {
 	frame.x = 0;
 	frame.y = 0;
 
+	// On its way to a new box the window is drawn in the one the slide is at: the
+	// surface answers the configure when it can, and a frame built around the old
+	// buffer would be left behind by the slide — the ring around the tile the
+	// window has already left
+	if (client->anim.running) {
+		return (struct wlr_box){ .width = client->anim.shown.width,
+			.height = client->anim.shown.height };
+	}
+
 	// An X11 window draws in one surface and has no extents to hang outside it:
 	// its frame is its box, and `extents` below would be the same box again
 	if (client->x11 != NULL) {

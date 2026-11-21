@@ -1369,6 +1369,12 @@ void cmd_animate(struct control *control, int argc, char **argv, void *data) {
 					client->animation_duration_ms,
 					client->animation_closing ? "close" : "open");
 			}
+			// A window on its way to a new box needs frames the same way, and
+			// a scenario that waits for the slide to end waits for this
+			if (client->anim.running) {
+				control_reply(control, "sliding %d %d\n", client->id,
+					client->anim.duration_ms);
+			}
 		}
 		// A window that closed is not a client any more: what is left of it is
 		// the copy the fade runs on, and this is how a scenario waits for that

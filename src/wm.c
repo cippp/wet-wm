@@ -1509,6 +1509,22 @@ static void place_box(struct wm *wm, struct client *client, int width,
 	client_set_position(client, x + border, y + border + title);
 }
 
+/* The box a window is drawn in, as the setters leave it: where the group's node
+ * is and the size the client was last configured to — the same box `state`
+ * prints as `geom`. What the client draws may be smaller than that, which is
+ * the difference client_frame_box() exists for. */
+static struct wlr_box drawn_box(struct client *client) {
+	struct wlr_surface *surface = client_surface(client);
+	return (struct wlr_box){
+		.x = client->group->node.x,
+		.y = client->group->node.y,
+		.width = client->configured_width > 0 ? client->configured_width
+			: surface->current.width,
+		.height = client->configured_height > 0 ? client->configured_height
+			: surface->current.height,
+	};
+}
+
 /* A window the layout is not filling: its own size, placed by the rule above. */
 void place_client(struct wm *wm, struct client *client) {
 	struct wlr_surface *surface = client_surface(client);
@@ -1527,9 +1543,11 @@ void float_box_apply(struct wm *wm, struct client *client) {
 		// A copy: client_set_position() records the box it is given as the
 		// window's own (`client_keep_float_box`), so reading the size out of the
 		// field after the move would read the layout's size back
+		struct wlr_box from = drawn_box(client);
 		struct wlr_box box = client->float_box;
 		client_set_position(client, box.x, box.y);
 		client_set_size(client, box.width, box.height);
+		client_animation_start(client, from, drawn_box(client));
 		return;
 	}
 	int width = client->wanted.width;
@@ -1542,9 +1560,13 @@ void float_box_apply(struct wm *wm, struct client *client) {
 	if (width < 1 || height < 1) {
 		return;
 	}
+	// Where it is drawn before the box changes: out of the layout a window
+	// slides to the box it kept instead of jumping to it
+	struct wlr_box from = drawn_box(client);
 	// The size first: the frame is placed around the window it will be
 	client_set_size(client, width, height);
 	place_box(wm, client, width, height);
+	client_animation_start(client, from, drawn_box(client));
 }
 
 /* The box a floating window has, kept for the next time it leaves the layout.
@@ -1757,9 +1779,13 @@ static int tile_share(int height, int gap, int count, int index) {
  * frame where the layout put it when the client answers with something smaller
  * (see client_frame_box()). */
 static void client_ask_box(struct client *client, struct wlr_box box) {
+	// Where it is drawn before the setters move it: the slide starts there and
+	// not at the box the client is being configured to
+	struct wlr_box from = drawn_box(client);
 	client_set_position(client, box.x, box.y);
 	client_set_size(client, box.width, box.height);
 	client->asked = box;
+	client_animation_start(client, from, box);
 }
 
 /* One window, given a tile: the size it is configured to and where its group

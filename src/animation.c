@@ -132,6 +132,161 @@ bool close_animation_start(struct wm *wm, struct client *client) {
 	return true;
 }
 
+/* The area a window covers while it slides, which is what has to be redrawn: the
+ * scene damages the nodes it moves, but not the size a clipped content leaves
+ * behind, and not the frame the effects are rebuilt around */
+static void damage_box(struct client *client, struct wlr_box box) {
+	int margin = client_border(client) + client_titlebar(client);
+	box.x -= margin;
+	box.y -= margin;
+	box.width += 2 * margin;
+	box.height += 2 * margin;
+	struct output *output = output_of_client(client->wm, client);
+	if (output == NULL || output->scene_output == NULL) {
+		return;
+	}
+	pixman_region32_t damage;
+	pixman_region32_init_rect(&damage, box.x, box.y, box.width, box.height);
+	wlr_scene_output_damage(output->scene_output, &damage);
+	pixman_region32_fini(&damage);
+}
+
+/* One frame of a slide: the group at the interpolated corner, the content clipped
+ * to the interpolated size, and the frame built around it. The clip is what makes
+ * a window that is still drawing its old, larger buffer fit the box it is being
+ * given; a client that has not answered the configure yet simply draws the old
+ * one at the top-left of the box, which is one or two frames. X11 has no tree to
+ * clip (one surface, no subsurfaces), so there the size waits for the client and
+ * only the corner slides. */
+static void animation_apply(struct client *client, struct wlr_box box) {
+	struct wlr_box previous = client->anim.shown;
+	client->anim.shown = box;
+
+	wlr_scene_node_set_position(&client->group->node, box.x, box.y);
+	if (client->toplevel != NULL) {
+		// Clip in the content tree's own coordinates, which start at the
+		// surface's corner: the window geometry is where the client says its
+		// window starts, the client-side title bar above it included
+		struct wlr_box geometry = client->toplevel->base->geometry;
+		struct wlr_box clip = {
+			.x = geometry.x,
+			.y = geometry.y,
+			.width = box.width,
+			.height = box.height,
+		};
+		wlr_scene_subsurface_tree_set_clip(&client->scene_tree->node, &clip);
+	}
+	// The ring, the shadow, the blur and the bar are built from the box the
+	// window has (client_frame_box() answers the one being drawn), so they follow
+	// the slide instead of staying around the tile it left
+	client_apply_effects(client);
+
+	damage_box(client, previous);
+	damage_box(client, box);
+}
+
+/* A window the layout (or a rule, or a toggle) has given a new box: it slides
+ * there instead of jumping, when the animations are on. `from` is the box it is
+ * drawn in now — the setters have already moved it to `to`, because the client is
+ * configured with the box it will have whatever the frame shows — and the first
+ * frame is `from`, so nothing is seen to jump before the slide starts. A second
+ * box while it is still moving keeps the slide going from where it is: two
+ * arrangements in the same frame are one movement, not two. */
+void client_animation_start(struct client *client, struct wlr_box from,
+		struct wlr_box to) {
+	struct wm *wm = client->wm;
+	if (wm->animations_ms <= 0 || !wm->animation_supported
+			|| client->group == NULL || !client->mapped
+			|| client->state != WINDOW_NORMAL) {
+		return;
+	}
+	if (client->anim.running) {
+		from = client->anim.shown;
+	} else {
+		client->anim.start_ms = animation_now(wm);
+		client->anim.duration_ms = wm->animations_ms;
+	}
+	client->anim.from = from;
+	client->anim.to = to;
+	if (wlr_box_equal(&from, &to)) {
+		client_animation_stop(client);
+		return;
+	}
+	client->anim.running = true;
+	animation_apply(client, from);
+}
+
+/* The slide is over, or never was: the window is where it was going, the content
+ * is not clipped any more, and the frame is built for the box it has. */
+void client_animation_stop(struct client *client) {
+	if (!client->anim.running) {
+		return;
+	}
+	struct wlr_box last = client->anim.shown;
+	client->anim.running = false;
+	wlr_scene_node_set_position(&client->group->node, client->anim.to.x,
+		client->anim.to.y);
+	if (client->toplevel != NULL) {
+		wlr_scene_subsurface_tree_set_clip(&client->scene_tree->node, NULL);
+	}
+	client_apply_effects(client);
+	damage_box(client, last);
+	damage_box(client, client->anim.to);
+}
+
+/* Moves every sliding window to the current clock, and answers whether any is
+ * still on its way. */
+bool client_animation_update(struct wm *wm) {
+	const int64_t now = animation_now(wm);
+	bool running = false;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client->anim.running) {
+			continue;
+		}
+		if (client->group == NULL || !client->mapped
+				|| client->state != WINDOW_NORMAL) {
+			client_animation_stop(client);
+			continue;
+		}
+		float progress = 1.0f;
+		if (client->anim.duration_ms > 0) {
+			progress = (float)(now - client->anim.start_ms)
+				/ (float)client->anim.duration_ms;
+		}
+		if (progress >= 1.0f) {
+			client_animation_stop(client);
+			continue;
+		}
+		if (progress < 0.0f) {
+			progress = 0.0f;
+		}
+		// Ease-out cubic: the window leaves the tile it had and settles into
+		// the new one, fast at first and slow at the end
+		float remaining = 1.0f - progress;
+		float eased = 1.0f - remaining * remaining * remaining;
+		struct wlr_box box = {
+			.x = (int)(client->anim.from.x
+				+ (client->anim.to.x - client->anim.from.x) * eased),
+			.y = (int)(client->anim.from.y
+				+ (client->anim.to.y - client->anim.from.y) * eased),
+			.width = (int)(client->anim.from.width
+				+ (client->anim.to.width - client->anim.from.width) * eased),
+			.height = (int)(client->anim.from.height
+				+ (client->anim.to.height - client->anim.from.height) * eased),
+		};
+		if (box.width < 1) {
+			box.width = 1;
+		}
+		if (box.height < 1) {
+			box.height = 1;
+		}
+		animation_apply(client, box);
+		running = true;
+	}
+	return running;
+}
+
 int64_t animation_now(struct wm *wm) {
 	if (wm->animation_clock_pinned) {
 		return wm->animation_clock_ms;
@@ -253,8 +408,11 @@ bool animation_update(struct wm *wm) {
 	// Before the fades: the walk over the buffers is what the frames below
 	// commit, and it runs on a renderer without an animation pass too
 	const bool quiet = opacity_update(wm);
+	// The windows on their way to a new box: no renderer pass needed, the scene
+	// draws them where they are told
+	const bool sliding = client_animation_update(wm);
 	if (!wm->animation_supported) {
-		return quiet;
+		return quiet || sliding;
 	}
 
 	const int64_t now = animation_now(wm);
@@ -322,7 +480,7 @@ bool animation_update(struct wm *wm) {
 		animation_set_slot(wm, fading->node, true, &parameters);
 		running = true;
 	}
-	return running || quiet;
+	return running || quiet || sliding;
 }
 
 /*
