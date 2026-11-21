@@ -383,6 +383,17 @@ struct client {
 	bool opacity_running;
 	int64_t opacity_start_ms;
 	int opacity_duration_ms;
+	// How much of the focus the ring is showing, 0 for the unfocused colour and
+	// 1 for the focused one, and the ramp that gets it there: the same shape as
+	// the strength above, and the same `animations` behind it, but nothing of
+	// the window is touched — the ring is four rects and a bar, and a frame of
+	// the ramp is a colour written into them
+	float focus_strength;
+	float focus_from;
+	float focus_to;
+	bool focus_running;
+	int64_t focus_start_ms;
+	int focus_duration_ms;
 	// A popup is a surface of its own above the window, so the compositor
 	// counts them for `wait_popups`: a scenario cannot see the client's state
 	struct wl_listener new_popup;
@@ -1073,6 +1084,13 @@ bool animation_update(struct wm *wm);
 // still moving; what `animation_update()` calls before the fades
 bool opacity_update(struct wm *wm);
 void client_opacity_focus(struct client *client);
+// The ring's colour moving to the window that has the focus, and the frame of
+// that move: `animations[focus]`, 0 for the colour changing at once
+void client_focus_animation(struct client *client);
+bool focus_update(struct wm *wm);
+// The mix a frame is drawn with: `colour` (the focus colour, or a gradient stop)
+// over the unfocused ring, by how much of the focus the window is showing
+uint32_t client_focus_colour(struct client *client, uint32_t colour);
 void theater_set(struct wm *wm, bool on);
 // A copy of a visible subtree, its buffers locked: what a fade can run on once
 // the original is gone. NULL for a node that is not drawn

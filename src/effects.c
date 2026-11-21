@@ -203,6 +203,32 @@ uint32_t wm_border_focus(struct wm *wm) {
 	return wm->gradient ? wm->gradient_from : BORDER_FOCUSED;
 }
 
+/* The colour a frame is drawn with while the focus moves: `colour` is the one it
+ * is heading for — the focus colour, or a stop of the gradient — and the
+ * unfocused ring is what it is leaving, so the frame is `strength` of the one
+ * over the other. The mix is of the two straight colours, before the alpha the
+ * window's strength asks for, and it is nothing of the window: a frame of the
+ * ramp is four rects and a bar told a new colour, which is what makes this the
+ * cheap animation (no node built, no buffer walked) */
+uint32_t client_focus_colour(struct client *client, uint32_t colour) {
+	const float strength = client->focus_strength;
+	if (strength >= 1.0f) {
+		return colour;
+	}
+	const uint32_t unfocused = client->wm->border_unfocused;
+	if (strength <= 0.0f) {
+		return unfocused;
+	}
+	uint32_t mixed = 0;
+	for (int shift = 24; shift >= 0; shift -= 8) {
+		const float from = color_channel(unfocused, shift);
+		const float to = color_channel(colour, shift);
+		const float value = from + (to - from) * strength;
+		mixed |= ((uint32_t)(value * 255.0f + 0.5f)) << shift;
+	}
+	return mixed;
+}
+
 /* How much of the ring, the bar and the shadow is drawn: a window at less than
  * full strength takes them with it when `opacity_effects` asks for that, and
  * leaves them opaque otherwise. The strength is the window's own target and not
@@ -235,13 +261,17 @@ static void frame_set_gradient(struct client *client,
 		struct wlr_scene_rect *rect) {
 	struct wm *wm = client->wm;
 	float alpha = frame_alpha(client);
+	// Both stops move towards the unfocused colour together, so a gradient that
+	// is fading out fades as one ring and not as two colours meeting
+	const uint32_t from = client_focus_colour(client, wm->gradient_from);
+	const uint32_t to = client_focus_colour(client, wm->gradient_to);
 	const float colors[8] = {
-		color_channel(wm->gradient_from, 16) * alpha,
-		color_channel(wm->gradient_from, 8) * alpha,
-		color_channel(wm->gradient_from, 0) * alpha, alpha,
-		color_channel(wm->gradient_to, 16) * alpha,
-		color_channel(wm->gradient_to, 8) * alpha,
-		color_channel(wm->gradient_to, 0) * alpha, alpha,
+		color_channel(from, 16) * alpha,
+		color_channel(from, 8) * alpha,
+		color_channel(from, 0) * alpha, alpha,
+		color_channel(to, 16) * alpha,
+		color_channel(to, 8) * alpha,
+		color_channel(to, 0) * alpha, alpha,
 	};
 	struct wlr_box box = client->effect_box;
 	struct fx_gradient gradient = {
@@ -270,32 +300,39 @@ void client_paint_titlebar(struct client *client) {
 		return;
 	}
 	struct wm *wm = client->wm;
-	bool focused = wm->focused == client->id;
-	if (focused && wm->gradient) {
+	if (wm->gradient) {
 		frame_set_gradient(client, client->titlebar);
 		return;
 	}
 	float colour[4];
-	frame_colour(client, focused ? wm_border_focus(wm)
-		: wm->border_unfocused, colour);
+	frame_colour(client, client_focus_colour(client, wm_border_focus(wm)),
+		colour);
 	wlr_scene_rect_set_color(client->titlebar, colour);
 }
 
 /* The border of the focused window as a gradient of two stops, when the config
- * asks for one; every other window, and every window when it does not, keeps a
- * solid ring. The bar above the window is the same frame, so it is painted here
- * too, with the same colour and range. */
+ * asks for one; a window with no focus keeps a solid ring. The bar above the
+ * window is the same frame, so it is painted here too, with the same colour and
+ * range.
+ *
+ * What the focus is, exactly, is `client_focus_colour()`: it mixes the frame
+ * towards the unfocused ring by `client->focus_strength`, which is 1 for the
+ * window that has the focus, 0 for the others and somewhere in between while one
+ * hands it to another. That is why the paint below asks for the *focused* colour
+ * and not the one this window should show: a window that is losing the focus is
+ * still painted with the colour it is leaving, and the strength is what takes it
+ * down, frame by frame. A window that is not focused and was not a moment ago has
+ * 0 there, so the unfocused ring is what it gets, as before. */
 void client_paint_border(struct client *client) {
 	struct wm *wm = client->wm;
-	bool focused = client->id == wm->focused;
-	if (focused && wm->gradient) {
+	if (wm->gradient) {
 		for (int i = 0; i < client->border_count; i++) {
 			frame_set_gradient(client, client->border[i]);
 		}
 	} else {
 		float colour[4];
-		frame_colour(client, focused ? wm_border_focus(wm)
-			: wm->border_unfocused, colour);
+		frame_colour(client, client_focus_colour(client, wm_border_focus(wm)),
+			colour);
 		for (int i = 0; i < client->border_count; i++) {
 			wlr_scene_rect_set_color(client->border[i], colour);
 		}
@@ -306,6 +343,9 @@ void client_paint_border(struct client *client) {
 /* The border is the only feedback the focus has, so it is redrawn from the
  * focused id every time it might have changed. */
 void client_apply_focus(struct client *client) {
+	// The ring's colour moves to the window that has the focus and away from the
+	// one that lost it; the paint right after it is the first frame of that move
+	client_focus_animation(client);
 	client_paint_border(client);
 	client_paint_shadow(client);
 	client_titlebar_focus(client);

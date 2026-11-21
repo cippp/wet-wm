@@ -400,6 +400,66 @@ void client_opacity_focus(struct client *client) {
 	client_paint_border(client);
 }
 
+/*
+ * The ring follows the focus the same way the strength does: a number per window,
+ * a target the focus sets, and a walk over the windows on the same clock. What is
+ * different is where the number ends up — the ring is four rects and a bar
+ * (`client_paint_border()`), so a frame of this ramp writes a colour into them
+ * and the scene damages the rect it changed. That is the whole animation: no node
+ * is built, no buffer is walked, and a renderer without an animation pass draws
+ * it as well as any other.
+ */
+bool focus_update(struct wm *wm) {
+	const int64_t now = animation_now(wm);
+	bool running = false;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client->focus_running) {
+			continue;
+		}
+		float progress = 1.0f;
+		if (client->focus_duration_ms > 0) {
+			progress = (float)(now - client->focus_start_ms)
+				/ (float)client->focus_duration_ms;
+		}
+		if (progress < 0.0f) {
+			progress = 0.0f;
+		}
+		if (progress >= 1.0f) {
+			client->focus_strength = client->focus_to;
+			client->focus_running = false;
+			client_paint_border(client);
+			continue;
+		}
+		client->focus_strength = client->focus_from
+			+ (client->focus_to - client->focus_from) * progress;
+		client_paint_border(client);
+		running = true;
+	}
+	return running;
+}
+
+/* What the focus asks the ring for, and the ramp that gets it there: the same
+ * target twice starts nothing, so a rebuild of the effects does not restart a
+ * move that is under way */
+void client_focus_animation(struct client *client) {
+	struct wm *wm = client->wm;
+	const float target = client->id == wm->focused ? 1.0f : 0.0f;
+	if (client->focus_running && client->focus_to == target) {
+		return;
+	}
+	if (client->focus_running || client->focus_strength != target) {
+		client->focus_from = client->focus_strength;
+		client->focus_to = target;
+		client->focus_start_ms = animation_now(wm);
+		client->focus_duration_ms = wm->animation_ms[ANIMATION_FOCUS];
+		client->focus_running = client->focus_duration_ms > 0;
+		if (!client->focus_running) {
+			client->focus_strength = target;
+		}
+	}
+}
+
 /* The theater mode, on or off: every window is told the new target and the ramps
  * do the rest. The keyboard focus is not moved — a window that is quiet is still
  * the one being typed into */
@@ -422,11 +482,14 @@ bool animation_update(struct wm *wm) {
 	// Before the fades: the walk over the buffers is what the frames below
 	// commit, and it runs on a renderer without an animation pass too
 	const bool quiet = opacity_update(wm);
+	// The ring's colour moving to the window that has the focus, which is the
+	// one animation that is only a colour: it needs no renderer pass either
+	const bool ring = focus_update(wm);
 	// The windows on their way to a new box: no renderer pass needed, the scene
 	// draws them where they are told
 	const bool sliding = client_animation_update(wm);
 	if (!wm->animation_supported) {
-		return quiet || sliding;
+		return quiet || ring || sliding;
 	}
 
 	const int64_t now = animation_now(wm);
