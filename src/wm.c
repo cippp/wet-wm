@@ -810,15 +810,12 @@ void rules_apply(struct wm *wm, struct client *client) {
 	// A window that is already on screen and is changed by a title that arrived
 	// late: the flag alone leaves it where it was drawn, so the layout and the
 	// decorations get the news now and not at the next switch of workspace. A
-	// window that leaves the layout this way gets back the size it asked for at
-	// map — the tile's box is the layout's answer, and a float that keeps it is
-	// a window two thirds of the screen wide for no reason — while a float loosened
-	// by hand keeps its box, which is what Super+f has always done
+	// window a rule takes out of the layout gets the same box the key gives it
+	// (float_box_apply()): its own size the first time, the box it kept after
+	// that, because a rule says a window is a float, not where a float was left
 	if (client->mapped && (floating_changed || titlebar_changed)) {
-		if (floating_changed && client->floating
-				&& client->wanted.width > 0 && client->wanted.height > 0) {
-			client_set_size(client, client->wanted.width,
-					client->wanted.height);
+		if (floating_changed && client->floating) {
+			float_box_apply(wm, client);
 		}
 		arrange(wm);
 		client_apply_effects(client);
@@ -1444,18 +1441,16 @@ static void automatic_place(struct wm *wm, struct client *client,
  * about the windows a person put on screen, not about the questions a program
  * asks. dwl centers its floats for the same reason (its map handler: cap, center,
  * then cascade). */
-void place_client(struct wm *wm, struct client *client) {
+static void place_box(struct wm *wm, struct client *client, int width,
+		int height) {
 	struct output *output = place_output(wm, client);
 	struct wlr_box area = place_area(wm, output);
-	if (area.width <= 0 || area.height <= 0) {
+	if (area.width <= 0 || area.height <= 0 || width < 1 || height < 1) {
 		return;
 	}
 
 	int border = client_border(client);
 	int title = client_titlebar(client);
-	struct wlr_surface *surface = client_surface(client);
-	int width = surface->current.width;
-	int height = surface->current.height;
 	int fit_width = area.width - 2 * border;
 	int fit_height = area.height - 2 * border - title;
 	if (fit_width < 1) {
@@ -1514,6 +1509,72 @@ void place_client(struct wm *wm, struct client *client) {
 	client_set_position(client, x + border, y + border + title);
 }
 
+/* A window the layout is not filling: its own size, placed by the rule above. */
+void place_client(struct wm *wm, struct client *client) {
+	struct wlr_surface *surface = client_surface(client);
+	place_box(wm, client, surface->current.width, surface->current.height);
+}
+
+/* The box a window has the first time it leaves the layout, and the box it has
+ * every time after that. The first one is the size it asked for at map — a tiled
+ * window was stretched to its tile, and the tile's box is the layout's answer,
+ * not the window's — placed on its screen once. After that the box is the one it
+ * kept: a float that was moved, resized or snapped comes back where the person
+ * left it instead of being placed again, which is what makes a round through the
+ * tiling (Super+f, Super+f) cost nothing. */
+void float_box_apply(struct wm *wm, struct client *client) {
+	if (client->float_box_set) {
+		// A copy: client_set_position() records the box it is given as the
+		// window's own (`client_keep_float_box`), so reading the size out of the
+		// field after the move would read the layout's size back
+		struct wlr_box box = client->float_box;
+		client_set_position(client, box.x, box.y);
+		client_set_size(client, box.width, box.height);
+		return;
+	}
+	int width = client->wanted.width;
+	int height = client->wanted.height;
+	if (width < 1 || height < 1) {
+		struct wlr_surface *surface = client_surface(client);
+		width = surface->current.width;
+		height = surface->current.height;
+	}
+	if (width < 1 || height < 1) {
+		return;
+	}
+	// The size first: the frame is placed around the window it will be
+	client_set_size(client, width, height);
+	place_box(wm, client, width, height);
+}
+
+/* The box a floating window has, kept for the next time it leaves the layout.
+ * Called from the two setters, so every way a float changes its box — a drag, a
+ * resize, `place`, a snap, the fit inside the screen — leaves the same record
+ * behind, and nothing has to remember to call it. A tiled window, a maximized
+ * one and one that has not mapped say nothing: their box is the layout's or the
+ * state's, and it would overwrite the box a person made. */
+void client_keep_float_box(struct client *client) {
+	if (client->group == NULL || !client->floating || !client->mapped
+			|| client->state != WINDOW_NORMAL) {
+		return;
+	}
+	int width = client->configured_width;
+	int height = client->configured_height;
+	if (width < 1 || height < 1) {
+		struct wlr_surface *surface = client_surface(client);
+		width = surface->current.width;
+		height = surface->current.height;
+	}
+	if (width < 1 || height < 1) {
+		return;
+	}
+	client->float_box = (struct wlr_box){
+		.x = client->group->node.x, .y = client->group->node.y,
+		.width = width, .height = height,
+	};
+	client->float_box_set = true;
+}
+
 /* Where a window's box starts — and the one place the group is moved, so that the
  * menus hanging off it are placed again. A popup's place is computed once, from
  * where the window was at its first commit, and wlroots keeps it relative to the
@@ -1522,6 +1583,7 @@ void place_client(struct wm *wm, struct client *client) {
  * applies (its output_configure_scene loop over the popups). */
 void client_set_position(struct client *client, int x, int y) {
 	wlr_scene_node_set_position(&client->group->node, x, y);
+	client_keep_float_box(client);
 	// X11 has no "move": a window is where the server was told to put it, so a
 	// move is a ConfigureWindow, and this is the one place the scene moves a
 	// window. The size is the one the window has — a resize asks for its own
@@ -1529,9 +1591,15 @@ void client_set_position(struct client *client, int x, int y) {
 	// is what keeps a menu, a tooltip or a dialog the client places relative to
 	// itself where the window is, rather than at the corner the tiling left
 	if (client->x11 != NULL) {
+		// The size last asked for, not the one the surface still draws: a float
+		// that comes back with a box of its own is moved with the size it was
+		// just configured to, and the client answers that configure later
 		struct wlr_surface *surface = client_surface(client);
-		wlr_xwayland_surface_configure(client->x11, x, y,
-			surface->current.width, surface->current.height);
+		int width = client->configured_width > 0 ? client->configured_width
+			: surface->current.width;
+		int height = client->configured_height > 0 ? client->configured_height
+			: surface->current.height;
+		wlr_xwayland_surface_configure(client->x11, x, y, width, height);
 	}
 	popups_unconstrain(client);
 	// The one place the group is moved is also the one place a window changes
@@ -1814,9 +1882,16 @@ void arrange_output(struct wm *wm, struct output *output) {
 	}
 }
 
-/* Super+f: the focused window leaves the layout, or joins it again. It keeps the
- * geometry it had, as dwl's togglefloating() does — a floating window that wants
- * another size is a window that is resized. */
+/* Super+f: the focused window leaves the layout, or joins it again. Out of the
+ * layout it gets the box it keeps — the size it asked for at map the first time,
+ * the one it was left at after that — and back in the layout the tile gives it
+ * another; nothing is remembered in that direction, the tile is the answer.
+ *
+ * dwl's togglefloating() keeps the box the window had, which makes every exit
+ * from the layout the tile's (a window two thirds of the screen wide, at the
+ * tile's corner) and forgets what the person did with it. The box a float has is
+ * the float's, so it is kept here instead; see
+ * docs/design-decisions/float-box-as-state.md in the project root. */
 void toggle_floating(struct wm *wm) {
 	struct client *client = find_client(wm, wm->focused);
 	if (client == NULL) {
@@ -1832,6 +1907,10 @@ void toggle_floating(struct wm *wm) {
 		// that has to round its floating window to its own grid may do it
 		// again from this configure on
 		client_set_tiled(client, false);
+		// And the box it has out there: the one it kept, or its own size placed
+		// once. Before the arrange() below, so what is written to `state` and
+		// drawn is the box it will have and not the tile it just left
+		float_box_apply(wm, client);
 	}
 	if (wm->wm_mode) {
 		wlr_log(WLR_DEBUG, "wet: client %d %s", client->id,
@@ -1840,8 +1919,7 @@ void toggle_floating(struct wm *wm) {
 	arrange(wm);
 	// The decorations follow what the window is and not the box it has: a window
 	// that just became floating gets the bar `titlebar = float` gives it, and a
-	// tiled one loses it, without waiting for a resize — the box is the one it
-	// had, so nothing else in this arrange() would have rebuilt them
+	// tiled one loses it, without waiting for a resize
 	client_apply_effects(client);
 }
 

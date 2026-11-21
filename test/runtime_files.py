@@ -170,12 +170,15 @@ def main():
                "client 2 workspace 1 output HEADLESS-1 float focused normal "
                "geom <box> app_id umbrella-toplevel title test window",
                "the window that was floated: %r" % floated[0])
-        # Floating keeps the box it had, which is the whole difference from a
-        # tile coming back: the window does not jump, it stops being stretched
-        # next time it is configured
-        expect(box(floated[0]) == box(tiled),
-               "the floated window kept the box it had: %r, not %r"
-               % (floated[0], tiled))
+        # Out of the layout the window has its own box: the size it asked for,
+        # not the one the layout stretched it to — the two numbers on the two
+        # lines are what a person would have to compare by eye otherwise
+        expect(box(floated[0])[2:] == (WIN_W, WIN_H),
+               "the float has the size the window asked for (%dx%d): %r"
+               % (WIN_W, WIN_H, floated[0]))
+        expect(box(floated[0]) != box(tiled),
+               "the float kept the tile's box, so the two lines say the same "
+               "thing: %r" % floated[0])
 
         # The settings: the file that was read, and where it came from
         text = read(compositor, "settings")

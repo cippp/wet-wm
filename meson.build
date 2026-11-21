@@ -242,7 +242,7 @@ if test_client != ''
 		'float_close', 'cursor_surface', 'state_maximize',
 		'input', 'monitor_description', 'monitor_position', 'placement',
 		'titlebar', 'opacity', 'theater', 'fullscreen_chrome',
-		'subsurface_radius']
+		'float_box', 'subsurface_radius']
 		test(
 			scenario,
 			python3,

@@ -74,6 +74,30 @@ def check(frame, x, y, want, what, tolerance=0):
                                % (what, x, y, got, want))
 
 
+def colour_bounds(image, want):
+    """The box one colour covers in a capture, as (left, top, right, bottom).
+
+    The floating window is placed by the WM (`cascade` here), so its box is not a
+    number this file can compute: it is found in the picture instead, and the
+    frame is then read from around the box that was found
+    """
+    width, height = image["width"], image["height"]
+    pixels = image["pixels"]
+    left, top, right, bottom = width, height, -1, -1
+    for y in range(height):
+        row = y * width * 3
+        for x in range(width):
+            at = row + x * 3
+            if (pixels[at], pixels[at + 1], pixels[at + 2]) == want:
+                left = min(left, x)
+                top = min(top, y)
+                right = max(right, x)
+                bottom = max(bottom, y)
+    if right < 0:
+        raise fx.ScenarioError("no %r in the capture" % (want,))
+    return left, top, right, bottom
+
+
 def pump(compositor, x, y, want, what, timeout=10, tolerance=0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -116,15 +140,25 @@ def main():
         check(both, 500, HEIGHT // 2, MAGENTA,
               "the stack's window, not its border")
 
-        # The focused window floats: the one left in the tiling is alone, and the
-        # floating one keeps the frame it had
+        # The focused window floats: the one left in the tiling is alone and loses
+        # its frame, while the floating one takes a box of its own — smaller than
+        # the layout's — and keeps the frame it always had
         compositor.ok("key f")
-        floated = pump(compositor, WIDTH - 2, HEIGHT // 2, MAGENTA,
-                       "the tiled window's right edge, the floating one out")
-        check(floated, 4, HEIGHT // 2, FOCUSED,
-              "the floating window's border")
-        check(floated, WIDTH - 2, HEIGHT - 2, MAGENTA,
+        floated = pump(compositor, 1, 1, MAGENTA,
+                       "the lone tiled window's corner, the floating one out")
+        check(floated, WIDTH - 2, HEIGHT // 2, MAGENTA,
+              "the tiled window's right edge")
+        check(floated, WIDTH // 2, HEIGHT - 2, MAGENTA,
               "the tiled window's bottom edge")
+        left, top, _, bottom = colour_bounds(floated, BLUE)
+        if left <= 12 or bottom >= HEIGHT - 1:
+            raise fx.ScenarioError("the floating window is not a box inside the"
+                                   " screen: it starts at %d and ends at %d"
+                                   % (left, bottom))
+        check(floated, left - 4, (top + bottom) // 2, FOCUSED,
+              "the floating window's border")
+        check(floated, left - 12, (top + bottom) // 2, MAGENTA,
+              "the screen the floating window is over")
 
         # ...and back in the tiling: two windows, two frames
         compositor.ok("key f")

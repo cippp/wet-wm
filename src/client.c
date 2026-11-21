@@ -56,6 +56,9 @@ const char *client_title(struct client *client) {
 void client_set_size(struct client *client, int width, int height) {
 	client->configured_width = width;
 	client->configured_height = height;
+	// A float that is resized keeps the new size as its box (see
+	// client_keep_float_box()); a tiled window's size is the layout's
+	client_keep_float_box(client);
 	if (client->toplevel != NULL) {
 		wlr_xdg_toplevel_set_size(client->toplevel, width, height);
 		return;

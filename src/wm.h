@@ -223,6 +223,15 @@ struct client {
 	// `snap_box` is the geometry it had before, which a drag gives back
 	bool snapped;
 	struct wlr_box snap_box;
+	// The box a floating window has of its own: the group's node and the size it
+	// is configured to, which is the same box `state` prints as `geom`. Kept
+	// while the window is out of the layout and given back when it leaves again,
+	// so a float that was moved or resized is the same box after a round through
+	// the tiling — the tile's box is the layout's answer, not the window's
+	struct wlr_box float_box;
+	// "Never floated" and "floated, and its corner is where a person put it" are
+	// two different things, and 0,0 is a place a window can be
+	bool float_box_set;
 	// The handle a bar sees this window through
 	// (foreign-toplevel-management), NULL until the window maps: a toplevel
 	// that never draws is not in the list anybody switches with
@@ -1485,6 +1494,8 @@ void keyboard_create(struct wm *wm, struct wlr_input_device *device);
 void handle_new_input(struct wl_listener *listener, void *data);
 bool wm_input_init(struct wm *wm);
 void place_client(struct wm *wm, struct client *client);
+void float_box_apply(struct wm *wm, struct client *client);
+void client_keep_float_box(struct client *client);
 /* Where a window's box starts, and its popups with it: the one place the group
  * is moved, so that a menu is never left where the window used to be */
 void client_set_position(struct client *client, int x, int y);

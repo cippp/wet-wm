@@ -307,11 +307,22 @@ def main():
         if not (" float " in (client_line(compositor, 1) or "")):
             raise fx.ScenarioError("the window is not floating after Super+f: %r"
                                    % client_line(compositor, 1))
+        # Out of the layout the window has its own size — the one it asked for,
+        # less what does not fit the screen — and the xterm's natural 100 columns
+        # do not: the width is the output's. The size is read from `state` rather
+        # than computed here, so what the server holds is compared with what this
+        # WM said
+        line = client_line(compositor, 1)
+        asked = (0, 0)
+        if " geom " in (line or ""):
+            fields = line.split()
+            at = fields.index("geom")
+            asked = tuple(int(value) for value in fields[at + 2].split("x"))
         box, _ = window_box(compositor, "wetx11")
-        if box[:2] != (100, 50) or box[2:] != (WIDTH, HEIGHT):
+        if box[:2] != (100, 50) or box[2:] != asked:
             raise fx.ScenarioError("the X server has the moved window at %r,"
                                    " expected (100, 50, %d, %d)"
-                                   % (box, WIDTH, HEIGHT))
+                                   % ((box,) + asked))
         # Not the window's top-left corner: that is the terminal's first cell, the
         # one with the cursor in it
         moved = frame(compositor)
