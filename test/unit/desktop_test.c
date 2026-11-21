@@ -1,0 +1,245 @@
+/*
+ * The desktop entry, without a compositor: a name to a file, the three keys a
+ * launcher reads out of it, and its `Exec` to a command line.
+ *
+ * The data directories are a temporary tree, so the test says what it looks at:
+ * `XDG_DATA_HOME` is the tree, and `XDG_DATA_DIRS` is a path with nothing on it,
+ * so nothing installed on the machine can answer in place of the fixture.
+ */
+
+#include "desktop.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int failures;
+
+#define CHECK(what, condition) do { \
+	if (!(condition)) { \
+		fprintf(stderr, "desktop: %s\n", what); \
+		failures++; \
+	} \
+} while (0)
+
+static char home[128];
+
+/* `applications/<name>.desktop` in the fixture tree, with `text` in it. */
+static const char *write_entry(const char *name, const char *text) {
+	static char paths[8][PATH_MAX];
+	static int index;
+	char *path = paths[index++ % 8];
+	snprintf(path, PATH_MAX, "%s/applications/%s.desktop", home, name);
+	FILE *file = fopen(path, "w");
+	if (file == NULL) {
+		fprintf(stderr, "desktop: cannot write %s\n", path);
+		exit(1);
+	}
+	fputs(text, file);
+	fclose(file);
+	return path;
+}
+
+static void test_find(void) {
+	char err[DESKTOP_MESSAGE_MAX] = "";
+	struct desktop_entry entry;
+
+	write_entry("firefox",
+		"[Desktop Entry]\n"
+		"Type=Application\n"
+		"Name=Firefox\n"
+		"Exec=/usr/bin/firefox %u\n"
+		"Icon=firefox\n"
+		"Terminal=false\n");
+	if (!desktop_find("firefox", &entry, err, sizeof(err))) {
+		fprintf(stderr, "desktop: firefox: %s\n", err);
+		failures++;
+	} else {
+		CHECK("the name the file says", strcmp(entry.name, "Firefox") == 0);
+		CHECK("the exec the file says",
+				strcmp(entry.exec, "/usr/bin/firefox %u") == 0);
+		CHECK("the icon the file says", strcmp(entry.icon, "firefox") == 0);
+	}
+
+	// The id and the file name are the same name, with or without the suffix
+	if (!desktop_find("firefox.desktop", &entry, err, sizeof(err))) {
+		fprintf(stderr, "desktop: firefox.desktop: %s\n", err);
+		failures++;
+	} else {
+		CHECK("`firefox.desktop` is `firefox`",
+				strcmp(entry.id, "firefox") == 0);
+	}
+
+	// The name is the entry's, not the directory's: a `Name[ro]` is another
+	// language and a `[Desktop Action]` has its own `Exec`
+	write_entry("gimp",
+		"Name=Before the group\n"
+		"[Desktop Entry]\n"
+		"Name=GIMP\n"
+		"Name[ro]=GIMP lucrător\n"
+		"Exec=gimp-2.10 %U\n"
+		"[Desktop Action new-window]\n"
+		"Name=New window\n"
+		"Exec=gimp-2.10 --new-instance\n");
+	if (!desktop_find("gimp", &entry, err, sizeof(err))) {
+		fprintf(stderr, "desktop: gimp: %s\n", err);
+		failures++;
+	} else {
+		CHECK("the localised name is not the name",
+				strcmp(entry.name, "GIMP") == 0);
+		CHECK("the action's Exec is not the entry's",
+				strcmp(entry.exec, "gimp-2.10 %U") == 0);
+	}
+
+	// A file with no Name is named by its id: the bar has to show something
+	write_entry("kitty",
+		"[Desktop Entry]\n"
+		"Name[ro]=Kitty\n"
+		"Exec=kitty\n"
+		"Terminal=true\n");
+	if (!desktop_find("kitty", &entry, err, sizeof(err))) {
+		fprintf(stderr, "desktop: kitty: %s\n", err);
+		failures++;
+	} else {
+		CHECK("no Name is the id", strcmp(entry.name, "kitty") == 0);
+		CHECK("Terminal=true is read", entry.terminal);
+		CHECK("an entry with no Icon has none", entry.icon[0] == '\0');
+	}
+}
+
+static void test_missing(void) {
+	char err[DESKTOP_MESSAGE_MAX] = "";
+	struct desktop_entry entry;
+
+	struct {
+		const char *name;
+		const char *text;
+		const char *what;
+	} cases[] = {
+		{ "hidden", "[Desktop Entry]\nHidden=true\nExec=x\n",
+				"an entry that says it is not installed" },
+		{ "noexec", "[Desktop Entry]\nName=No exec\n",
+				"an entry with no Exec" },
+		{ "nogroup", "Name=No group\nExec=x\n",
+				"a file with no [Desktop Entry]" },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		write_entry(cases[i].name, cases[i].text);
+		err[0] = '\0';
+		if (desktop_find(cases[i].name, &entry, err, sizeof(err))) {
+			fprintf(stderr, "desktop: %s was taken\n", cases[i].what);
+			failures++;
+		} else if (err[0] == '\0') {
+			fprintf(stderr, "desktop: %s failed without a message\n",
+					cases[i].what);
+			failures++;
+		}
+	}
+
+	err[0] = '\0';
+	if (desktop_find("nosuchprogram", &entry, err, sizeof(err))) {
+		fprintf(stderr, "desktop: a name with no file was taken\n");
+		failures++;
+	} else if (strstr(err, "nosuchprogram.desktop") == NULL) {
+		fprintf(stderr, "desktop: the message does not name the file: %s\n",
+				err);
+		failures++;
+	}
+}
+
+/* The second directory is the answer only when the first has nothing: a
+ * `Hidden=true` in the user's tree is the user saying "not this one", and the
+ * system's file is still there. */
+static void test_order(void) {
+	char err[DESKTOP_MESSAGE_MAX] = "";
+	struct desktop_entry entry;
+	write_entry("dupe", "[Desktop Entry]\nName=Hidden one\n"
+			"Hidden=true\nExec=hidden\n");
+
+	char system[128];
+	snprintf(system, sizeof(system), "/tmp/wet-desktop-test-%d-system", (int)getpid());
+	mkdir(system, 0755);
+	char applications[192];
+	snprintf(applications, sizeof(applications), "%s/applications", system);
+	mkdir(applications, 0755);
+	char path[PATH_MAX];
+	snprintf(path, PATH_MAX, "%s/dupe.desktop", applications);
+	FILE *file = fopen(path, "w");
+	if (file == NULL) {
+		fprintf(stderr, "desktop: cannot write %s\n", path);
+		exit(1);
+	}
+	fputs("[Desktop Entry]\nName=System one\nExec=system\n", file);
+	fclose(file);
+
+	setenv("XDG_DATA_DIRS", system, 1);
+	if (!desktop_find("dupe", &entry, err, sizeof(err))) {
+		fprintf(stderr, "desktop: the second directory: %s\n", err);
+		failures++;
+	} else {
+		CHECK("a hidden entry lets the next directory answer",
+				strcmp(entry.name, "System one") == 0);
+	}
+	setenv("XDG_DATA_DIRS", "/nonexistent", 1);
+}
+
+static void test_command(void) {
+	struct desktop_entry entry = {0};
+	struct {
+		const char *exec;
+		const char *want;
+	} cases[] = {
+		{ "/usr/bin/firefox %u", "/usr/bin/firefox" },
+		{ "firefox %U", "firefox" },
+		{ "gimp-2.10 --new-instance %f", "gimp-2.10 --new-instance" },
+		{ "sh -c \"echo  hi\" %i", "sh -c \"echo hi\"" },
+		{ "sh  -c   something", "sh -c something" },
+		{ "printf 100%%", "printf 100%" },
+		{ "kitty", "kitty" },
+		{ "%f", "" },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		char out[DESKTOP_EXEC_MAX];
+		snprintf(entry.exec, sizeof(entry.exec), "%s", cases[i].exec);
+		bool ok = desktop_command(&entry, out, sizeof(out));
+		if (cases[i].want[0] == '\0') {
+			CHECK("a command line with no program is refused", !ok);
+			continue;
+		}
+		if (!ok) {
+			fprintf(stderr, "desktop: `%s` was refused\n", cases[i].exec);
+			failures++;
+			continue;
+		}
+		if (strcmp(out, cases[i].want) != 0) {
+			fprintf(stderr, "desktop: `%s` gave `%s`, not `%s`\n",
+					cases[i].exec, out, cases[i].want);
+			failures++;
+		}
+	}
+}
+
+int main(void) {
+	snprintf(home, sizeof(home), "/tmp/wet-desktop-test-%d", (int)getpid());
+	mkdir(home, 0755);
+	char applications[192];
+	snprintf(applications, sizeof(applications), "%s/applications", home);
+	mkdir(applications, 0755);
+	setenv("XDG_DATA_HOME", home, 1);
+	setenv("XDG_DATA_DIRS", "/nonexistent", 1);
+
+	test_find();
+	test_missing();
+	test_order();
+	test_command();
+
+	if (failures != 0) {
+		fprintf(stderr, "desktop: %d check(s) failed\n", failures);
+		return 1;
+	}
+	printf("desktop: a name finds its file, the entry reads its three keys, and "
+			"its Exec is a command line\n");
+	return 0;
+}

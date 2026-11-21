@@ -173,6 +173,14 @@ monitor_unit = executable(
 )
 test('monitor_unit', monitor_unit, suite: 'unit')
 
+desktop_unit = executable(
+	'desktop_unit',
+	'test/unit/desktop_test.c',
+	include_directories: include_directories('lib/desktop'),
+	link_with: lib_desktop,
+)
+test('desktop_unit', desktop_unit, suite: 'unit')
+
 config_unit = executable(
 	'config_unit',
 	'test/unit/config_test.c',
