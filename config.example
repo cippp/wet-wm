@@ -160,6 +160,26 @@ titlebar = float
 # titlebar_close_color = #c05050
 # titlebar_max_color = #4f9d5a
 
+# The launcher bar: a strip at one edge of the screen with an icon per name, and
+# a click on an icon starts it. A name is a `.desktop` file the desktop installs
+# — `firefox` is `firefox.desktop` under `applications/` in the XDG data
+# directories — so the icon and the command come from the entry, not from this
+# file. A name with no file is an error at startup naming the line: a bar that is
+# silently missing an icon is worse than one that does not start. No line is no
+# bar, and `bar =` (inherited from an include) is how a file turns one off.
+# bar = firefox kitty gimp caja
+
+# The size of a resting icon in px, 8..96, default 24. The plate is that much
+# plus the bar's own padding thick, and the icon under the pointer grows past it
+# while the bar is open. 0 is not an icon: it is a value the parser refuses.
+icon_size = 24
+
+# The edge the bar stands on: `bottom` (the default), `top`, `left` or `right`.
+# It appears when the pointer reaches that edge and hides when the pointer
+# leaves, and it lies over the windows rather than taking space from them: the
+# tiling is the whole output either way.
+# bar_position = bottom
+
 # dwl's smart border, 1 or 0, default the file's 1. The only tiled window on an
 # output is the desktop, so it is drawn without the ring, without the corner
 # radius and without the shadow — and it is given the space the ring would have

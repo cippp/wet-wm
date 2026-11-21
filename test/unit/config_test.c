@@ -184,6 +184,11 @@ static void test_every_key(void) {
 		"notify_critical_color = #cc222288\n"
 		"notify_critical_text_color = #ffffff\n"
 		"notify_icon_size = 20\n"
+		/* The launcher bar: names with a double space in the middle, because
+		 * the split is what the parse does and the line is written by hand */
+		"bar = firefox kitty  gimp caja\n"
+		"icon_size = 32\n"
+		"bar_position = left\n"
 		"icon_theme = Papirus\n"
 		"notify_sound_command = pw-play\n"
 		/* The one value here that is prose: a pattern takes a family with a
@@ -258,6 +263,13 @@ static void test_every_key(void) {
 			config.notify_critical_text_color == 0xffffffff);
 	CHECK("notify_icon_size", config.notify_icon_size == 20);
 	CHECK("icon_theme", strcmp(config.icon_theme, "Papirus") == 0);
+	CHECK("bar, a list of names", config.bar.count == 4
+			&& strcmp(config.bar.name[0], "firefox") == 0
+			&& strcmp(config.bar.name[1], "kitty") == 0
+			&& strcmp(config.bar.name[2], "gimp") == 0
+			&& strcmp(config.bar.name[3], "caja") == 0);
+	CHECK("icon_size", config.icon_size == 32);
+	CHECK("bar_position", config.bar_position == BAR_POSITION_LEFT);
 	CHECK("notify_sound_command",
 			strcmp(config.notify_sound_command, "pw-play") == 0);
 	CHECK("font, spaces and all", strcmp(config.font,
@@ -290,6 +302,10 @@ static void test_every_key(void) {
 	/* An empty player is "the first one installed", which is the behaviour the
 	 * sound module chooses — the config does not name one by default */
 	CHECK("the default player", plain.notify_sound_command[0] == '\0');
+	/* No bar is no bar: no plate, no icons. A file that says nothing draws
+	 * none, and the edge and the icon size are there for the file that asks */
+	CHECK("the default bar", plain.bar.count == 0 && plain.icon_size == 24
+			&& plain.bar_position == BAR_POSITION_BOTTOM);
 	CHECK("exec", config.autostart_count == 1
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
@@ -583,6 +599,11 @@ static void test_dump_round_trip(void) {
 		"notify_icon_size = 20\n"
 		"icon_theme = Papirus\n"
 		"notify_sound_command = pw-play\n"
+		/* Names, with the double space the split has to collapse: the dump
+		 * writes them back one space apart */
+		"bar = firefox  kitty gimp\n"
+		"icon_size = 30\n"
+		"bar_position = top\n"
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"
@@ -629,6 +650,10 @@ static void test_dump_round_trip(void) {
 			&& strstr(dumped, "border_unfocused = #11223344") != NULL);
 	CHECK("a translucent plate is dumped with its alpha", dumped != NULL
 			&& strstr(dumped, "notify_critical_color = #cc222288") != NULL);
+	CHECK("the bar is dumped as one line", dumped != NULL
+			&& strstr(dumped, "bar = firefox kitty gimp\n") != NULL);
+	CHECK("the edge is dumped as its word", dumped != NULL
+			&& strstr(dumped, "bar_position = top\n") != NULL);
 
 	struct config again;
 	err[0] = '\0';
@@ -867,6 +892,12 @@ static void test_bad_lines(void) {
 		{ "background = contain\n", "a fit with no picture", "line 1" },
 		{ "background = contain notacolour\n", "a fit with something that is "
 				"not a picture", "line 1" },
+		{ "bar_position = middle\n", "an edge that does not exist", "line 1" },
+		{ "icon_size = 4\n", "an icon smaller than the range", "line 1" },
+		/* One name past what the list holds: the line is refused rather than
+		 * silently cut, because a bar missing an icon is a bar that lies */
+		{ "bar = a b c d e f g h i j k l m n o p q\n",
+				"a bar with more names than it holds", "line 1" },
 	};
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {

@@ -83,6 +83,26 @@ enum titlebar {
 	TITLEBAR_NONE,
 };
 
+/* The launcher bar: the most names it can hold, and the longest name. A name is
+ * the id `lib/desktop` resolves — `firefox` is `firefox.desktop` — with the
+ * length it takes an id in, which is why the list is a fixed array of them */
+#define BAR_ENTRIES 16
+#define BAR_NAME_MAX 128
+
+/* Where the bar is drawn: an edge of the output. Its icons are centred along
+ * that edge, and the plate is `icon_size` plus the bar's own padding thick */
+enum bar_position {
+	BAR_POSITION_BOTTOM,
+	BAR_POSITION_TOP,
+	BAR_POSITION_LEFT,
+	BAR_POSITION_RIGHT,
+};
+
+struct bar_list {
+	int count;
+	char name[BAR_ENTRIES][BAR_NAME_MAX];
+};
+
 /* What the ring around a window goes around, and the two answers are two
  * different clients' shapes. `extents` is everything the client paints: a window
  * that draws its own title bar in subsurfaces above its buffer (foot, and every
@@ -336,6 +356,12 @@ struct config {
 	// Whether a scroll over a window gives it the focus, as a click does. Off:
 	// the pointer moving is not a decision about what has the keyboard
 	bool focus_on_scroll;
+	// The launcher bar: the names it shows (empty is no bar — no plate, no
+	// icons, no work), the size of a resting icon in px, and the edge it is
+	// drawn on. The names are resolved through `lib/desktop` when the WM starts
+	struct bar_list bar;
+	int icon_size;
+	enum bar_position bar_position;
 	// The shadow's colour, and the colour it takes when its window has the
 	// focus: 0xRRGGBB, like every other colour in the file
 	uint32_t shadow_color;
@@ -493,6 +519,8 @@ bool placement_from_name(const char *name, enum placement *placement);
 const char *placement_to_name(enum placement placement);
 bool titlebar_from_name(const char *name, enum titlebar *titlebar);
 const char *titlebar_to_name(enum titlebar titlebar);
+bool bar_position_from_name(const char *name, enum bar_position *position);
+const char *bar_position_to_name(enum bar_position position);
 bool frame_from_name(const char *name, enum frame_box *frame);
 const char *frame_to_name(enum frame_box frame);
 bool shot_target_from_name(const char *name, enum shot_target *target);

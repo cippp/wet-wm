@@ -69,6 +69,12 @@ enum key_type {
 	KEY_PLACEMENT,
 	// `float`, `all` or `none`: where a title bar of the WM's own is drawn
 	KEY_TITLEBAR,
+	// `bar`: the names a launcher shows, separated by spaces. The names are
+	// files, and resolving them is the WM's job at startup — the parse only
+	// splits the line
+	KEY_BAR_LIST,
+	// `bottom`, `top`, `left` or `right`: the edge the bar is drawn on
+	KEY_BAR_EDGE,
 	// `extents` or `geometry`: what the ring around a window goes around
 	KEY_FRAME,
 	// `mix` or `sweep`: how the ring's colour moves to the window that has the
@@ -211,6 +217,17 @@ static const struct key keys[] = {
 	{ "titlebar_max_color", KEY_COLOR,
 			offsetof(struct config, titlebar_max_color), 0, 0, 0,
 			0xff4f9d5a, 0, "titlebar_max_color = <#RRGGBB[AA]>", false, true },
+	// The launcher bar: the names it shows (no line is no bar), the size of a
+	// resting icon, and the edge it stands on. The names are `.desktop` ids, so a
+	// bar is `bar = firefox kitty gimp caja`, and the pictures come from the theme
+	// the entries name
+	{ "bar", KEY_BAR_LIST, offsetof(struct config, bar), 0, 0, 0, 0, 0,
+			"bar = <name> [<name> ...]", false, true },
+	{ "icon_size", KEY_INT, offsetof(struct config, icon_size), 0, 8, 96, 24, 0,
+			"icon_size = <px 8..96>", false, true },
+	{ "bar_position", KEY_BAR_EDGE, offsetof(struct config, bar_position), 0, 0,
+			0, BAR_POSITION_BOTTOM, 0,
+			"bar_position = <bottom|top|left|right>", false, true },
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
 			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
 			"cursor_theme = <name, a word>", false, true },
@@ -416,6 +433,10 @@ void config_defaults(struct config *config) {
 			*(enum titlebar *)(base + key->offset) =
 				(enum titlebar)key->def_a;
 			break;
+		case KEY_BAR_EDGE:
+			*(enum bar_position *)(base + key->offset) =
+				(enum bar_position)key->def_a;
+			break;
 		case KEY_FRAME:
 			*(enum frame_box *)(base + key->offset) =
 				(enum frame_box)key->def_a;
@@ -456,6 +477,7 @@ void config_defaults(struct config *config) {
 			break;
 		case KEY_RADIUS:
 		case KEY_ANIMATIONS:
+		case KEY_BAR_LIST:
 		case KEY_BIND:
 		case KEY_EXEC:
 		case KEY_MONITOR:
@@ -750,6 +772,16 @@ static const char *const titlebar_names[] = {
 	[TITLEBAR_NONE] = "none",
 };
 
+/* The edge the launcher bar stands on. `bottom` is the default because a bar
+ * that appears at the pointer's edge is the one a tiling session wants: the
+ * tiled windows grow downwards, and the bar is over their last row */
+static const char *const bar_position_names[] = {
+	[BAR_POSITION_BOTTOM] = "bottom",
+	[BAR_POSITION_TOP] = "top",
+	[BAR_POSITION_LEFT] = "left",
+	[BAR_POSITION_RIGHT] = "right",
+};
+
 static const char *const focus_transition_names[] = {
 	[FOCUS_MIX] = "mix",
 	[FOCUS_SWEEP] = "sweep",
@@ -861,6 +893,26 @@ const char *titlebar_to_name(enum titlebar titlebar) {
 		return "?";
 	}
 	return titlebar_names[titlebar];
+}
+
+bool bar_position_from_name(const char *name, enum bar_position *position) {
+	for (size_t i = 0;
+			i < sizeof(bar_position_names) / sizeof(bar_position_names[0]); i++) {
+		if (strcmp(name, bar_position_names[i]) == 0) {
+			*position = (enum bar_position)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *bar_position_to_name(enum bar_position position) {
+	if (position < 0
+			|| (size_t)position >= sizeof(bar_position_names)
+				/ sizeof(bar_position_names[0])) {
+		return "?";
+	}
+	return bar_position_names[position];
 }
 
 bool placement_from_name(const char *name, enum placement *placement) {
@@ -1319,6 +1371,54 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum titlebar *)(base + key->offset) = titlebar;
+		return true;
+	}
+	case KEY_BAR_LIST: {
+		struct bar_list *list = (struct bar_list *)(base + key->offset);
+		// A list of ids, not a sentence: a space separates two of them, so a name
+		// with a space in it cannot be written at all. Empty is no bar, and a
+		// name is not looked up here — the files are the WM's business, and this
+		// layer does not read them
+		int count = 0;
+		const char *word = value;
+		for (;;) {
+			while (*word == ' ' || *word == '\t') {
+				word++;
+			}
+			if (*word == '\0') {
+				break;
+			}
+			const char *end = word;
+			while (*end != '\0' && *end != ' ' && *end != '\t') {
+				end++;
+			}
+			size_t length = (size_t)(end - word);
+			if (length >= BAR_NAME_MAX) {
+				snprintf(err, errlen, "a bar name is at most %d characters",
+						BAR_NAME_MAX - 1);
+				return false;
+			}
+			if (count >= BAR_ENTRIES) {
+				snprintf(err, errlen, "the bar holds at most %d names",
+						BAR_ENTRIES);
+				return false;
+			}
+			memcpy(list->name[count], word, length);
+			list->name[count][length] = '\0';
+			count++;
+			word = end;
+		}
+		// An empty line is a bar with nothing in it: the way a file that
+		// inherited one from an include turns it off
+		list->count = count;
+		return true;
+	}
+	case KEY_BAR_EDGE: {
+		enum bar_position position;
+		if (!bar_position_from_name(value, &position)) {
+			break;
+		}
+		*(enum bar_position *)(base + key->offset) = position;
 		return true;
 	}
 	case KEY_FRAME: {
@@ -1955,6 +2055,23 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, new_window_to_name(
 					*(const enum new_window *)(base + key->offset)));
+			break;
+		case KEY_BAR_EDGE:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, bar_position_to_name(
+					*(const enum bar_position *)(base + key->offset)));
+			break;
+		case KEY_BAR_LIST:
+			// No line is no bar, and an empty line is not a line to write
+			if (config->bar.count == 0) {
+				break;
+			}
+			dump_origin(out, config, key);
+			fprintf(out, "bar =");
+			for (int b = 0; b < config->bar.count; b++) {
+				fprintf(out, " %s", config->bar.name[b]);
+			}
+			fprintf(out, "\n");
 			break;
 		case KEY_FRAME:
 			dump_origin(out, config, key);
