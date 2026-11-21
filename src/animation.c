@@ -191,13 +191,18 @@ static void animation_apply(struct client *client, struct wlr_box box) {
  * configured with the box it will have whatever the frame shows — and the first
  * frame is `from`, so nothing is seen to jump before the slide starts. A second
  * box while it is still moving keeps the slide going from where it is: two
- * arrangements in the same frame are one movement, not two. */
+ * arrangements in the same frame are one movement, not two.
+ *
+ * Fullscreen and maximize are this too, and nothing more: their box is
+ * `state_box()` and it is asked for the same way. What the frame is built for is
+ * the state the window has, so a window going fullscreen drops its ring and its
+ * bar at the first frame — the screen has no frame around it — and one leaving
+ * fullscreen has them from the first frame, growing back with it. */
 void client_animation_start(struct client *client, struct wlr_box from,
 		struct wlr_box to) {
 	struct wm *wm = client->wm;
 	if (wm->animations_ms <= 0 || !wm->animation_supported
-			|| client->group == NULL || !client->mapped
-			|| client->state != WINDOW_NORMAL) {
+			|| client->group == NULL || !client->mapped) {
 		return;
 	}
 	if (client->anim.running) {
@@ -244,8 +249,10 @@ bool client_animation_update(struct wm *wm) {
 		if (!client->anim.running) {
 			continue;
 		}
-		if (client->group == NULL || !client->mapped
-				|| client->state != WINDOW_NORMAL) {
+		// A window that is gone, or that lost its group (a workspace change, a
+		// client that unmapped mid-slide) has no box to be drawn in: what is
+		// left of it is skipped rather than drawn at the last corner
+		if (client->group == NULL || !client->mapped) {
 			client_animation_stop(client);
 			continue;
 		}
