@@ -11,9 +11,16 @@
  * The format is a flat list of `key = value` lines, parsed by hand: it is small
  * enough that it does not need a dependency, and strict enough that a typo is a
  * message with a line number rather than a setting that quietly did nothing.
+ *
+ * The syntax — lines, comments, the first `=`, `key[subkey]`, the error that
+ * names the line — is `lib/conf`, which knows no key name. What is here is the
+ * table and the values: every key's type, what a value means, the defaults, the
+ * dump, and the callback the syntax hands its entries to.
  */
 
 #include "config.h"
+
+#include "conf.h"
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -1095,18 +1102,6 @@ static int rule_split(char *line, char *tokens[], int max) {
 	return count;
 }
 
-static char *trim(char *text) {
-	while (*text == ' ' || *text == '\t') {
-		text++;
-	}
-	size_t len = strlen(text);
-	while (len > 0 && (text[len - 1] == ' ' || text[len - 1] == '\t'
-			|| text[len - 1] == '\n' || text[len - 1] == '\r')) {
-		text[--len] = '\0';
-	}
-	return text;
-}
-
 /* What the file says that does not stop it from being applied but is almost
  * certainly a mistake: a key bound on two lines, where the first one has no
  * effect. Collected while parsing and logged only once the whole file is taken,
@@ -1715,25 +1710,23 @@ static enum namespace_kind namespace_of(const char *name) {
 	return NAMESPACE_NONE;
 }
 
-/* One line, with its `key` and its `value` already separated and trimmed. The
- * three forms of a key land here the same way: `gaps`, `bind[Super+Return]`, and
- * `bind Super+Return` — the bracket form is the one a chord is written in, the
- * space form is what the file has always taken for the indexed keys. */
-static bool entry_parse(char *key, const char *value, int number,
-		struct config *config, char *err, size_t errlen,
-		struct warnings *warnings) {
-	char *subkey = NULL;
-	char *bracket = strchr(key, '[');
-	if (bracket != NULL) {
-		*bracket = '\0';
-		char *close = strchr(bracket + 1, ']');
-		if (close == NULL || close[1] != '\0') {
-			snprintf(err, errlen, "expected key = value, or key[subkey] = "
-					"value");
-			return false;
-		}
-		*close = '\0';
-		subkey = bracket + 1;
+/* What a parse needs beside the config itself: the warnings the file is worth,
+ * collected while it is read and reported only once it is taken */
+struct parse_state {
+	struct config *config;
+	struct warnings *warnings;
+};
+
+/* One entry, from the syntax to the table: a namespace that is not this
+ * compositor's is skipped whole, `WM[...]` is the same key as `[...]`, and what is
+ * left is looked up and given its value. */
+static bool config_entry_apply(struct conf_entry *entry, void *data, char *err,
+		size_t errlen) {
+	struct parse_state *state = data;
+	struct config *config = state->config;
+	char *key = entry->key;
+	char *subkey = entry->subkey;
+	if (subkey != NULL) {
 		switch (namespace_of(key)) {
 		case NAMESPACE_OTHER:
 			// Another consumer's settings: not this parser's to judge
@@ -1744,15 +1737,6 @@ static bool entry_parse(char *key, const char *value, int number,
 			break;
 		case NAMESPACE_NONE:
 			break;
-		}
-	} else {
-		char *space = strchr(key, ' ');
-		if (space != NULL) {
-			*space = '\0';
-			subkey = trim(space + 1);
-			if (*subkey == '\0') {
-				subkey = NULL;
-			}
 		}
 	}
 
@@ -1765,69 +1749,11 @@ static bool entry_parse(char *key, const char *value, int number,
 		snprintf(err, errlen, "%s does not take a subkey", found->name);
 		return false;
 	}
-	char detail[256] = "";
-	if (!key_set(found, subkey, value, number, config, warnings, detail,
-			sizeof(detail))) {
-		snprintf(err, errlen, "%s", detail);
+	if (!key_set(found, subkey, entry->value, entry->number, config,
+			state->warnings, err, errlen)) {
 		return false;
 	}
-	config->origin.line[key_index(found)] = number;
-	return true;
-}
-
-/* One line of the format: trimmed, comments and blank lines skipped, the first
- * `=` the split. `line` is mutated (it is a copy the caller owns). */
-static bool line_parse(char *line, int number, struct config *config,
-		char *err, size_t errlen, struct warnings *warnings) {
-	char *text = trim(line);
-	if (*text == '\0' || *text == '#') {
-		return true;
-	}
-	char *equals = strchr(text, '=');
-	if (equals == NULL) {
-		snprintf(err, errlen, "line %d: expected key = value", number);
-		return false;
-	}
-	*equals = '\0';
-	char *key = trim(text);
-	char *value = trim(equals + 1);
-	char detail[256] = "";
-	if (!entry_parse(key, value, number, config, detail, sizeof(detail),
-			warnings)) {
-		snprintf(err, errlen, "line %d: %s", number, detail);
-		return false;
-	}
-	return true;
-}
-
-/* The entries as text: a line each, and with `semicolons` a `;` ends one too,
- * which is the form `WET_CONFIG` takes on one line. A value cannot contain a
- * `;` in that form, which is what the docs say and why a command belongs in the
- * file. */
-static bool text_parse(const char *text, bool semicolons, struct config *config,
-		char *err, size_t errlen, struct warnings *warnings) {
-	char line[512];
-	const char *p = text;
-	int number = 0;
-	while (*p != '\0') {
-		const char *end = p;
-		while (*end != '\0' && *end != '\n'
-				&& !(semicolons && *end == ';')) {
-			end++;
-		}
-		size_t len = (size_t)(end - p);
-		number++;
-		if (len >= sizeof(line)) {
-			snprintf(err, errlen, "line %d: too long", number);
-			return false;
-		}
-		memcpy(line, p, len);
-		line[len] = '\0';
-		if (!line_parse(line, number, config, err, errlen, warnings)) {
-			return false;
-		}
-		p = *end == '\0' ? end : end + 1;
-	}
+	config->origin.line[key_index(found)] = entry->number;
 	return true;
 }
 
@@ -1837,39 +1763,16 @@ static bool text_parse(const char *text, bool semicolons, struct config *config,
  * collected in `warnings`, which may be NULL. */
 bool config_parse(const char *path, struct config *config, char *err,
 		size_t errlen, struct warnings *warnings) {
-	FILE *file = fopen(path, "r");
-	if (file == NULL) {
-		snprintf(err, errlen, "cannot open %s", path);
-		return false;
-	}
-	char line[512];
-	int number = 0;
-	bool ok = true;
-	while (fgets(line, sizeof(line), file) != NULL) {
-		number++;
-		if (strchr(line, '\n') == NULL && !feof(file)) {
-			snprintf(err, errlen, "line %d: too long", number);
-			ok = false;
-			break;
-		}
-		if (!line_parse(line, number, config, err, errlen, warnings)) {
-			ok = false;
-			break;
-		}
-	}
-	fclose(file);
-	return ok;
+	struct parse_state state = { .config = config, .warnings = warnings };
+	return conf_parse_file(path, config_entry_apply, &state, err, errlen);
 }
 
 bool config_parse_text(const char *text, struct config *config, char *err,
 		size_t errlen, struct warnings *warnings) {
-	return text_parse(text, false, config, err, errlen, warnings);
+	struct parse_state state = { .config = config, .warnings = warnings };
+	return conf_parse_text(text, false, config_entry_apply, &state, err, errlen);
 }
 
-/* Where the runtime config comes from. `WET_CONFIG`, when it is set, is the
- * whole runtime layer — the entries themselves, or the path they are in, decided
- * by the first character and by whether there is anything to assign — so a test
- * cannot inherit the user's file. Without it, the XDG location. */
 void config_location_get(struct config_location *location) {
 	location->inline_text = false;
 	location->text[0] = '\0';
@@ -1900,8 +1803,11 @@ bool config_parse_location(const struct config_location *location,
 		return true;
 	}
 	if (location->inline_text) {
-		return text_parse(location->text, true, config, err, errlen,
-				warnings);
+		// `WET_CONFIG` on one line: a `;` ends an entry, which is the whole
+		// difference from the file form
+		struct parse_state state = { .config = config, .warnings = warnings };
+		return conf_parse_text(location->text, true, config_entry_apply,
+				&state, err, errlen);
 	}
 	return config_parse(location->text, config, err, errlen, warnings);
 }

@@ -7,6 +7,7 @@
 # an option is a promise that `src/` works without the thing, and `src/` cannot
 # work without the rules of `monitor` or the parse of `config`.
 
+subdir('conf')
 subdir('monitor')
 subdir('background')
 subdir('config')
