@@ -1,11 +1,15 @@
 /*
  * The syntax half of the config parser: a line of `key = value` in, a split and
  * trimmed entry out. Nothing here knows a key name — the entry goes to the
- * callback the consumer passed, and that is where the vocabulary lives.
+ * callback the consumer passed, and that is where the vocabulary lives. The one
+ * word this file does know is `include`, because it is a directive of the format
+ * and not a setting: it says "the lines of another file come here" and has no
+ * value the consumer would ever see.
  */
 #include "conf.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 char *conf_trim(char *text) {
@@ -20,9 +24,114 @@ char *conf_trim(char *text) {
 	return text;
 }
 
+/* What one file — and the files it includes — is parsed with. `base_dir` is the
+ * directory of the file at the top of the chain, which is what a relative
+ * `include` is resolved against: `include effects.wet` has to mean the same thing
+ * from any shell. `depth` is how many includes deep this file is. */
+struct parse_context {
+	conf_apply apply;
+	void *data;
+	const char *base_dir;
+	int depth;
+};
+
+/* The directory of `path`, in `out`: everything up to the last `/`. A path with
+ * no `/` is in the current directory, and `/x` is in `/`. */
+static void path_dirname(const char *path, char *out, size_t outlen) {
+	const char *slash = strrchr(path, '/');
+	if (slash == NULL) {
+		snprintf(out, outlen, ".");
+	} else if (slash == path) {
+		snprintf(out, outlen, "/");
+	} else {
+		size_t len = (size_t)(slash - path);
+		if (len >= outlen) {
+			len = outlen - 1;
+		}
+		memcpy(out, path, len);
+		out[len] = '\0';
+	}
+}
+
+/* The path an `include` line names: `~` is the home directory, an absolute path
+ * is itself, anything else is under `base_dir`. Answers false only when it does
+ * not fit. */
+static bool include_path(const char *value, const char *base_dir, char *out,
+		size_t outlen) {
+	int written;
+	if (value[0] == '~' && (value[1] == '/' || value[1] == '\0')) {
+		const char *home = getenv("HOME");
+		if (home == NULL) {
+			home = "";
+		}
+		written = snprintf(out, outlen, "%s%s", home, value + 1);
+	} else if (value[0] == '/') {
+		written = snprintf(out, outlen, "%s", value);
+	} else {
+		written = snprintf(out, outlen, "%s/%s", base_dir, value);
+	}
+	return written >= 0 && (size_t)written < outlen;
+}
+
+static bool file_parse(FILE *file, struct parse_context *ctx, char *err,
+		size_t errlen);
+
+/* `include = path`: the file is read here, in the place the line stands, with the
+ * same callback and the same state. A file that does not parse fails the line
+ * that named it, which fails the file that has the line — the rule that a file
+ * which does not parse is not applied at all covers the rest. */
+static bool include_parse(const char *value, int number,
+		struct parse_context *ctx, char *err, size_t errlen) {
+	if (*value == '\0') {
+		snprintf(err, errlen, "line %d: include needs a file name", number);
+		return false;
+	}
+	if (ctx->depth >= CONF_INCLUDE_DEPTH) {
+		snprintf(err, errlen, "line %d: includes nested more than %d deep",
+				number, CONF_INCLUDE_DEPTH);
+		return false;
+	}
+	char path[512];
+	if (!include_path(value, ctx->base_dir, path, sizeof(path))) {
+		snprintf(err, errlen, "line %d: include path too long", number);
+		return false;
+	}
+	FILE *file = fopen(path, "r");
+	if (file == NULL) {
+		// The include is a line of this file, so it is this file that cannot be
+		// applied — a missing fragment is never silence
+		snprintf(err, errlen, "line %d: cannot open include '%s'", number,
+				value);
+		return false;
+	}
+	struct parse_context inner = {
+		.apply = ctx->apply,
+		.data = ctx->data,
+		.base_dir = ctx->base_dir,
+		.depth = ctx->depth + 1,
+	};
+	char nested[256] = "";
+	bool ok = file_parse(file, &inner, nested, sizeof(nested));
+	fclose(file);
+	if (!ok) {
+		// The top of the chain names the include line and the line that failed
+		// inside the fragment. Deeper than that the message is passed up as it
+		// is: every level would add a prefix, and the last one is the one a
+		// person needs — the depth is what keeps that bounded, and a chain that
+		// runs past it says so at the point that ran past it
+		if (ctx->depth == 0) {
+			snprintf(err, errlen, "line %d: include '%s': %s", number, value,
+					nested);
+		} else {
+			snprintf(err, errlen, "%s", nested);
+		}
+	}
+	return ok;
+}
+
 /* One line, trimmed, with its key and its value split. `line` is a copy the
  * caller owns and this mutates it: the entry's strings point into it. */
-static bool line_parse(char *line, int number, conf_apply apply, void *data,
+static bool line_parse(char *line, int number, struct parse_context *ctx,
 		char *err, size_t errlen) {
 	char *text = conf_trim(line);
 	if (*text == '\0' || *text == '#') {
@@ -64,6 +173,12 @@ static bool line_parse(char *line, int number, conf_apply apply, void *data,
 		}
 	}
 
+	// The format's one directive: the file named here is read in this place, so
+	// the keys of a fragment are the keys of the file that includes it, in order
+	if (subkey == NULL && strcmp(key, "include") == 0) {
+		return include_parse(value, number, ctx, err, errlen);
+	}
+
 	struct conf_entry entry = {
 		.number = number,
 		.key = key,
@@ -71,15 +186,35 @@ static bool line_parse(char *line, int number, conf_apply apply, void *data,
 		.value = value,
 	};
 	char detail[256] = "";
-	if (!apply(&entry, data, detail, sizeof(detail))) {
+	if (!ctx->apply(&entry, ctx->data, detail, sizeof(detail))) {
 		snprintf(err, errlen, "line %d: %s", number, detail);
 		return false;
 	}
 	return true;
 }
 
+/* Every line of an open file, and every line of the files it includes. */
+static bool file_parse(FILE *file, struct parse_context *ctx, char *err,
+		size_t errlen) {
+	char line[512];
+	int number = 0;
+	while (fgets(line, sizeof(line), file) != NULL) {
+		number++;
+		if (strchr(line, '\n') == NULL && !feof(file)) {
+			snprintf(err, errlen, "line %d: too long", number);
+			return false;
+		}
+		if (!line_parse(line, number, ctx, err, errlen)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 bool conf_parse_text(const char *text, bool semicolons, conf_apply apply,
 		void *data, char *err, size_t errlen) {
+	struct parse_context ctx = { .apply = apply, .data = data,
+		.base_dir = ".", .depth = 0 };
 	char line[512];
 	const char *p = text;
 	int number = 0;
@@ -97,7 +232,7 @@ bool conf_parse_text(const char *text, bool semicolons, conf_apply apply,
 		}
 		memcpy(line, p, len);
 		line[len] = '\0';
-		if (!line_parse(line, number, apply, data, err, errlen)) {
+		if (!line_parse(line, number, &ctx, err, errlen)) {
 			return false;
 		}
 		p = *end == '\0' ? end : end + 1;
@@ -112,21 +247,11 @@ bool conf_parse_file(const char *path, conf_apply apply, void *data, char *err,
 		snprintf(err, errlen, "cannot open %s", path);
 		return false;
 	}
-	char line[512];
-	int number = 0;
-	bool ok = true;
-	while (fgets(line, sizeof(line), file) != NULL) {
-		number++;
-		if (strchr(line, '\n') == NULL && !feof(file)) {
-			snprintf(err, errlen, "line %d: too long", number);
-			ok = false;
-			break;
-		}
-		if (!line_parse(line, number, apply, data, err, errlen)) {
-			ok = false;
-			break;
-		}
-	}
+	char base_dir[512];
+	path_dirname(path, base_dir, sizeof(base_dir));
+	struct parse_context ctx = { .apply = apply, .data = data,
+		.base_dir = base_dir, .depth = 0 };
+	bool ok = file_parse(file, &ctx, err, errlen);
 	fclose(file);
 	return ok;
 }

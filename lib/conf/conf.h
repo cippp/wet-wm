@@ -33,6 +33,11 @@ typedef bool (*conf_apply)(struct conf_entry *entry, void *data, char *err,
  * buffer belongs to the caller and is mutated. */
 char *conf_trim(char *text);
 
+/* How many `include` lines deep a file may go. A chain that runs past this is
+ * almost certainly a file that includes itself, so it is an error that names the
+ * line and not a stack that runs out. */
+#define CONF_INCLUDE_DEPTH 8
+
 /* Every entry of `text`, one per line — and a `;` ends one too when `semicolons`
  * is set, which is the one-line form `WET_CONFIG` takes. Stops at the first
  * entry that does not parse and answers false with `err` naming the line. */
@@ -40,7 +45,11 @@ bool conf_parse_text(const char *text, bool semicolons, conf_apply apply,
 		void *data, char *err, size_t errlen);
 
 /* The same, from a file, line by line. A line that does not fit is an error of
- * its own. */
+ * its own. The file's one directive, `include = path`, is followed here: the
+ * named file is read in the place the line stands, with the same callback and
+ * state, and a relative path is resolved against the directory of `path` — the
+ * file at the top of the chain, whatever includes it. A missing include is an
+ * error of the line that named it. */
 bool conf_parse_file(const char *path, conf_apply apply, void *data, char *err,
 		size_t errlen);
 

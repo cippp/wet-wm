@@ -737,6 +737,102 @@ static void test_inline_entries(void) {
 			&& same_settings(&config, &config));
 }
 
+/* `include` is the format's one directive: the fragment's lines are the file's
+ * lines, in the place the line stands, and a relative path means the same thing
+ * wherever the compositor is started from — it is resolved against the file that
+ * includes it. A missing fragment fails the line that named it, because a file
+ * that does not parse is not applied at all. */
+static void test_include(void) {
+	char err[256] = "";
+	struct config config;
+
+	const char *fragment = write_file("fragment", "gaps = 12\nborder = 3\n");
+	char text[512];
+	snprintf(text, sizeof(text), "gaps = 2\ninclude = %s\ngaps = 20\n",
+			fragment);
+	if (!parse(text, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: an absolute include: %s\n", err);
+		failures++;
+	} else {
+		CHECK("a fragment's keys are the file's keys",
+				config.border_width == 3);
+		CHECK("a fragment is read where the line stands",
+				config.gaps == 20);
+	}
+
+	// The same, named relatively: the compositor's cwd is not where the config
+	// is, so only the main file's directory can give this meaning
+	const char *name = strrchr(fragment, '/') + 1;
+	snprintf(text, sizeof(text), "include = %s\n", name);
+	const char *main = write_file("main", text);
+	config_defaults(&config);
+	err[0] = '\0';
+	if (!config_parse(main, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: a relative include: %s\n", err);
+		failures++;
+	} else {
+		CHECK("a relative include is under the file's directory",
+				config.gaps == 12);
+	}
+
+	struct {
+		const char *text;
+		const char *what;
+		const char *names[2];
+	} cases[] = {
+		{ "include = does-not-exist.wet\n", "a missing fragment",
+				{ "line 1", "does-not-exist.wet" } },
+		{ "include =\n", "an include with no name",
+				{ "line 1", "needs a file name" } },
+		{ "gaps = 4\ninclude = does-not-exist.wet\n",
+				"a missing fragment on line 2", { "line 2", "does-not-exist.wet" } },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		err[0] = '\0';
+		if (parse(cases[i].text, &config, err, sizeof(err), NULL)) {
+			fprintf(stderr, "config: %s was accepted\n", cases[i].what);
+			failures++;
+			continue;
+		}
+		for (int n = 0; n < 2; n++) {
+			if (strstr(err, cases[i].names[n]) == NULL) {
+				fprintf(stderr, "config: %s: the error does not name "
+						"'%s': %s\n", cases[i].what, cases[i].names[n], err);
+				failures++;
+			}
+		}
+	}
+
+	// A fragment that does not parse fails the line that named it, and the
+	// message has both lines: the include, and the line in the fragment
+	const char *bad = write_file("bad", "gaps = 8\nnonsense = 1\n");
+	snprintf(text, sizeof(text), "border = 1\ninclude = %s\n", bad);
+	err[0] = '\0';
+	if (parse(text, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: a fragment with a bad line was taken\n");
+		failures++;
+	} else if (strstr(err, "line 2: include") == NULL
+			|| strstr(err, "line 2: unknown key") == NULL) {
+		fprintf(stderr, "config: a bad line in a fragment: %s\n", err);
+		failures++;
+	}
+
+	// A file that includes itself is the reason the depth is bounded
+	char cycle_name[64];
+	snprintf(cycle_name, sizeof(cycle_name), "wet-config-test-%d-cycle",
+			(int)getpid());
+	snprintf(text, sizeof(text), "include = %s\n", cycle_name);
+	const char *cycle = write_file("cycle", text);
+	err[0] = '\0';
+	if (config_parse(cycle, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: a file that includes itself was taken\n");
+		failures++;
+	} else if (strstr(err, "nested more than") == NULL) {
+		fprintf(stderr, "config: a file that includes itself: %s\n", err);
+		failures++;
+	}
+}
+
 static void test_bad_lines(void) {
 	struct {
 		const char *text;
@@ -838,6 +934,7 @@ int main(void) {
 	test_dump_round_trip();
 	test_location();
 	test_inline_entries();
+	test_include();
 	test_bad_lines();
 	test_warnings();
 
