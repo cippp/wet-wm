@@ -50,6 +50,9 @@ enum key_type {
 	// `radius`: one int for all four corners. A shorthand for `corner_radii`,
 	// so the dump writes the general key and never this one
 	KEY_RADIUS,
+	// `animations`, and `animations[<open|close|slide|opacity>]`: the duration
+	// every animation runs at, or the one for a single effect
+	KEY_ANIMATIONS,
 	// `off`, or an angle in degrees in the second cell
 	KEY_GRADIENT,
 	KEY_BACKGROUND,
@@ -329,8 +332,9 @@ static const struct key keys[] = {
 			"<#RRGGBB[AA]> <#RRGGBB[AA]> | gradient <degrees 0..360> "
 			"<#RRGGBB[AA]> <#RRGGBB[AA]> | "
 			"<cover|contain|stretch|tile> <picture>", false, true },
-	{ "animations", KEY_INT, offsetof(struct config, animations_ms), 0, 0,
-			10000, 0, 0, "animations = <ms 0..10000>", false, true },
+	{ "animations", KEY_ANIMATIONS, offsetof(struct config, animations_ms), 0, 0,
+			10000, 0, 0, "animations = <ms 0..10000>, or animations[<open|close|"
+			"slide|opacity>] = <ms>", true, true },
 	{ "exec", KEY_EXEC, 0, 0, 0, 0, 0, 0,
 			"exec = <command of at most 127 characters>", false, true },
 	{ "monitor", KEY_MONITOR, 0, 0, 0, 0, 0, 0,
@@ -434,6 +438,7 @@ void config_defaults(struct config *config) {
 			config->background.a = (uint32_t)key->def_a;
 			break;
 		case KEY_RADIUS:
+		case KEY_ANIMATIONS:
 		case KEY_BIND:
 		case KEY_EXEC:
 		case KEY_MONITOR:
@@ -1197,6 +1202,29 @@ static bool monitor_size_parse(const char *word, struct monitor_rule *rule) {
 	return *end == '\0';
 }
 
+static const char *const animation_names[ANIMATION_COUNT] = {
+	[ANIMATION_OPEN] = "open",
+	[ANIMATION_CLOSE] = "close",
+	[ANIMATION_SLIDE] = "slide",
+	[ANIMATION_OPACITY] = "opacity",
+};
+
+const char *config_animation_name(enum animation_kind kind) {
+	if (kind < 0 || kind >= ANIMATION_COUNT) {
+		return NULL;
+	}
+	return animation_names[kind];
+}
+
+int config_animation_kind(const char *name) {
+	for (int i = 0; i < ANIMATION_COUNT; i++) {
+		if (strcmp(animation_names[i], name) == 0) {
+			return i;
+		}
+	}
+	return -1;
+}
+
 static bool key_set(const struct key *key, const char *subkey, const char *value,
 		int line, struct config *config, struct warnings *warnings,
 		char *err, size_t errlen) {
@@ -1336,6 +1364,23 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			return true;
 		}
 		break;
+	}
+	case KEY_ANIMATIONS: {
+		int ms = 0;
+		if (!parse_int(value, (int)key->min, (int)key->max, &ms)) {
+			break;
+		}
+		if (subkey == NULL) {
+			config->animations_ms = ms;
+			return true;
+		}
+		int kind = config_animation_kind(subkey);
+		if (kind < 0) {
+			break;
+		}
+		config->animation_ms[kind] = ms;
+		config->animation_set[kind] = true;
+		return true;
 	}
 	case KEY_RADII: {
 		int radii[4] = {0};
@@ -2005,6 +2050,20 @@ void config_dump(const struct config *config,
 			fprintf(out, "blur = %d %d\n",
 					*(const int *)(base + key->offset),
 					*(const int *)(base + key->offset2));
+			break;
+		case KEY_ANIMATIONS:
+			dump_origin(out, config, key);
+			fprintf(out, "animations = %d\n", config->animations_ms);
+			// Only the ones the file set apart: the others follow the line above,
+			// and writing them out would turn a dump into a file that sets every
+			// animation apart from the one default it was written with
+			for (int kind = 0; kind < ANIMATION_COUNT; kind++) {
+				if (config->animation_set[kind]) {
+					fprintf(out, "animations[%s] = %d\n",
+							config_animation_name(kind),
+							config->animation_ms[kind]);
+				}
+			}
 			break;
 		case KEY_RADII: {
 			const struct fx_corner_radii *radii =

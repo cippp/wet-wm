@@ -93,6 +93,23 @@ enum titlebar {
  * between. `geometry` puts the ring on the window the client says it is, and the
  * shadow outside it. A tiled window is framed by its tile either way: the tile
  * is what the layout promised. */
+/* The animations `animations` is the duration of, in the order the dump writes
+ * them. They are the four places a ramp is started from: a window mapping, one
+ * closing, one whose box the layout moves, and one whose strength changes with
+ * the focus (or with the theater mode) */
+enum animation_kind {
+	ANIMATION_OPEN,
+	ANIMATION_CLOSE,
+	ANIMATION_SLIDE,
+	ANIMATION_OPACITY,
+	ANIMATION_COUNT,
+};
+
+/* The name a `animations[<name>]` line writes, or NULL for something else */
+const char *config_animation_name(enum animation_kind kind);
+// ...and the other way round, -1 for a name that is not one of them
+int config_animation_kind(const char *name);
+
 enum frame_box {
 	FRAME_EXTENTS,
 	FRAME_GEOMETRY,
@@ -359,6 +376,11 @@ struct config {
 	// Where a screenshot goes, `~` and `$HOME` expanded: empty is `$HOME` itself
 	char shot_dir[SHOT_DIR];
 	int animations_ms;
+	// The four animations `animations` covers, and the ones a line can set apart
+	// (`animations[slide] = 0`). `animation_set` is which of them the file named:
+	// the others follow `animations_ms`, wherever in the file that line is
+	int animation_ms[ANIMATION_COUNT];
+	bool animation_set[ANIMATION_COUNT];
 	struct fx_corner_radii corner_radii;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;

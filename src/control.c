@@ -2058,7 +2058,13 @@ void cmd_animations(struct control *control, int argc, char **argv,
 			"the renderer has no animation pass");
 		return;
 	}
+	// The same thing the `animations` line means: every animation at this
+	// duration, the ones the file set apart included — a scenario that says
+	// `animations 300` is asking for the animations, not for one of them
 	wm->animations_ms = ms;
+	for (int kind = 0; kind < ANIMATION_COUNT; kind++) {
+		wm->animation_ms[kind] = ms;
+	}
 	// A setting the `settings` file has a line for; every other command that
 	// moves one goes through arrange() or effects_refresh()
 	runtime_changed(wm);

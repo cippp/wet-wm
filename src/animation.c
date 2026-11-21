@@ -105,8 +105,8 @@ struct wlr_scene_node *snapshot_node(struct wlr_scene_node *node,
  * clock is the animation clock, so a scenario that pins it lands on a known
  * progress. */
 bool close_animation_start(struct wm *wm, struct client *client) {
-	if (wm->shutting_down || wm->animations_ms <= 0
-			|| !wm->animation_supported) {
+	int duration = wm->animation_ms[ANIMATION_CLOSE];
+	if (wm->shutting_down || duration <= 0 || !wm->animation_supported) {
 		return false;
 	}
 	struct wlr_scene_node *node = snapshot_node(&client->group->node,
@@ -122,7 +122,7 @@ bool close_animation_start(struct wm *wm, struct client *client) {
 	fading->wm = wm;
 	fading->node = node;
 	fading->start_ms = animation_now(wm);
-	fading->duration_ms = wm->animations_ms;
+	fading->duration_ms = duration;
 	wl_list_insert(&wm->fading, &fading->link);
 
 	// The slot is set now, at progress 0, so the first frame after this is the
@@ -207,7 +207,8 @@ static void animation_apply(struct client *client, struct wlr_box box) {
 void client_animation_start(struct client *client, struct wlr_box from,
 		struct wlr_box to) {
 	struct wm *wm = client->wm;
-	if (wm->animations_ms <= 0 || !wm->animation_supported
+	int duration = wm->animation_ms[ANIMATION_SLIDE];
+	if (duration <= 0 || !wm->animation_supported
 			|| client->group == NULL || !client->mapped) {
 		return;
 	}
@@ -215,7 +216,7 @@ void client_animation_start(struct client *client, struct wlr_box from,
 		from = client->anim.shown;
 	} else {
 		client->anim.start_ms = animation_now(wm);
-		client->anim.duration_ms = wm->animations_ms;
+		client->anim.duration_ms = duration;
 	}
 	client->anim.from = from;
 	client->anim.to = to;
@@ -381,7 +382,7 @@ void client_opacity_focus(struct client *client) {
 		client->opacity_from = client->opacity;
 		client->opacity_to = target;
 		client->opacity_start_ms = animation_now(wm);
-		client->opacity_duration_ms = wm->animations_ms;
+		client->opacity_duration_ms = wm->animation_ms[ANIMATION_OPACITY];
 		client->opacity_running = client->opacity_duration_ms > 0;
 		if (!client->opacity_running) {
 			client->opacity = target;

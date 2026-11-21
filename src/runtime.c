@@ -241,6 +241,9 @@ static void settings_effective(struct wm *wm, struct config *effective) {
 	effective->opacity_unfocused = wm->opacity_unfocused;
 	effective->corner_radii = wm->corner_radii;
 	effective->animations_ms = wm->animations_ms;
+	for (int kind = 0; kind < ANIMATION_COUNT; kind++) {
+		effective->animation_ms[kind] = wm->animation_ms[kind];
+	}
 	effective->blur_cache = wm->blur_cache;
 	if (wm->background_set) {
 		// The backdrop as it is drawn: a channel command can change its kind

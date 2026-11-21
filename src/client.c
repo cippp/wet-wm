@@ -349,9 +349,9 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	}
 	client_apply_effects(client);
 	// A new window fades in, if the compositor was asked to animate them
-	if (client->wm->animations_ms > 0 && client->wm->animation_supported) {
-		client_start_animation(client->wm, client, false,
-			client->wm->animations_ms);
+	int open_ms = client->wm->animation_ms[ANIMATION_OPEN];
+	if (open_ms > 0 && client->wm->animation_supported) {
+		client_start_animation(client->wm, client, false, open_ms);
 	}
 	// A new window takes the focus, and a scenario says otherwise with `focus` —
 	// unless a rule put it on another workspace, where nothing of it is on screen

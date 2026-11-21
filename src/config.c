@@ -165,13 +165,24 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->theater = config->theater;
 	wm->opacity_unfocused = config->opacity_unfocused;
 	wm->corner_radii = config->corner_radii;
-	// A renderer with no animation pass draws the built-in fades only on Vulkan;
-	// a config that asks for one where there is none keeps the compositor
-	// working and says so, instead of refusing the whole file
-	if (config->animations_ms > 0 && !wm->animation_supported) {
+	// Each animation at its own duration: the line the file wrote for it, or the
+	// `animations` the others share. A renderer with no animation pass draws the
+	// built-in fades only on Vulkan; a config that asks for one where there is
+	// none keeps the compositor working and says so, instead of refusing the
+	// whole file
+	bool animated = false;
+	for (int kind = 0; kind < ANIMATION_COUNT; kind++) {
+		wm->animation_ms[kind] = config->animation_set[kind]
+			? config->animation_ms[kind] : config->animations_ms;
+		animated = animated || wm->animation_ms[kind] > 0;
+	}
+	if (animated && !wm->animation_supported) {
 		wlr_log(WLR_INFO, "wet: animations = %d ignored, the renderer has "
 			"no animation pass", config->animations_ms);
 		wm->animations_ms = 0;
+		for (int kind = 0; kind < ANIMATION_COUNT; kind++) {
+			wm->animation_ms[kind] = 0;
+		}
 	} else {
 		wm->animations_ms = config->animations_ms;
 	}

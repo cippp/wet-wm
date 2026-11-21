@@ -839,8 +839,12 @@ struct wm {
 	// expanded, or the home directory when the file says nothing
 	char shot_dir[SHOT_DIR];
 
-	// How long a window's open animation runs when it maps, 0 for none
+	// How long a window's open animation runs when it maps, 0 for none. The same
+	// duration is every other animation unless the file gave one its own line
 	int animations_ms;
+	// What each animation actually runs at: `animations` for the ones the file
+	// did not set apart, the line it wrote for the others (ANIMATION_*)
+	int animation_ms[ANIMATION_COUNT];
 
 	// The effects a scenario asked for, applied to every window as it maps and
 	// to the ones that are already mapped. 0 everywhere means "no effects":
