@@ -178,8 +178,14 @@ static void animation_apply(struct client *client, struct wlr_box box) {
 	}
 	// The ring, the shadow, the blur and the bar are built from the box the
 	// window has (client_frame_box() answers the one being drawn), so they follow
-	// the slide instead of staying around the tile it left
-	client_apply_effects(client);
+	// the slide instead of staying around the tile it left. Nothing about them
+	// changes from one frame of a slide to the next but the box, so they are
+	// moved and resized rather than built again — and on the frames where that is
+	// not true (the first one of a slide into fullscreen, say) the frame is
+	// rebuilt instead
+	if (!client_frame_follow(client)) {
+		client_apply_effects(client);
+	}
 
 	damage_box(client, previous);
 	damage_box(client, box);

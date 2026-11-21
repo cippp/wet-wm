@@ -132,6 +132,9 @@ void client_clear_border(struct client *client) {
 }
 
 void client_clear_effects(struct client *client) {
+	// Nothing below can be moved in place any more: what the nodes were made for
+	// is no longer what is there
+	client->frame_shape.valid = false;
 	client_clear_border(client);
 	// The bar goes with the rest of the decorations: it is rebuilt from the box
 	// the window has now, and a bar left behind would be a bar of the old size
@@ -149,6 +152,7 @@ void client_clear_effects(struct client *client) {
 		wlr_scene_node_destroy(&client->titlebar_text_node->node);
 		client->titlebar_text_node = NULL;
 	}
+	client->titlebar_title_width = 0;
 	if (client->blur != NULL) {
 		wlr_scene_node_destroy(&client->blur->node);
 		client->blur = NULL;
@@ -493,6 +497,8 @@ void client_apply_corner_radii(struct client *client) {
 	apply_corner_radii(client->scene_tree, box, radii);
 }
 
+static struct frame_shape frame_shape_of(struct client *client);
+
 void client_apply_effects(struct client *client) {
 	struct wm *wm = client->wm;
 	struct wlr_surface *surface = client_surface(client);
@@ -678,6 +684,138 @@ void client_apply_effects(struct client *client) {
 	// The bar last: it sits above the window and above its own ring, and it is
 	// built from the box the frame has, so a resize rebuilds it
 	client_titlebar_build(client);
+
+	// What this frame was made for, for the box changes that come next
+	client->frame_shape = frame_shape_of(client);
+}
+
+/* The decorations this window's box asks for right now, which is a question of
+ * the config and the window's state and not of the box: a border width, a
+ * radius, whether there is a bar, a shadow or a blur at all. Two calls that
+ * answer the same made the same set of nodes, so the second box can be drawn by
+ * moving the first set. */
+static struct frame_shape frame_shape_of(struct client *client) {
+	struct wm *wm = client->wm;
+	struct wlr_surface *surface = client_surface(client);
+	bool decorated = client_decorated(client);
+	struct fx_corner_radii radii = client->state == WINDOW_NORMAL
+		&& decorated ? wm->corner_radii : (struct fx_corner_radii){0};
+	int border = client_border(client);
+	bool shadowed = wm->shadow_tiled || client->floating;
+	return (struct frame_shape) {
+		.valid = true,
+		.border = border,
+		.title = client_titlebar(client),
+		.ring = border > 0 && !corner_radii_is_empty(radii),
+		.shadow = client->state == WINDOW_NORMAL && decorated && shadowed
+			&& wm->shadow_sigma > 0.0f,
+		// A surface with an effect object of its own gets its blur from the
+		// scene, and this compositor draws nothing for it (F3)
+		.blur = client->state != WINDOW_FULLSCREEN && wm->blur_passes > 0
+			&& wm->blur_radius > 0
+			&& wlr_ext_background_effect_v1_get_surface_state(surface) == NULL,
+		.sigma = wm->shadow_sigma,
+		.radii = radii,
+	};
+}
+
+static bool frame_shape_is(struct frame_shape a, struct frame_shape b) {
+	return a.border == b.border && a.title == b.title && a.ring == b.ring
+		&& a.shadow == b.shadow && a.blur == b.blur && a.sigma == b.sigma
+		&& a.radii.top_left == b.radii.top_left
+		&& a.radii.top_right == b.radii.top_right
+		&& a.radii.bottom_right == b.radii.bottom_right
+		&& a.radii.bottom_left == b.radii.bottom_left;
+}
+
+/* The box moved or changed size and nothing about the decorations did: the same
+ * nodes, the new box. The slide is the caller that matters — it asks on every
+ * frame, and building the frame again is about 120 us per window per frame of
+ * scene bookkeeping (a shadow, a blur and a ring destroyed and made anew) for a
+ * set of nodes that comes out the same, one box further on. Everything else
+ * keeps the rebuild, which is the one path that knows how to make them.
+ *
+ * The answer is whether it did. A frame whose set would differ — a window that
+ * went fullscreen mid-slide, a reload that changed a width or a radius, a node
+ * that is already gone — is not one of these, and the caller rebuilds. */
+bool client_frame_follow(struct client *client) {
+	struct wm *wm = client->wm;
+	struct wlr_box box = client_frame_box(client);
+	int title = client_titlebar(client);
+	int surface_x = box.x;
+	int surface_y = box.y;
+	int surface_width = box.width;
+	int surface_height = box.height;
+	// The same box the rebuild works in: the bar is above the window and the
+	// frame grows up by it, while the surface keeps the place the layout gave it
+	box.y -= title;
+	box.height += title;
+	int width = box.width;
+	int height = box.height;
+	if (width <= 0 || height <= 0 || !client->frame_shape.valid) {
+		return false;
+	}
+	struct frame_shape shape = frame_shape_of(client);
+	// The nodes have to be the ones this shape makes, and they have to be there:
+	// a shape that matches but a node that is gone is a frame already taken apart
+	if (!frame_shape_is(client->frame_shape, shape)
+			|| (client->shadow != NULL) != shape.shadow
+			|| (client->blur != NULL) != shape.blur
+			|| (client->titlebar != NULL) != (shape.title > 0)
+			|| client->border_count != (shape.border > 0
+				? (shape.ring ? 1 : 4) : 0)) {
+		return false;
+	}
+
+	if (client->shadow != NULL) {
+		int sigma = (int)(wm->shadow_sigma + 0.5f);
+		wlr_scene_shadow_set_size(client->shadow, width + 2 * sigma,
+			height + 2 * sigma);
+		wlr_scene_shadow_set_clipped_region(client->shadow,
+			(struct clipped_region) {
+				.area = { sigma, sigma, width, height },
+				.corners = shape.radii,
+			});
+		wlr_scene_node_set_position(&client->shadow->node, box.x - sigma,
+			box.y - sigma);
+	}
+	if (client->blur != NULL) {
+		wlr_scene_blur_set_size(client->blur, surface_width, surface_height);
+		wlr_scene_node_set_position(&client->blur->node, surface_x, surface_y);
+	}
+	if (shape.ring) {
+		struct wlr_scene_rect *ring = client->border[0];
+		wlr_scene_rect_set_size(ring, width + 2 * shape.border,
+			height + 2 * shape.border);
+		wlr_scene_rect_set_clipped_region(ring, (struct clipped_region) {
+			.area = { shape.border, shape.border, width, height },
+			.corners = shape.radii,
+		});
+		wlr_scene_node_set_position(&ring->node, box.x - shape.border,
+			box.y - shape.border);
+	} else if (shape.border > 0) {
+		const int strips[4][4] = {
+			{-shape.border, -shape.border, width + 2 * shape.border,
+				shape.border},
+			{-shape.border, height, width + 2 * shape.border, shape.border},
+			{-shape.border, 0, shape.border, height},
+			{width, 0, shape.border, height},
+		};
+		for (int i = 0; i < client->border_count && i < 4; i++) {
+			struct wlr_scene_rect *strip = client->border[i];
+			wlr_scene_rect_set_size(strip, strips[i][2], strips[i][3]);
+			wlr_scene_node_set_position(&strip->node, box.x + strips[i][0],
+				box.y + strips[i][1]);
+		}
+	}
+
+	client->effect_box = box;
+	// The gradient's range is the box, and the box is what changed
+	client_paint_border(client);
+	if (client->titlebar != NULL) {
+		client_titlebar_resize(client);
+	}
+	return true;
 }
 
 /* A popup is configured by the compositor, not by its initial commit: without

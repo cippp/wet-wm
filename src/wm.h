@@ -170,6 +170,22 @@ enum window_state {
 	WINDOW_FULLSCREEN,
 };
 
+// What the decoration nodes of a window were built for. The frame that a box
+// change would produce is this, computed from the box and the config; when it is
+// the one the nodes were made for, they can be resized and moved in place, and
+// when it is not (a window that became fullscreen, a reload) the frame is built
+// again. `sigma` is the shadow's blur radius, which is part of the node's size
+struct frame_shape {
+	bool valid;
+	int border;
+	int title;
+	bool ring;
+	bool shadow;
+	bool blur;
+	float sigma;
+	struct fx_corner_radii radii;
+};
+
 struct client {
 	struct wm *wm;
 	int id;
@@ -304,6 +320,10 @@ struct client {
 	// the decorations were built. A window's frame depends on what else is on
 	// screen (smart_border), so a change to another window can change this one
 	bool decorated;
+	// What the decoration nodes were made for. A frame whose set would come out
+	// the same can be moved and resized in place instead of destroyed and built
+	// again, which is what a slide does on every frame (client_frame_follow())
+	struct frame_shape frame_shape;
 
 	// The title bar: its background, the line of text in it and the two buttons
 	// (close, max) at its right end. The nodes live in the window's group, above
@@ -318,6 +338,9 @@ struct client {
 	// or the other one, which is a different colour
 	char titlebar_title[256];
 	bool titlebar_title_focused;
+	// The text area the line above was laid out for: a bar narrower than this
+	// has to draw it again, because the ellipsis is where the bar ends
+	int titlebar_title_width;
 	// Which button the pointer is on (0 close, 1 max, -1 neither): the one it
 	// is on shows its colour, the other stays at rest
 	int titlebar_hover;
@@ -1161,6 +1184,10 @@ enum titlebar_part {
 	TITLEBAR_PART_MAX,
 };
 void client_titlebar_build(struct client *client);
+// The bar's box changed and nothing else about it did: the same nodes, moved and
+// resized, and the title redrawn only when the bar got too narrow for the line
+// it has
+void client_titlebar_resize(struct client *client);
 void client_titlebar_update(struct client *client);
 void titlebar_hover_update(struct wm *wm, double lx, double ly);
 void client_titlebar_focus(struct client *client);
@@ -1176,6 +1203,11 @@ void notify_preferred_scale(struct wm *wm, struct wlr_surface *surface);
 struct wlr_box client_box(struct client *client);
 struct wlr_box client_frame_box(struct client *client);
 void client_apply_effects(struct client *client);
+// The box moved or changed size and nothing about the decorations did: the nodes
+// are resized and moved rather than rebuilt. Answers false when the frame would
+// not come out the same (a state change, a reload that changed a width), and the
+// caller rebuilds through client_apply_effects()
+bool client_frame_follow(struct client *client);
 void client_apply_corner_radii(struct client *client);
 void effects_refresh_frames(struct wm *wm);
 uint32_t wm_border_focus(struct wm *wm);

@@ -129,6 +129,9 @@ static void titlebar_draw_text(struct client *client, bool force) {
 	}
 	wlr_scene_buffer_set_buffer(client->titlebar_text_node, buffer);
 	wlr_buffer_drop(buffer);
+	// The width the line is laid out for: the ellipsis is where the bar ends, and
+	// a bar that gets narrower than this has to say where it ends now
+	client->titlebar_title_width = width;
 }
 
 /* How wide a button is: the bar's height less the air it keeps at its edges, so
@@ -182,6 +185,19 @@ static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 			wlr_scene_node_set_position(&client->titlebar_button[i]->node,
 				x, top);
 		}
+	}
+}
+
+/* The buttons at the right end of the bar, wherever the bar's right end is */
+static void titlebar_place_buttons(struct client *client, struct wlr_box box) {
+	int side = button_side(box.height);
+	int top = box.y + (box.height - side) / 2;
+	for (int i = 0; i < 2; i++) {
+		if (client->titlebar_button[i] == NULL) {
+			continue;
+		}
+		wlr_scene_node_set_position(&client->titlebar_button[i]->node,
+			box.width - (i + 1) * side, top);
 	}
 }
 
@@ -247,6 +263,39 @@ void client_titlebar_build(struct client *client) {
 	}
 	if (client->titlebar_text_node != NULL) {
 		wlr_scene_node_raise_to_top(&client->titlebar_text_node->node);
+	}
+}
+
+/* The bar's box changed and nothing else about it did, which during a slide is
+ * every frame: the same nodes, moved and resized — the two buttons to the bar's
+ * new right end and the text where it was. The line is laid out for a width (the
+ * ellipsis is where the bar ends), so a bar that got narrower draws it again and
+ * one that got wider does not: the line it has still fits.
+ *
+ * `client_apply_effects()` is the other path, and it is the one that makes the
+ * nodes; this one only moves them. */
+void client_titlebar_resize(struct client *client) {
+	if (client->titlebar == NULL) {
+		return;
+	}
+	int height = client_titlebar(client);
+	struct wlr_box box = titlebar_box(client, height);
+	if (box.width <= 0) {
+		return;
+	}
+	wlr_scene_rect_set_size(client->titlebar, box.width, box.height);
+	wlr_scene_node_set_position(&client->titlebar->node, box.x, box.y);
+	titlebar_place_buttons(client, box);
+	if (client->titlebar_text_node == NULL) {
+		return;
+	}
+	wlr_scene_node_set_position(&client->titlebar_text_node->node,
+		TITLEBAR_TEXT_PAD, box.y + TITLEBAR_PAD);
+	int buttons = client->titlebar_button[0] != NULL ? 2 * button_side(height)
+		: 0;
+	if (box.width - buttons - 2 * TITLEBAR_TEXT_PAD
+			< client->titlebar_title_width) {
+		titlebar_draw_text(client, true);
 	}
 }
 
