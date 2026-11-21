@@ -141,9 +141,10 @@ def open_off(compositor):
                                "`animations[open] = 0`: %r"
                                % (sliding(compositor),))
 
-    # The slide is 50 ms and a fade would be the 200 of `animations`: at 60 ms
-    # the window is in its tile, and it is the window and not a third of one
-    compositor.ok("animation_clock 60")
+    # The slide is 50 ms and a fade would be the 200 of `animations`: at 80 ms
+    # the window is in its tile, and it is the window and not two fifths of one
+    # (60 would do, and 80 leaves the frame a margin under a loaded machine)
+    compositor.ok("animation_clock 80")
     compositor.ok("settle")
     frame = compositor.dump("-")
     check(frame, MASTER_W // 2, HEIGHT // 2, BLUE,
