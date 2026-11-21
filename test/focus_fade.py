@@ -23,6 +23,16 @@ A second run has `animations[focus] = 0` and `animations = 200`: the same move o
 the focus, with the same pinned clock, has both rings in their new colour at
 once — the ring is not animated, the rest of `animations` is still there.
 
+A third run is the other half of the same transition: `theater` is on, so the
+window that loses the focus is drawn quieter, and the dimming walks on the same
+clock as the ring — half way its content is 70% of the window over the green
+backdrop (green 77), and at the end 40% (green 153). A dimming on a clock of its
+own would be at one end or the other.
+
+What none of these runs covers: a window that maps while another one has the
+focus keeps its whole strength until something moves the focus, which is older
+than this clock and is in `TODO.md` rather than fixed here.
+
 What it catches: a paint that ignores the strength (half way is the focused
 colour already), a ramp that is not advanced (half way is still the unfocused
 red), and a `focus` duration read from `animations` (the second run fades).
@@ -71,6 +81,13 @@ border_unfocused = #ff0000
 def check(got, want, what):
     if any(abs(a - b) > 6 for a, b in zip(got, want)):
         raise fx.ScenarioError("%s is %r, not %r" % (what, got, want))
+
+
+def contents(compositor):
+    """The content of each window, inside its ring: what the dimming changes."""
+    frame = compositor.dump("-")
+    return (pixel(frame, MASTER_W // 2, HEIGHT // 2),
+            pixel(frame, MASTER_W + (WIDTH - MASTER_W) // 2, HEIGHT // 2))
 
 
 def rings(compositor):
@@ -151,11 +168,46 @@ def instant(compositor):
               % which)
 
 
+def dim(compositor):
+    """`animations[focus]` is the dimming's clock too, not one of its own."""
+    # The window in use is whole, and the one that loses the focus walks down to
+    # `opacity_unfocused` from this clock: `theater` draws the windows without the
+    # focus quieter, and it is the same transition the ring is on
+    focused = rings(compositor).index(FOCUSED)
+    content = contents(compositor)
+    if content[focused][1] > 8:
+        raise fx.ScenarioError("the focused window is not whole at rest: %r"
+                               % (content[focused],))
+    compositor.ok("focus %d" % (3 - focused_id(compositor)))
+
+    compositor.ok("animation_clock %d" % (REST_CLOCK + DURATION // 2))
+    compositor.ok("settle")
+    half = contents(compositor)
+    # 70% of the window over the green backdrop: 0.3 * 255 = 77
+    if not 69 < half[focused][1] < 85:
+        raise fx.ScenarioError("the window that lost the focus is not at 70%% "
+                               "half way: %r" % (half[focused],))
+    if half[1 - focused][1] > 8:
+        raise fx.ScenarioError("the window that took the focus is not whole "
+                               "half way: %r" % (half[1 - focused],))
+
+    compositor.ok("animation_clock %d" % (REST_CLOCK + DURATION))
+    compositor.ok("settle")
+    end = contents(compositor)
+    if not 145 < end[focused][1] < 161:
+        raise fx.ScenarioError("the window that lost the focus is not at 40%% "
+                               "at the end: %r" % (end[focused],))
+
+
 def main():
     status = run("animations = 0\nanimations[focus] = %d\n" % DURATION, fade)
     if status != 0:
         return status
     status = run("animations = 200\nanimations[focus] = 0\n", instant)
+    if status != 0:
+        return status
+    status = run("theater = 1\nopacity_unfocused = 40\nanimations = 0\n"
+                 "animations[focus] = %d\n" % DURATION, dim)
     if status != 0:
         return status
     print("focus_fade: the ring's colour walks to the window that has the "

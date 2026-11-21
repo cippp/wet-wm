@@ -416,7 +416,7 @@ void client_opacity_focus(struct client *client) {
 		client->opacity_from = client->opacity;
 		client->opacity_to = target;
 		client->opacity_start_ms = animation_now(wm);
-		client->opacity_duration_ms = wm->animation_ms[ANIMATION_OPACITY];
+		client->opacity_duration_ms = wm->animation_ms[ANIMATION_FOCUS];
 		client->opacity_running = client->opacity_duration_ms > 0;
 		if (!client->opacity_running) {
 			client->opacity = target;

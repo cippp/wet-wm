@@ -340,7 +340,7 @@ static const struct key keys[] = {
 			"<cover|contain|stretch|tile> <picture>", false, true },
 	{ "animations", KEY_ANIMATIONS, offsetof(struct config, animations_ms), 0, 0,
 			10000, 0, 0, "animations = <ms 0..10000>, or animations[<open|close|"
-			"slide|opacity|focus>] = <ms>", true, true },
+			"slide|focus>] = <ms>", true, true },
 	{ "exec", KEY_EXEC, 0, 0, 0, 0, 0, 0,
 			"exec = <command of at most 127 characters>", false, true },
 	{ "monitor", KEY_MONITOR, 0, 0, 0, 0, 0, 0,
@@ -1241,7 +1241,6 @@ static const char *const animation_names[ANIMATION_COUNT] = {
 	[ANIMATION_OPEN] = "open",
 	[ANIMATION_CLOSE] = "close",
 	[ANIMATION_SLIDE] = "slide",
-	[ANIMATION_OPACITY] = "opacity",
 	[ANIMATION_FOCUS] = "focus",
 };
 

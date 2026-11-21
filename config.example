@@ -260,9 +260,9 @@ animations = 200
 focus_transition = mix
 
 # The same duration is every animation the WM starts: `open` (the fade in),
-# `close` (the fade out), `slide` (a window the layout gives a new box),
-# `opacity` (a window's strength following the focus, and the theater mode's
-# ramp) and `focus` (the ring's colour moving to the window that has it). One of them takes its own line, and only that one: everything else goes
+# `close` (the fade out), `slide` (a window the layout gives a new box) and
+# `focus` (everything the focus moves: the ring's colour and the theater mode's
+# dimming, which is one transition and so one duration). One of them takes its own line, and only that one: everything else goes
 # on following `animations`, wherever in the file that line is.
 # animations[slide] = 0
 
