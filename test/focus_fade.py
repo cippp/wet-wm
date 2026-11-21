@@ -25,13 +25,16 @@ once — the ring is not animated, the rest of `animations` is still there.
 
 A third run is the other half of the same transition: `theater` is on, so the
 window that loses the focus is drawn quieter, and the dimming walks on the same
-clock as the ring — half way its content is 70% of the window over the green
-backdrop (green 77), and at the end 40% (green 153). A dimming on a clock of its
-own would be at one end or the other.
+clock as the ring — half way both windows are 70% of themselves over the green
+backdrop (green 77), because one is coming down from whole and the other up from
+`opacity_unfocused`, and at the end they have swapped (green 0 and 153). A
+dimming on a clock of its own would be at one end or the other.
 
-What none of these runs covers: a window that maps while another one has the
-focus keeps its whole strength until something moves the focus, which is older
-than this clock and is in `TODO.md` rather than fixed here.
+The third run is also what catches the ramp that would not turn round: the
+window that mapped first loses the focus while it is still fading in, and a
+`client_opacity_focus()` that skipped a ramp already running towards another
+target left it whole for the rest of the session. The rest state is where that
+shows — 40% before anything moves.
 
 What it catches: a paint that ignores the strength (half way is the focused
 colour already), a ramp that is not advanced (half way is still the unfocused
@@ -178,22 +181,31 @@ def dim(compositor):
     if content[focused][1] > 8:
         raise fx.ScenarioError("the focused window is not whole at rest: %r"
                                % (content[focused],))
+    # The other one mapped first and lost the focus while it was still fading
+    # in: the ramp turns round where it is, and it ends at `opacity_unfocused`
+    if not 145 < content[1 - focused][1] < 161:
+        raise fx.ScenarioError("the window that lost the focus while fading in "
+                               "is not at 40%% at rest: %r"
+                               % (content[1 - focused],))
     compositor.ok("focus %d" % (3 - focused_id(compositor)))
 
     compositor.ok("animation_clock %d" % (REST_CLOCK + DURATION // 2))
     compositor.ok("settle")
     half = contents(compositor)
-    # 70% of the window over the green backdrop: 0.3 * 255 = 77
-    if not 69 < half[focused][1] < 85:
-        raise fx.ScenarioError("the window that lost the focus is not at 70%% "
-                               "half way: %r" % (half[focused],))
-    if half[1 - focused][1] > 8:
-        raise fx.ScenarioError("the window that took the focus is not whole "
-                               "half way: %r" % (half[1 - focused],))
+    # Both are 70% of the window over the green backdrop: 0.3 * 255 = 77 — one
+    # coming down from whole, one coming up from `opacity_unfocused`, on the same
+    # clock as the ring and therefore on the same frame
+    for got, which in zip(half, ("master", "stack")):
+        if not 69 < got[1] < 85:
+            raise fx.ScenarioError("the %s is not at 70%% half way: %r"
+                                   % (which, got))
 
     compositor.ok("animation_clock %d" % (REST_CLOCK + DURATION))
     compositor.ok("settle")
     end = contents(compositor)
+    if end[1 - focused][1] > 8:
+        raise fx.ScenarioError("the window that took the focus is not whole at "
+                               "the end: %r" % (end[1 - focused],))
     if not 145 < end[focused][1] < 161:
         raise fx.ScenarioError("the window that lost the focus is not at 40%% "
                                "at the end: %r" % (end[focused],))

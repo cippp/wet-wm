@@ -412,12 +412,17 @@ void client_opacity_focus(struct client *client) {
 	if (client->opacity_running && client->opacity_to == target) {
 		return;
 	}
-	if (!client->opacity_running && client->opacity != target) {
+	// A ramp that is running towards another target is a ramp that has to turn
+	// round, not one that is skipped: a window that maps and takes this one's
+	// focus within the fade turns it back where it is, and a window that stayed
+	// on its way up would be whole forever (`test/focus_fade.py`, the third run)
+	if (client->opacity_running || client->opacity != target) {
 		client->opacity_from = client->opacity;
 		client->opacity_to = target;
 		client->opacity_start_ms = animation_now(wm);
 		client->opacity_duration_ms = wm->animation_ms[ANIMATION_FOCUS];
-		client->opacity_running = client->opacity_duration_ms > 0;
+		client->opacity_running = client->opacity_duration_ms > 0
+			&& client->opacity_from != target;
 		if (!client->opacity_running) {
 			client->opacity = target;
 			client_opacity_apply(client);
