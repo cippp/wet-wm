@@ -255,6 +255,10 @@ struct client {
 	// `asked`, and the group's node is where the setters put it
 	struct {
 		bool running;
+		// The slide takes the window off the screen rather than to a box the
+		// layout gave it: at the end it is not drawn, and the workspace it left
+		// puts it back when it comes on screen again (`client_animation_leave()`)
+		bool leaving;
 		struct wlr_box from;
 		struct wlr_box to;
 		struct wlr_box shown;
@@ -1476,6 +1480,10 @@ void client_start_animation(struct wm *wm, struct client *client,
 void client_animation_start(struct client *client, struct wlr_box from,
 		struct wlr_box to);
 void client_animation_stop(struct client *client);
+// A window leaving the screen with its workspace: the same slide, and at the end
+// the group is not drawn — nothing has to be arranged to get it out of the way
+void client_animation_leave(struct client *client, struct wlr_box from,
+		struct wlr_box to);
 bool client_animation_update(struct wm *wm);
 
 /* control.c */

@@ -218,6 +218,9 @@ void client_animation_start(struct client *client, struct wlr_box from,
 		client->anim.start_ms = animation_now(wm);
 		client->anim.duration_ms = duration;
 	}
+	// A window the layout gives a box is a window that stays on screen, whatever
+	// it was doing before
+	client->anim.leaving = false;
 	client->anim.from = from;
 	client->anim.to = to;
 	if (wlr_box_equal(&from, &to)) {
@@ -228,6 +231,28 @@ void client_animation_start(struct client *client, struct wlr_box from,
 	animation_apply(client, from);
 }
 
+/* A window leaving the screen with the workspace it was on: the slide it would
+ * have to any box, with the one difference that at the end it is not drawn. The
+ * windows of a workspace that is not shown are out of the scene, so a switch has
+ * to keep this one in it until it has gone — that is what `leaving` is for, and
+ * what `client_animation_stop()` does with it. */
+void client_animation_leave(struct client *client, struct wlr_box from,
+		struct wlr_box to) {
+	if (client->group == NULL) {
+		return;
+	}
+	client_animation_start(client, client->anim.running ? client->anim.shown
+		: from, to);
+	if (!client->anim.running) {
+		// A renderer or a config with no slide: it is gone now, and the frame
+		// is what it was — the next arrange builds it around the box the layout
+		// will give
+		wlr_scene_node_set_enabled(&client->group->node, false);
+		return;
+	}
+	client->anim.leaving = true;
+}
+
 /* The slide is over, or never was: the window is where it was going, the content
  * is not clipped any more, and the frame is built for the box it has. */
 void client_animation_stop(struct client *client) {
@@ -236,6 +261,15 @@ void client_animation_stop(struct client *client) {
 	}
 	struct wlr_box last = client->anim.shown;
 	client->anim.running = false;
+	if (client->anim.leaving) {
+		// Off the screen and out of the scene: the workspace it went to has no
+		// place for it yet, and building the frame around the box it slid to
+		// would be work nobody sees
+		client->anim.leaving = false;
+		wlr_scene_node_set_enabled(&client->group->node, false);
+		damage_box(client, last);
+		return;
+	}
 	wlr_scene_node_set_position(&client->group->node, client->anim.to.x,
 		client->anim.to.y);
 	if (client->toplevel != NULL) {

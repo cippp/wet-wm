@@ -230,7 +230,7 @@ if test_client != ''
 		'workspace_layout', 'workspace_settings', 'layouts', 'focus_walk',
 		'effects_release', 'layer_corners', 'border_gradient',
 		'smart_border', 'close_animation', 'slide', 'state_slide', 'frame_follow',
-		'animation_choice', 'focus_fade',
+		'animation_choice', 'focus_fade', 'workspace_slide',
 		'config_example',
 		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
 		'wallpaper_cache', 'blur_resample',

@@ -669,6 +669,22 @@ struct workspace *current_workspace(struct wm *wm) {
  * user came from, and pressing the key again goes back: the order is walked, not
  * cycled through, because a walk over every window needs the key's release and
  * this compositor's keybinding layer does not see it yet. */
+/* How far a workspace slides: the screen it slides across. The output of the
+ * window that has the focus, and the first one when there is none — a switch with
+ * the pointer between two screens has one answer, and it is the one being looked
+ * at */
+static struct wlr_box drawn_box(struct client *client);
+
+static int workspace_width(struct wm *wm) {
+	struct client *focused = find_client(wm, wm->focused);
+	struct output *output = focused != NULL ? output_of_client(wm, focused)
+		: wl_container_of(wm->outputs.next, output, link);
+	if (output != NULL && output->wlr_output != NULL) {
+		return output->wlr_output->width;
+	}
+	return 0;
+}
+
 /* Super+<n>: show that workspace. The windows of the one on screen stop being
  * drawn, the ones of the new one start, and the focus goes to the window there
  * that was used most recently — or to nobody on an empty workspace.
@@ -690,17 +706,53 @@ void workspace_switch(struct wm *wm, int index) {
 			return;
 		}
 	}
+	const int from = wm->workspace;
+	// Which way the screen moves: the numbers are the order, so a workspace
+	// further along the keys comes in from the right and one behind it from the
+	// left. Going back to the one before (`alt+1` twice) is the same picture
+	// reversed, not the same picture again
+	const int direction = index > from ? 1 : -1;
+	int width = workspace_width(wm);
+
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
+		// The windows of both workspaces stay in the scene: the ones that are
+		// leaving slide out of it, and are taken out when they are off screen
+		// (`client_animation_leave()`), not on the frame the switch happens
 		wlr_scene_node_set_enabled(&client->group->node,
-			client->mapped && client->workspace == index);
+			client->mapped && (client->workspace == index
+				|| client->workspace == from));
 	}
-	wm->previous_workspace = wm->workspace;
+	wm->previous_workspace = from;
 	wm->workspace = index;
 	wm_set_focus(wm, workspace_top(wm));
 	// The windows that just came on screen are laid out now: the others' boxes
 	// say nothing about theirs
 	arrange(wm);
+
+	// ...and then the two columns: this is the one slide that is not a window
+	// given a box but a screen given another one, so the incoming windows start
+	// where they would be if the screen had slid over, and the outgoing ones end
+	// there. `arrange()` above may have slid the incoming ones from wherever they
+	// were — a window of another workspace has no meaningful old box — so the
+	// slide is stopped first and started again from the side
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client->mapped) {
+			continue;
+		}
+		struct wlr_box box = drawn_box(client);
+		if (client->workspace == index) {
+			client_animation_stop(client);
+			box = drawn_box(client);
+			struct wlr_box side = box;
+			side.x += direction * width;
+			client_animation_start(client, side, box);
+		} else if (client->workspace == from) {
+			struct wlr_box side = box;
+			side.x -= direction * width;
+			client_animation_leave(client, box, side);
+		}
+	}
 }
 
 /* Super+Shift+<n>: send the focused window there. It leaves this workspace
