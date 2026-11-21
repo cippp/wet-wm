@@ -170,6 +170,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// built-in fades only on Vulkan; a config that asks for one where there is
 	// none keeps the compositor working and says so, instead of refusing the
 	// whole file
+	wm->focus_transition = config->focus_transition;
 	bool animated = false;
 	for (int kind = 0; kind < ANIMATION_COUNT; kind++) {
 		wm->animation_ms[kind] = config->animation_set[kind]

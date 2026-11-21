@@ -229,6 +229,19 @@ uint32_t client_focus_colour(struct client *client, uint32_t colour) {
 	return mixed;
 }
 
+/* The colour of the sweep's line: the focus colour with every channel lifted
+ * towards white, so the front reads on a dark ring without being a white bar. The
+ * alpha is kept, so it follows the window's strength like the rest of the frame */
+static uint32_t focus_line_colour(uint32_t colour) {
+	uint32_t out = colour & 0xff000000;
+	for (int shift = 16; shift >= 0; shift -= 8) {
+		const int channel = (int)((colour >> shift) & 0xff);
+		const int lifted = channel + (int)((255 - channel) * FOCUS_SWEEP_LIGHT);
+		out |= (uint32_t)(lifted > 255 ? 255 : lifted) << shift;
+	}
+	return out;
+}
+
 /* How much of the ring, the bar and the shadow is drawn: a window at less than
  * full strength takes them with it when `opacity_effects` asks for that, and
  * leaves them opaque otherwise. The strength is the window's own target and not
@@ -291,6 +304,64 @@ static void frame_set_gradient(struct client *client,
 	wlr_scene_rect_set_gradient(rect, &gradient);
 }
 
+/* The sweep: the frame is two colours with a front between them, and the front
+ * stands where the walk has got to (`client->focus_progress`). What is left of it
+ * is the colour the window is walking to — the focus colour for the one that
+ * takes the focus, the unfocused ring for the one that gives it up — and what is
+ * ahead of it is the one it is leaving.
+ *
+ * The front is a gradient whose *range* is the band and nothing more: to the left
+ * of the range the first stop, to the right the last, and a few pixels of blend
+ * between them. A rect that the band does not reach gets one stop or the other
+ * and is a solid colour, which is what makes this a wipe and not a gradient
+ * across the window. The middle stop is the same two colours lightened, so the
+ * front reads as a line without being white.
+ *
+ * A configured `gradient` is not drawn while the sweep runs: two gradients on one
+ * rect is one too many, and the ramp is over in `animations[focus]` ms anyway. */
+static void frame_set_sweep(struct client *client,
+		struct wlr_scene_rect *rect) {
+	struct wm *wm = client->wm;
+	const bool gaining = client->focus_to > 0.5f;
+	const uint32_t ahead = gaining ? wm_border_focus(wm) : wm->border_unfocused;
+	const uint32_t behind = gaining ? wm->border_unfocused
+		: wm_border_focus(wm);
+	const uint32_t line = focus_line_colour(wm_border_focus(wm));
+
+	const float alpha = frame_alpha(client);
+	const float colours[12] = {
+		color_channel(ahead, 16) * alpha, color_channel(ahead, 8) * alpha,
+		color_channel(ahead, 0) * alpha, alpha,
+		color_channel(line, 16) * alpha, color_channel(line, 8) * alpha,
+		color_channel(line, 0) * alpha, alpha,
+		color_channel(behind, 16) * alpha, color_channel(behind, 8) * alpha,
+		color_channel(behind, 0) * alpha, alpha,
+	};
+
+	// The front in the frame's own coordinates (`effect_box` is the box the frame
+	// is built around), from off the left edge to off the right one, so the first
+	// frame is the whole of the old colour and the last the whole of the new
+	int width = client->effect_box.width;
+	float front = -(float)FOCUS_SWEEP_WIDTH / 2.0f
+		+ client->focus_progress * (float)(width + FOCUS_SWEEP_WIDTH);
+	struct wlr_box range = {
+		.x = (int)front - (int)rect->node.x - FOCUS_SWEEP_WIDTH / 2,
+		.y = (int)client->effect_box.y - (int)rect->node.y,
+		.width = FOCUS_SWEEP_WIDTH,
+		.height = client->effect_box.height,
+	};
+	struct fx_gradient gradient = {
+		.kind = FX_GRADIENT_LINEAR,
+		.angle = 90,
+		.range = range,
+		.origin = { 0.5f, 0.5f },
+		.blend = true,
+		.colors_size = 3,
+		.colors = colours,
+	};
+	wlr_scene_rect_set_gradient(rect, &gradient);
+}
+
 /* The bar is painted with the ring's colour and, when there is one, the ring's
  * gradient against the ring's own range: the window's box grown by the bar, so the
  * colour runs from the top of the bar down the sides with no seam where they
@@ -300,6 +371,10 @@ void client_paint_titlebar(struct client *client) {
 		return;
 	}
 	struct wm *wm = client->wm;
+	if (client->focus_running && wm->focus_transition == FOCUS_SWEEP) {
+		frame_set_sweep(client, client->titlebar);
+		return;
+	}
 	if (wm->gradient) {
 		frame_set_gradient(client, client->titlebar);
 		return;
@@ -325,7 +400,11 @@ void client_paint_titlebar(struct client *client) {
  * 0 there, so the unfocused ring is what it gets, as before. */
 void client_paint_border(struct client *client) {
 	struct wm *wm = client->wm;
-	if (wm->gradient) {
+	if (client->focus_running && wm->focus_transition == FOCUS_SWEEP) {
+		for (int i = 0; i < client->border_count; i++) {
+			frame_set_sweep(client, client->border[i]);
+		}
+	} else if (wm->gradient) {
 		for (int i = 0; i < client->border_count; i++) {
 			frame_set_gradient(client, client->border[i]);
 		}

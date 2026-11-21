@@ -64,6 +64,9 @@ enum key_type {
 	KEY_TITLEBAR,
 	// `extents` or `geometry`: what the ring around a window goes around
 	KEY_FRAME,
+	// `mix` or `sweep`: how the ring's colour moves to the window that has the
+	// focus, over `animations[focus]`
+	KEY_FOCUS_TRANSITION,
 	// A path, `~` and `$HOME` expanded by the reader: the rest of the line, so a
 	// directory with a space in it is a directory
 	KEY_PATH,
@@ -296,6 +299,9 @@ static const struct key keys[] = {
 			"gradient = off|<degrees 0..360>", false, true },
 	{ "gradient_from", KEY_COLOR, offsetof(struct config, gradient_from), 0,
 			0, 0, 0xff005577, 0, "gradient_from = <#RRGGBB[AA]>", false, true },
+	{ "focus_transition", KEY_FOCUS_TRANSITION,
+			offsetof(struct config, focus_transition), 0, 0, 0, FOCUS_MIX, 0,
+			"focus_transition = <mix|sweep>", false, true },
 	{ "gradient_to", KEY_COLOR, offsetof(struct config, gradient_to), 0, 0,
 			0, 0xff444444, 0, "gradient_to = <#RRGGBB[AA]>", false, true },
 	// The ring on a window that does not have the focus: the same grey the
@@ -406,6 +412,10 @@ void config_defaults(struct config *config) {
 		case KEY_FRAME:
 			*(enum frame_box *)(base + key->offset) =
 				(enum frame_box)key->def_a;
+			break;
+		case KEY_FOCUS_TRANSITION:
+			*(enum focus_transition *)(base + key->offset) =
+				(enum focus_transition)key->def_a;
 			break;
 		case KEY_STRING:
 		case KEY_FONT:
@@ -733,6 +743,11 @@ static const char *const titlebar_names[] = {
 	[TITLEBAR_NONE] = "none",
 };
 
+static const char *const focus_transition_names[] = {
+	[FOCUS_MIX] = "mix",
+	[FOCUS_SWEEP] = "sweep",
+};
+
 static const char *const frame_names[] = {
 	[FRAME_EXTENTS] = "extents",
 	[FRAME_GEOMETRY] = "geometry",
@@ -761,6 +776,26 @@ const char *shot_target_to_name(enum shot_target target) {
 		return "?";
 	}
 	return shot_target_names[target];
+}
+
+bool focus_transition_from_name(const char *name,
+		enum focus_transition *transition) {
+	for (size_t i = 0; i < sizeof(focus_transition_names)
+			/ sizeof(focus_transition_names[0]); i++) {
+		if (strcmp(name, focus_transition_names[i]) == 0) {
+			*transition = (enum focus_transition)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *focus_transition_to_name(enum focus_transition transition) {
+	if (transition < 0 || (size_t)transition >= sizeof(focus_transition_names)
+			/ sizeof(focus_transition_names[0])) {
+		return "?";
+	}
+	return focus_transition_names[transition];
 }
 
 bool frame_from_name(const char *name, enum frame_box *frame) {
@@ -1298,6 +1333,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum frame_box *)(base + key->offset) = frame;
+		return true;
+	}
+	case KEY_FOCUS_TRANSITION: {
+		enum focus_transition transition;
+		if (!focus_transition_from_name(value, &transition)) {
+			break;
+		}
+		*(enum focus_transition *)(base + key->offset) = transition;
 		return true;
 	}
 	case KEY_STRING: {
@@ -2017,6 +2060,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, placement_to_name(
 					*(const enum placement *)(base + key->offset)));
+			break;
+		case KEY_FOCUS_TRANSITION:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, focus_transition_to_name(
+					*(const enum focus_transition *)(base + key->offset)));
 			break;
 		case KEY_TITLEBAR:
 			dump_origin(out, config, key);

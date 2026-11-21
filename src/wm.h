@@ -392,6 +392,10 @@ struct client {
 	// the strength above, and the same `animations` behind it, but nothing of
 	// the window is touched — the ring is four rects and a bar, and a frame of
 	// the ramp is a colour written into them
+	// ...and how far the walk has got, 0..1, which is the front's place across
+	// the frame when the transition is a sweep: the strength says which colour,
+	// this says how much of the frame it has
+	float focus_progress;
 	float focus_strength;
 	float focus_from;
 	float focus_to;
@@ -854,6 +858,10 @@ struct wm {
 	// expanded, or the home directory when the file says nothing
 	char shot_dir[SHOT_DIR];
 
+	// How the ring's colour moves to the window that has the focus: mixed over
+	// the whole frame, or wiped across it by a front that runs from the left.
+	// `animations[focus]` is the duration either way
+	enum focus_transition focus_transition;
 	// How long a window's open animation runs when it maps, 0 for none. The same
 	// duration is every other animation unless the file gave one its own line
 	int animations_ms;
@@ -1091,6 +1099,11 @@ void client_opacity_focus(struct client *client);
 // The ring's colour moving to the window that has the focus, and the frame of
 // that move: `animations[focus]`, 0 for the colour changing at once
 void client_focus_animation(struct client *client);
+// The frame of the sweep, `FOCUS_SWEEP_WIDTH` wide, drawn where the walk has got
+// to; the strength beside it is the mix for the other transition
+#define FOCUS_SWEEP_WIDTH 8
+// How far the sweep's line is lifted towards white: 0 is the focus colour itself
+#define FOCUS_SWEEP_LIGHT 0.45f
 bool focus_update(struct wm *wm);
 // The mix a frame is drawn with: `colour` (the focus colour, or a gradient stop)
 // over the unfocused ring, by how much of the focus the window is showing

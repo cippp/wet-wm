@@ -116,6 +116,15 @@ enum frame_box {
 	FRAME_GEOMETRY,
 };
 
+/* How the ring's colour gets from one window to another: mixed over the whole
+ * frame (`mix`), or wiped across it by a front that runs left to right (`sweep`).
+ * The duration is `animations[focus]` either way; a duration of 0 is the colour
+ * changing at once, whatever this says */
+enum focus_transition {
+	FOCUS_MIX,
+	FOCUS_SWEEP,
+};
+
 /* What a `shot` binding photographs: the whole screen the focused window is on,
  * or the focused window itself with its frame. */
 enum shot_target {
@@ -374,6 +383,8 @@ struct config {
 	// What the ring goes around: the client's extents (the default) or the window
 	// geometry it declares
 	enum frame_box frame;
+	// `mix` or `sweep`, what the ring does when the focus moves
+	enum focus_transition focus_transition;
 	// Where a screenshot goes, `~` and `$HOME` expanded: empty is `$HOME` itself
 	char shot_dir[SHOT_DIR];
 	int animations_ms;

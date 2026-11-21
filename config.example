@@ -253,6 +253,12 @@ blur_cache = 0
 # cannot animate.
 animations = 200
 
+# How the ring's colour gets to the window that has the focus: `mix` (the
+# default) moves the whole frame, `sweep` runs a light front across it from the
+# left. `animations[focus]` is the duration either way, and 0 is no animation at
+# all, so the colour changes at once
+focus_transition = mix
+
 # The same duration is every animation the WM starts: `open` (the fade in),
 # `close` (the fade out), `slide` (a window the layout gives a new box),
 # `opacity` (a window's strength following the focus, and the theater mode's

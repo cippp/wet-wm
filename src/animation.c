@@ -461,12 +461,14 @@ bool focus_update(struct wm *wm) {
 		}
 		if (progress >= 1.0f) {
 			client->focus_strength = client->focus_to;
+			client->focus_progress = 1.0f;
 			client->focus_running = false;
 			client_paint_border(client);
 			continue;
 		}
 		client->focus_strength = client->focus_from
 			+ (client->focus_to - client->focus_from) * progress;
+		client->focus_progress = progress;
 		client_paint_border(client);
 		running = true;
 	}
@@ -488,8 +490,10 @@ void client_focus_animation(struct client *client) {
 		client->focus_start_ms = animation_now(wm);
 		client->focus_duration_ms = wm->animation_ms[ANIMATION_FOCUS];
 		client->focus_running = client->focus_duration_ms > 0;
+		client->focus_progress = 0.0f;
 		if (!client->focus_running) {
 			client->focus_strength = target;
+			client->focus_progress = 1.0f;
 		}
 	}
 }
