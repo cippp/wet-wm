@@ -1,0 +1,399 @@
+/*
+ * The launcher bar: see bar.h for what it is and why it is not a client.
+ */
+#include "wm.h"
+#include "bar.h"
+
+#include <drm_fourcc.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_output_layout.h>
+
+#include "desktop/desktop.h"
+#include "icon/icon.h"
+
+/* The plate the icons are drawn on. A launcher sits over a window, so it is dark
+ * and nearly opaque: what is under it shows as a tint, not as a picture. Not a
+ * config key — the title bar takes its colour from the ring, and this one has no
+ * ring to take it from; if it ever wants one, it is a `bar_color`. */
+#define BAR_PLATE_COLOR 0xff1d2021
+
+/* The icon's pixels as a buffer the scene can sample, in the layout `lib/icon`
+ * writes: premultiplied ARGB8888 with the rows packed. One per name, locked by
+ * every output's node, so one decoding feeds the whole session. */
+struct bar_image {
+	struct wlr_buffer base;
+	uint32_t *pixels;
+	size_t stride;
+};
+
+static void bar_image_destroy(struct wlr_buffer *buffer) {
+	struct bar_image *image = wl_container_of(buffer, image, base);
+	free(image->pixels);
+	free(image);
+}
+
+static bool bar_image_begin_access(struct wlr_buffer *buffer, uint32_t flags,
+		void **data, uint32_t *format, size_t *stride) {
+	struct bar_image *image = wl_container_of(buffer, image, base);
+	*data = image->pixels;
+	*format = DRM_FORMAT_ARGB8888;
+	*stride = image->stride;
+	return true;
+}
+
+static void bar_image_end_access(struct wlr_buffer *buffer) {
+}
+
+static const struct wlr_buffer_impl bar_image_impl = {
+	.destroy = bar_image_destroy,
+	.begin_data_ptr_access = bar_image_begin_access,
+	.end_data_ptr_access = bar_image_end_access,
+};
+
+/* The pixels move into the buffer: the caller's copy is empty afterwards. */
+static struct wlr_buffer *bar_image_create(struct icon_image *icon) {
+	struct bar_image *image = calloc(1, sizeof(*image));
+	if (image == NULL) {
+		return NULL;
+	}
+	image->pixels = icon->pixels;
+	image->stride = (size_t)icon->width * 4;
+	icon->pixels = NULL;
+	wlr_buffer_init(&image->base, &bar_image_impl, icon->width, icon->height);
+	return &image->base;
+}
+
+int bar_padding(const struct wm *wm) {
+	return wm->config.icon_size / 4;
+}
+
+static bool bar_vertical(const struct wm *wm) {
+	return wm->config.bar_position == BAR_POSITION_LEFT
+		|| wm->config.bar_position == BAR_POSITION_RIGHT;
+}
+
+/* The plate, in layout coordinates: the whole of the edge the bar stands on, and
+ * `icon_size` plus the padding thick across it */
+static void bar_plate_box(const struct wm *wm, const struct output *output,
+		struct wlr_box *out) {
+	int thickness = wm->config.icon_size + 2 * bar_padding(wm);
+	*out = output->box;
+	if (bar_vertical(wm)) {
+		out->width = thickness;
+		if (wm->config.bar_position == BAR_POSITION_RIGHT) {
+			out->x = output->box.x + output->box.width - thickness;
+		}
+	} else {
+		out->height = thickness;
+		if (wm->config.bar_position == BAR_POSITION_BOTTOM) {
+			out->y = output->box.y + output->box.height - thickness;
+		}
+	}
+}
+
+/* Where the icons run: the first one's offset along the plate, and the distance
+ * between two. A list too long for the edge closes the gap rather than leaving
+ * icons outside the screen — the spacing is what gives, and the icon size does
+ * not, because a smaller icon is a bar that says the wrong thing */
+static void bar_run(const struct wm *wm, int along, int *first, int *step) {
+	int icon = wm->config.icon_size;
+	int gap = icon / 2;
+	int count = wm->bar.count;
+	int total = count * icon + (count - 1) * gap;
+	int used = icon;
+	if (count > 1) {
+		if (total > along) {
+			*step = (along - icon) / (count - 1);
+		} else {
+			*step = icon + gap;
+		}
+		if (*step < 1) {
+			*step = 1;
+		}
+		used = icon + (count - 1) * *step;
+	} else {
+		*step = icon;
+	}
+	*first = (along - used) / 2;
+}
+
+/* One icon's place, in layout coordinates */
+static void bar_icon_box(const struct wm *wm, const struct output *output,
+		int index, struct wlr_box *out) {
+	struct wlr_box plate;
+	bar_plate_box(wm, output, &plate);
+	int first = 0, step = 0;
+	bar_run(wm, bar_vertical(wm) ? plate.height : plate.width, &first, &step);
+	int along = first + index * step;
+	int across = bar_padding(wm);
+	int size = wm->config.icon_size;
+	if (bar_vertical(wm)) {
+		out->x = plate.x + across;
+		out->y = plate.y + along;
+	} else {
+		out->x = plate.x + along;
+		out->y = plate.y + across;
+	}
+	out->width = size;
+	out->height = size;
+}
+
+static void bar_icons_place(struct wm *wm, struct output *output) {
+	for (int i = 0; i < wm->bar.count; i++) {
+		struct wlr_scene_buffer *node = output->bar_icon[i];
+		if (node == NULL) {
+			continue;
+		}
+		struct wlr_box box;
+		bar_icon_box(wm, output, i, &box);
+		wlr_scene_buffer_set_dest_size(node, box.width, box.height);
+		wlr_scene_node_set_position(&node->node, box.x, box.y);
+	}
+}
+
+void bar_output_place(struct wm *wm, struct output *output) {
+	if (output->bar_tree == NULL) {
+		return;
+	}
+	struct wlr_box plate;
+	bar_plate_box(wm, output, &plate);
+	wlr_scene_rect_set_size(output->bar_plate, plate.width, plate.height);
+	wlr_scene_node_set_position(&output->bar_plate->node, plate.x, plate.y);
+	bar_icons_place(wm, output);
+}
+
+void bar_output_remove(struct output *output) {
+	if (output->bar_tree != NULL) {
+		wlr_scene_node_destroy(&output->bar_tree->node);
+		output->bar_tree = NULL;
+	}
+	output->bar_plate = NULL;
+	for (int i = 0; i < BAR_ENTRIES; i++) {
+		output->bar_icon[i] = NULL;
+	}
+}
+
+void bar_raise(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->bar_tree != NULL) {
+			wlr_scene_node_raise_to_top(&output->bar_tree->node);
+		}
+	}
+}
+
+void bar_finish(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		bar_output_remove(output);
+	}
+	for (int i = 0; i < BAR_ENTRIES; i++) {
+		if (wm->bar.image[i] != NULL) {
+			wlr_buffer_drop(wm->bar.image[i]);
+			wm->bar.image[i] = NULL;
+		}
+	}
+	wm->bar.count = 0;
+}
+
+bool bar_output_add(struct wm *wm, struct output *output) {
+	if (wm->bar.count == 0 || output->bar_tree != NULL) {
+		return false;
+	}
+	struct wlr_scene_tree *tree = wlr_scene_tree_create(&wm->scene->tree);
+	if (tree == NULL) {
+		return false;
+	}
+	output->bar_tree = tree;
+	const float color[4] = {
+		((BAR_PLATE_COLOR >> 16) & 0xff) / 255.0f,
+		((BAR_PLATE_COLOR >> 8) & 0xff) / 255.0f,
+		(BAR_PLATE_COLOR & 0xff) / 255.0f,
+		((BAR_PLATE_COLOR >> 24) & 0xff) / 255.0f,
+	};
+	output->bar_plate = wlr_scene_rect_create(tree, 0, 0, color);
+	if (output->bar_plate == NULL) {
+		bar_output_remove(output);
+		return false;
+	}
+	for (int i = 0; i < wm->bar.count; i++) {
+		// A name whose picture the theme does not have keeps its slot: the
+		// click is the program, and the empty space says the picture is
+		// missing without moving the others
+		if (wm->bar.image[i] == NULL) {
+			continue;
+		}
+		output->bar_icon[i] = wlr_scene_buffer_create(tree, wm->bar.image[i]);
+		if (output->bar_icon[i] == NULL) {
+			bar_output_remove(output);
+			return false;
+		}
+	}
+	bar_output_place(wm, output);
+	bar_raise(wm);
+	return true;
+}
+
+/* The theme the entries' pictures come from: the config's `icon_theme`, or the
+ * one the desktop is set to (`gtk-icon-theme-name`), or `hicolor`, which every
+ * theme inherits. The same rule the message plate's icons follow. */
+static void bar_theme_name(struct wm *wm, char *out, size_t len) {
+	if (wm->config.icon_theme[0] != '\0') {
+		snprintf(out, len, "%s", wm->config.icon_theme);
+		return;
+	}
+	snprintf(out, len, "hicolor");
+	const char *home = getenv("HOME");
+	if (home == NULL) {
+		return;
+	}
+	char path[PATH_MAX];
+	snprintf(path, sizeof(path), "%s/.config/gtk-3.0/settings.ini", home);
+	FILE *file = fopen(path, "r");
+	if (file == NULL) {
+		return;
+	}
+	char line[512];
+	while (fgets(line, sizeof(line), file) != NULL) {
+		if (strncmp(line, "gtk-icon-theme-name", 19) != 0) {
+			continue;
+		}
+		char *value = strchr(line, '=');
+		if (value == NULL) {
+			continue;
+		}
+		value++;
+		while (*value == ' ' || *value == '\t') {
+			value++;
+		}
+		value[strcspn(value, "\r\n")] = '\0';
+		if (*value == '"' || *value == '\'') {
+			value++;
+			value[strcspn(value, "\"'")] = '\0';
+		}
+		if (*value != '\0') {
+			snprintf(out, len, "%s", value);
+		}
+		break;
+	}
+	fclose(file);
+}
+
+/* The picture for one entry: its `Icon=` in the theme, or the name it was listed
+ * under, which is how a bar usually names a program. False when neither is
+ * there, which is a bar with an empty slot and not an error: `firefox` is a
+ * `.desktop` file, its icon is a theme's business. */
+static bool bar_icon_lookup(struct wm *wm, const struct icon_theme *theme,
+		int index, struct wlr_buffer **out) {
+	const struct desktop_entry *entry = &wm->bar.entry[index];
+	char err[ICON_MESSAGE_MAX] = "";
+	char name[ICON_NAME_MAX];
+	snprintf(name, sizeof(name), "%s",
+			entry->icon[0] != '\0' ? entry->icon : entry->id);
+	struct icon_image image;
+	if (!icon_lookup(theme, name, wm->config.icon_size, &image, err,
+			sizeof(err))) {
+		wlr_log(WLR_INFO, "wet: the bar has no icon for %s (%s)", entry->id,
+			err);
+		return false;
+	}
+	struct wlr_buffer *buffer = bar_image_create(&image);
+	if (buffer == NULL) {
+		icon_image_fini(&image);
+		return false;
+	}
+	*out = buffer;
+	return true;
+}
+
+void bar_start(struct wm *wm) {
+	// The old bar goes first: a reload can change the list, the size or the
+	// edge, and every one of those is the nodes
+	bar_finish(wm);
+	if (wm->config.bar.count == 0) {
+		return;
+	}
+	int line = config_key_line(&wm->config, "bar");
+	char err[DESKTOP_MESSAGE_MAX] = "";
+	for (int i = 0; i < wm->config.bar.count; i++) {
+		if (!desktop_find(wm->config.bar.name[i], &wm->bar.entry[i], err,
+				sizeof(err))) {
+			// The line, because the list is one line and a name is one
+			// word of it: without the line a person reads the message and
+			// still has to find the line
+			if (line > 0) {
+				wlr_log(WLR_ERROR, "wet: line %d: bar = %s: %s", line,
+					wm->config.bar.name[i], err);
+			} else {
+				wlr_log(WLR_ERROR, "wet: bar = %s: %s",
+					wm->config.bar.name[i], err);
+			}
+			wlr_log(WLR_ERROR, "wet: no launcher bar");
+			return;
+		}
+	}
+	char theme_name[ICON_THEME_MAX];
+	bar_theme_name(wm, theme_name, sizeof(theme_name));
+	struct icon_theme theme;
+	if (!icon_theme_load(&theme, theme_name, err, sizeof(err))) {
+		wlr_log(WLR_INFO, "wet: no icon theme %s (%s): the bar is boxes",
+			theme_name, err);
+	} else {
+		for (int i = 0; i < wm->config.bar.count; i++) {
+			bar_icon_lookup(wm, &theme, i, &wm->bar.image[i]);
+		}
+		icon_theme_fini(&theme);
+	}
+	// Counted last: the outputs that are already on draw the bar they see, and
+	// the ones that come later find it here
+	wm->bar.count = wm->config.bar.count;
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		bar_output_add(wm, output);
+	}
+}
+
+bool bar_click(struct wm *wm, double x, double y) {
+	if (wm->bar.count == 0) {
+		return false;
+	}
+	struct wlr_output *wlr_output = wlr_output_layout_output_at(
+		wm->output_layout, x, y);
+	if (wlr_output == NULL) {
+		return false;
+	}
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->wlr_output != wlr_output || output->bar_tree == NULL) {
+			continue;
+		}
+		struct wlr_box plate;
+		bar_plate_box(wm, output, &plate);
+		if (!wlr_box_contains_point(&plate, x, y)) {
+			return false;
+		}
+		for (int i = 0; i < wm->bar.count; i++) {
+			struct wlr_box icon;
+			bar_icon_box(wm, output, i, &icon);
+			if (!wlr_box_contains_point(&icon, x, y)) {
+				continue;
+			}
+			char command[DESKTOP_EXEC_MAX];
+			if (!desktop_command(&wm->bar.entry[i], command,
+					sizeof(command))) {
+				return true;
+			}
+			wlr_log(WLR_INFO, "wet: the bar starts %s", command);
+			spawn_command(command);
+			return true;
+		}
+		// The plate between two icons is the bar's too: the press stops here
+		// rather than falling through to a window under it
+		return true;
+	}
+	return false;
+}

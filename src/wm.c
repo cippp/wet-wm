@@ -4,6 +4,7 @@
  * and the pointer and keyboard devices that feed them.
  */
 #include "wm.h"
+#include "bar.h"
 #include "protocols/protocols.h"
 
 // The band around a float's edge the pointer is in, and the shape it gives it:
@@ -465,6 +466,12 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		// that lands on it is the notification's, and nothing under it hears the
 		// press
 		if (notify_click(wm, wm->pointer_x, wm->pointer_y)) {
+			return;
+		}
+		// The launcher bar is the other thing of ours above the windows: a
+		// press on an icon starts it, and a press on the plate is the bar's
+		// and not the window under it
+		if (bar_click(wm, wm->pointer_x, wm->pointer_y)) {
 			return;
 		}
 		// The decorations a person presses without a key: the bar (drag, the

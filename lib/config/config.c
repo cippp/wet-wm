@@ -395,6 +395,14 @@ static const struct key *key_find(const char *name) {
 	return NULL;
 }
 
+int config_key_line(const struct config *config, const char *name) {
+	const struct key *key = key_find(name);
+	if (key == NULL) {
+		return 0;
+	}
+	return config->origin.line[key_index(key)];
+}
+
 void config_defaults(struct config *config) {
 	// No `monitor` lines, no `exec`, no rules and no bindings of the file's:
 	// every output draws, nothing starts, and every key is the compiled one

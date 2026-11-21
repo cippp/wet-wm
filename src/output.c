@@ -3,6 +3,7 @@
  * and commit hooks the fixture waits on, and the timer a benchmark reads.
  */
 #include "wm.h"
+#include "bar.h"
 
 #include <strings.h>
 
@@ -259,6 +260,7 @@ static void output_place(struct wm *wm, struct output *output) {
 	// arrange_layers() takes the new one
 	arrange_layers(wm, output->wlr_output);
 	output_effects_resized(wm, output);
+	bar_output_place(wm, output);
 	arrange(wm);
 }
 
@@ -557,6 +559,9 @@ static bool output_attach(struct wm *wm, struct output *output) {
 				output->box.x, output->box.y);
 		}
 	}
+	// The launcher bar draws on every screen that is on, and a screen that
+	// arrives later finds the entries already resolved
+	bar_output_add(wm, output);
 	return true;
 }
 
@@ -570,6 +575,7 @@ static void output_detach(struct wm *wm, struct output *output) {
 		wlr_scene_node_destroy(output->background);
 		output->background = NULL;
 	}
+	bar_output_remove(output);
 	if (output->blur_cache != NULL) {
 		wlr_scene_node_destroy(&output->blur_cache->node);
 		output->blur_cache = NULL;

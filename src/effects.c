@@ -4,6 +4,7 @@
  * boxes they are built from.
  */
 #include "wm.h"
+#include "bar.h"
 
 /* The focused ring's plain colour, in the file's `#RRGGBB` order — the #005577
  * dwl's test configuration starts from. A file that asks for a gradient paints
@@ -472,6 +473,10 @@ void restack(struct wm *wm) {
 			wlr_scene_node_raise_to_top(&client->group->node);
 		}
 	}
+	// The bar is not a client and is not in the focus order: it is above
+	// whatever a client does, and a restack in progress can put a window over
+	// it without knowing it is there
+	bar_raise(wm);
 }
 
 /* The box a window occupies, in the surface's own coordinates.

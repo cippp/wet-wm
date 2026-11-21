@@ -509,6 +509,11 @@ void config_dump(const struct config *config,
 
 /* A key's name to its keysym, the names `key` takes: a letter, a digit, `tab`,
  * `escape`, or whatever xkbcommon knows. */
+/* The line of the file the key came from, or 0 when the file did not name it.
+ * For the errors the parse cannot make — a `bar` name is a file, and the WM is
+ * what reads files — so that a message can still point at the line. */
+int config_key_line(const struct config *config, const char *key);
+
 bool key_from_name(const char *name, xkb_keysym_t *sym);
 
 /* "tile", "float", "monocle": the layout a name means, for the file, the

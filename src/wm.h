@@ -58,6 +58,8 @@
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_system_bell_v1.h>
 #include <wlr/types/wlr_xdg_toplevel_icon_v1.h>
+
+#include "desktop/desktop.h"
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_text_input_v3.h>
 #include <wlr/types/wlr_viewporter.h>
@@ -118,6 +120,13 @@ struct output {
 	// surfaces reserved with an exclusive zone, as arrange_layers() computes it.
 	// Empty until the first arrange, and then the whole output
 	struct wlr_box usable;
+
+	// The launcher bar on this screen: the plate and one node per name, in a
+	// tree of their own so the bar can be raised over the windows. NULL when
+	// the config names no bar, which is the whole of what "no bar" is
+	struct wlr_scene_tree *bar_tree;
+	struct wlr_scene_rect *bar_plate;
+	struct wlr_scene_buffer *bar_icon[BAR_ENTRIES];
 
 	// Switched off by `monitor <name> off` or by the config: out of the layout
 	// and out of the scene, so nothing is drawn on it and the pointer cannot
@@ -716,6 +725,13 @@ struct wm {
 	struct wlr_scene_tree *layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY + 1];
 	struct wl_list layer_surfaces; // struct layer_surface.link
 	struct wl_list clients;
+	// The launcher bar: the entries the file named, resolved once when it is
+	// applied, and the picture each name rasterised to. Count 0 is no bar
+	struct {
+		struct desktop_entry entry[BAR_ENTRIES];
+		struct wlr_buffer *image[BAR_ENTRIES];
+		int count;
+	} bar;
 	// The WM's own message on screen: a plate of ours with the text in it, above
 	// everything, for `notify_timeout` ms. One at a time
 	struct {

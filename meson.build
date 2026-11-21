@@ -133,6 +133,8 @@ sources = files(
 	'src/ls.c',
 	'src/notify.c',
 	'src/titlebar.c',
+	'src/bar.c',
+	'src/bar.c',
 	'src/text.c',
 	'src/notify_dbus.c',
 	'src/sound.c',
@@ -158,7 +160,7 @@ wet_exe = executable(
 	control_sources,
 	include_directories: include_directories('src', 'lib', 'lib/monitor',
 		'lib/config', 'lib/background', 'lib/icon', control_dir),
-	link_with: [lib_monitor, lib_config],
+	link_with: [lib_monitor, lib_config, lib_desktop],
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
 		background_dep, icon_dep, fcft_dep, dbus_dep],
 )
@@ -186,7 +188,7 @@ config_unit = executable(
 	'test/unit/config_test.c',
 	include_directories: include_directories('lib/monitor', 'lib/config',
 		'lib/background'),
-	link_with: [lib_monitor, lib_config],
+	link_with: [lib_monitor, lib_config, lib_desktop],
 	dependencies: [wlroots_dep, xkbcommon_dep],
 )
 test('config_unit', config_unit, suite: 'unit')
@@ -251,7 +253,7 @@ if test_client != ''
 		'default_binds', 'shadow_options', 'send_follow', 'new_window',
 		'float_close', 'cursor_surface', 'state_maximize',
 		'input', 'monitor_description', 'monitor_position', 'placement',
-		'titlebar', 'opacity', 'theater', 'fullscreen_chrome',
+		'titlebar', 'bar', 'opacity', 'theater', 'fullscreen_chrome',
 		'float_box', 'subsurface_radius']
 		test(
 			scenario,
