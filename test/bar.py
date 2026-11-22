@@ -43,9 +43,13 @@ THICKNESS = ICON + 2 * PADDING
 HOVER = 5
 NAME = "wetbar"
 SECOND = "wetbar2"
+# A name whose entry has no `Icon`: the slot is drawn, not left empty
+NO_PICTURE = "wetbar3"
 
 PLATE = (29, 32, 33)
 PICTURE = (0, 255, 0)
+# The plate lifted a shade (`bar_slot_colour()`: 18% of the way to white)
+SLOT = (70, 72, 73)
 
 
 def write_png(path, colour, size):
@@ -76,6 +80,13 @@ def data_home():
                        "Name=Wet Bar\n"
                        "Exec=%s --size %s --color ff0000\n"
                        "Icon=%s\n" % (CLIENT, size, NAME))
+    # No `Icon` line at all: the theme cannot answer, and the slot has to be
+    # something a person can see and press
+    with open(os.path.join(apps, NO_PICTURE + ".desktop"), "w") as file:
+        file.write("[Desktop Entry]\n"
+                   "Type=Application\n"
+                   "Name=Wet Bar Three\n"
+                   "Exec=%s --size 100x100 --color ff0000\n" % CLIENT)
     theme = os.path.join(home, "icons", "hicolor")
     os.makedirs(os.path.join(theme, "24x24", "apps"))
     with open(os.path.join(theme, "index.theme"), "w") as file:
@@ -272,40 +283,41 @@ def one_icon_plate(compositor):
 
 
 def slide(compositor):
-    """`animations[bar]`: the plate comes out of the edge, rather than appearing.
+    """`animations[bar]`: the plate leaves the edge, rather than disappearing.
 
-    The clock is pinned, so the frames are named ones: at half of the slide the
-    plate has moved half way out of the screen, and the frame before it has not
-    moved at all — the pixels of the strip the plate will cover are the
-    background until it gets there.
+    The clock is pinned, so the frames are named ones. A window covers the
+    screen and the pointer is away, so the bar has somewhere to go: one frame
+    into the slide most of it has left, and the row it held is the window
+    again, while the last pixels of the plate are still on their way out.
     """
     compositor.ok("animation_clock 1000")
-    compositor.ok("settle")
-    frame = compositor.dump("-")
-    fx.check_pixel(frame, *centre("bottom"),
-                   "a bar starts out, not shown", want=(0, 0, 0))
-    # The pointer at the edge starts the slide, at clock 1000
     compositor.ok("pointer_motion %d %d" % centre("bottom"))
     compositor.ok("settle")
-    compositor.ok("animation_clock 1100")
+    frame = compositor.dump("-")
+    top = (WIDTH // 2, HEIGHT - THICKNESS + 2)
+    fx.check_pixel(frame, *top, "the bar is out to begin with", want=PLATE)
+    compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
+                  % (CLIENT, WIDTH, HEIGHT))
+    compositor.ok("wait_mapped 1")
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+    compositor.ok("settle")
+    # The slide starts at clock 1000; at 1020 the ease-out cubic is 0.271 of
+    # the way, which is 26 px of the 36 px plate: its top row is the window
+    # and the last 10 px are still the plate
+    compositor.ok("animation_clock 1020")
     compositor.ok("settle")
     frame = compositor.dump("-")
-    # Ease-out cubic at half way is 0.875 out: 4.5 px of the 36 px plate, so
-    # the plate's first rows are still the background, and the icon has moved
-    # down by the same 4.5 px — the row it starts on is plate, not picture
-    top = (WIDTH // 2, HEIGHT - THICKNESS + 2)
-    icon_top = (WIDTH // 2, HEIGHT - THICKNESS + PADDING + 1)
-    fx.check_pixel(frame, *top, "half way, the plate has not arrived yet",
-                   want=(0, 0, 0))
-    fx.check_pixel(frame, *icon_top,
-                   "half way, the icon has moved down with it", want=PLATE)
+    fx.check_pixel(frame, *top, "a moment in, the plate has left its top row",
+                   want=(0, 0, 255))
+    fx.check_pixel(frame, flat("bottom")[0], HEIGHT - 2,
+                   "and its last rows are still on their way out", want=PLATE)
     compositor.ok("animation_clock 1200")
     compositor.ok("settle")
     frame = compositor.dump("-")
-    fx.check_pixel(frame, *top, "at the end the plate is where it stands",
-                   want=PLATE)
-    fx.check_pixel(frame, *icon_top, "and the icon is back on its row",
-                   want=PICTURE)
+    fx.check_pixel(frame, *top, "at the end the row is the window's",
+                   want=(0, 0, 255))
+    fx.check_pixel(frame, flat("bottom")[0], HEIGHT - 2,
+                   "and the plate is gone", want=(0, 0, 255))
 
 
 def hover_margin(compositor):
@@ -368,6 +380,69 @@ def plate_radius(compositor):
                    "and its edge is plate", want=PLATE)
 
 
+def icon_centre(index, count=2):
+    """The middle of one icon in a bar of `count` names along the bottom."""
+    used = count * ICON + (count - 1) * (ICON // 2)
+    start = WIDTH // 2 - used // 2
+    step = ICON + ICON // 2
+    return (start + PADDING + ICON // 2 + index * step, centre("bottom")[1])
+
+
+def float_over_the_bar(compositor):
+    """A float that lands on the plate pushes it away, as a tiled window does.
+
+    The window is small and in the middle of the screen, so its own box is the
+    only reason the two meet: a bar that reads the frame's size without the
+    window's place has it at the screen's corner and never sees the overlap.
+    """
+    compositor.ok("spawn_client %s --size 200x120 --color 0000ff" % CLIENT)
+    compositor.ok("wait_mapped 1")
+    compositor.ok("layout float")
+    # Its bottom half covers the plate's strip, and the pointer is far from it
+    compositor.ok("move 1 %d %d" % (WIDTH // 2 - 100, HEIGHT - 80))
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 4))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "a float on the bar pushes it away", want=(0, 0, 255))
+
+
+def reload_keeps_the_bar(compositor):
+    """`reload` with nothing else to draw: the bar stays where it already is.
+
+    The slide is a frame's work and a reload that changes nothing on screen has
+    no frame coming. The clock is pinned at the reload, so a bar that restarts
+    its slide from zero is a bar that is not there yet, in the frame the dump
+    makes.
+    """
+    compositor.ok("animation_clock 1000")
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "nothing over it: the bar is out", want=PICTURE)
+    compositor.ok("reload")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "after the reload the bar is still out", want=PICTURE)
+
+
+def slot_without_a_picture(compositor):
+    """A name with no `Icon` keeps its place as a square, not as a gap.
+
+    The plate stays the same width — the slot is the icon's box — and the pixel
+    the icon would cover is a shade lighter than the plate, which is what says
+    "there is a program here whose picture is missing".
+    """
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *icon_centre(1), "a slot with no picture is drawn",
+                   want=SLOT)
+    fx.check_pixel(frame, *icon_centre(0), "the neighbour keeps its picture",
+                   want=PICTURE)
+
+
 def main():
     home = data_home()
     previous = {name: os.environ.get(name)
@@ -391,7 +466,10 @@ def main():
         status = run("bottom", one_icon_plate)
         if status != 0:
             return status
-        status = run("bottom", slide, animations=200)
+        # The bar's slide only: a window that faded in at the same time would
+        # be what the pixels say under the departing plate
+        status = run("bottom", slide, animations=0,
+                     extra="animations[bar] = 200\n")
         if status != 0:
             return status
         status = run("bottom", hover_margin, extra="bar_hover = %d\n" % HOVER)
@@ -401,6 +479,15 @@ def main():
         if status != 0:
             return status
         status = run("bottom", plate_radius, extra="radius = 8\n")
+        if status != 0:
+            return status
+        status = run("bottom", float_over_the_bar)
+        if status != 0:
+            return status
+        status = run("bottom", reload_keeps_the_bar, animations=200)
+        if status != 0:
+            return status
+        status = run("bottom", slot_without_a_picture, names=[NAME, NO_PICTURE])
         if status != 0:
             return status
     finally:

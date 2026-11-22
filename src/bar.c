@@ -178,6 +178,17 @@ static void bar_icon_box(const struct wm *wm, const struct output *output,
 	out->height = size;
 }
 
+/* The place of a name whose picture the theme does not have: the plate's colour
+ * lifted a shade — premultiplied, like every colour the scene draws — so a slot
+ * with no icon still reads as a place to press */
+static void bar_slot_colour(const struct wm *wm, float out[4]) {
+	color_rgba(wm->config.bar_color, out);
+	const float lift = 0.18f;
+	for (int i = 0; i < 3; i++) {
+		out[i] += (out[3] - out[i]) * lift;
+	}
+}
+
 static void bar_icons_place(struct wm *wm, struct output *output) {
 	for (int i = 0; i < wm->bar.count; i++) {
 		struct wlr_scene_buffer *node = output->bar_icon[i];
@@ -188,6 +199,16 @@ static void bar_icons_place(struct wm *wm, struct output *output) {
 		bar_icon_box(wm, output, i, &box);
 		wlr_scene_buffer_set_dest_size(node, box.width, box.height);
 		wlr_scene_node_set_position(&node->node, box.x, box.y);
+	}
+	for (int i = 0; i < wm->bar.count; i++) {
+		struct wlr_scene_rect *slot = output->bar_slot[i];
+		if (slot == NULL) {
+			continue;
+		}
+		struct wlr_box box;
+		bar_icon_box(wm, output, i, &box);
+		wlr_scene_rect_set_size(slot, box.width, box.height);
+		wlr_scene_node_set_position(&slot->node, box.x, box.y);
 	}
 }
 
@@ -210,6 +231,7 @@ void bar_output_remove(struct output *output) {
 	output->bar_plate = NULL;
 	for (int i = 0; i < BAR_ENTRIES; i++) {
 		output->bar_icon[i] = NULL;
+		output->bar_slot[i] = NULL;
 	}
 }
 
@@ -250,6 +272,26 @@ static bool bar_pointer_on(struct wm *wm) {
 	return false;
 }
 
+/* Where the window is drawn, and how big: `client_frame_box()` answers the size
+ * in the group's own coordinates — it starts at the box and the frame may reach
+ * outside it — so the position is the group's, and the bar above the window is
+ * part of what is drawn over the bar. A window's own box is not enough: a float
+ * parked over the bar has one, and the frame around it is what a person sees */
+static bool client_covers(const struct client *client,
+		const struct wlr_box *zone) {
+	int x, y;
+	if (!wlr_scene_node_coords(&client->group->node, &x, &y)) {
+		return false;
+	}
+	struct wlr_box frame = client_frame_box((struct client *)client);
+	int title = client_titlebar((struct client *)client);
+	frame.x = x;
+	frame.y = y - title;
+	frame.height += title;
+	struct wlr_box overlap;
+	return wlr_box_intersection(&overlap, &frame, zone);
+}
+
 /* A window that covers the bar's strip: the bar goes away rather than drawing
  * over what a person is reading. Only when the pointer is not on the bar — the
  * two rules in that order are the whole of what "auto-hide" is here */
@@ -259,7 +301,6 @@ static bool bar_window_on(struct wm *wm) {
 		if (!client_visible(wm, client)) {
 			continue;
 		}
-		struct wlr_box client_box = client_frame_box(client);
 		struct output *output;
 		wl_list_for_each(output, &wm->outputs, link) {
 			if (output->bar_tree == NULL) {
@@ -267,8 +308,7 @@ static bool bar_window_on(struct wm *wm) {
 			}
 			struct wlr_box zone;
 			bar_zone_box(wm, output, &zone);
-			struct wlr_box overlap;
-			if (wlr_box_intersection(&overlap, &client_box, &zone)) {
+			if (client_covers(client, &zone)) {
 				return true;
 			}
 		}
@@ -389,9 +429,22 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 	}
 	for (int i = 0; i < wm->bar.count; i++) {
 		// A name whose picture the theme does not have keeps its slot: the
-		// click is the program, and the empty space says the picture is
-		// missing without moving the others
+		// click is the program, and the others do not move. The slot is a
+		// square a shade lighter than the plate — an empty gap reads as a
+		// name the bar skipped, which is the one thing it did not do
 		if (wm->bar.image[i] == NULL) {
+			float slot[4];
+			bar_slot_colour(wm, slot);
+			output->bar_slot[i] = wlr_scene_rect_create(tree,
+				wm->config.icon_size, wm->config.icon_size, slot);
+			if (output->bar_slot[i] == NULL) {
+				bar_output_remove(output);
+				return false;
+			}
+			if (!corner_radii_is_empty(wm->corner_radii)) {
+				wlr_scene_rect_set_corner_radii(output->bar_slot[i],
+						wm->corner_radii);
+			}
 			continue;
 		}
 		output->bar_icon[i] = wlr_scene_buffer_create(tree, wm->bar.image[i]);
@@ -478,6 +531,25 @@ static bool bar_icon_lookup(struct wm *wm, const struct icon_theme *theme,
 	return true;
 }
 
+/* The next frame is what puts the bar where it belongs: `bar_update()` reads the
+ * pointer and the windows every frame and slides it. A reload can leave nothing
+ * else to draw — the file changed, the scene did not — and a bar that waits for
+ * the pointer to move is a bar that is away until it is poked at, which is not
+ * what a file with no window on the bar asks for */
+static void bar_frame_request(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->scene_output == NULL) {
+			continue;
+		}
+		pixman_region32_t whole;
+		pixman_region32_init_rect(&whole, 0, 0, output->wlr_output->width,
+			output->wlr_output->height);
+		wlr_scene_output_damage(output->scene_output, &whole);
+		pixman_region32_fini(&whole);
+	}
+}
+
 void bar_start(struct wm *wm) {
 	// The old bar goes first: a reload can change the list, the size or the
 	// edge, and every one of those is the nodes
@@ -520,14 +592,22 @@ void bar_start(struct wm *wm) {
 	// the ones that come later find it here. A bar starts out: the pointer is
 	// at its edge or it is not, and the next frame says so
 	wm->bar.count = wm->config.bar.count;
-	wm->bar.progress = 0;
-	wm->bar.target = 0;
-	wm->bar.from = 0;
+	// Where it belongs, now: a reload is not a slide, and the two questions are
+	// answerable here — the pointer is where it is and the windows are where they
+	// are. Left to the next frame, the bar would be a `progress` of 0 until
+	// something else drew: a file edit with no window over the bar would look
+	// like a bar that is gone until it is poked at
+	double target = bar_pointer_on(wm) || !bar_window_on(wm) ? 1.0 : 0.0;
+	wm->bar.progress = target;
+	wm->bar.target = target;
+	wm->bar.from = target;
 	wm->bar.since = animation_now(wm);
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
 		bar_output_add(wm, output);
+		bar_offset_apply(wm, output);
 	}
+	bar_frame_request(wm);
 }
 
 bool bar_click(struct wm *wm, double x, double y) {

@@ -153,10 +153,26 @@ static bool join_applications(char *out, size_t outlen, const char *base) {
 
 /* The `applications` directories, in the order the specification gives them:
  * `$XDG_DATA_HOME`, then `$XDG_DATA_DIRS` with its default, then `/usr/share`,
- * which the default already names and which a file may have left out. */
+ * which the default already names and which a file may have left out.
+ *
+ * `$XDG_DATA_HOME` is `$HOME/.local/share` when it is not set, and that default
+ * is not an optimisation: the entries a person writes for themselves live in
+ * `~/.local/share/applications`, and a session that does not export the
+ * variable — a terminal started by a session manager often does not — had those
+ * files invisible while the ones in `/usr/share` worked, which reads as "the bar
+ * does not want my entry". */
 static int data_dirs(char dirs[16][DESKTOP_DIR_MAX]) {
 	int count = 0;
 	const char *home = getenv("XDG_DATA_HOME");
+	char home_default[PATH_MAX];
+	if (home == NULL || *home == '\0') {
+		const char *user = getenv("HOME");
+		if (user != NULL && *user != '\0'
+				&& snprintf(home_default, sizeof(home_default), "%s/.local/share",
+					user) < (int)sizeof(home_default)) {
+			home = home_default;
+		}
+	}
 	if (home != NULL && *home != '\0' && count < 16
 			&& join_applications(dirs[count], DESKTOP_DIR_MAX, home)) {
 		count++;

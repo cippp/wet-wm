@@ -221,6 +221,65 @@ static void test_command(void) {
 	}
 }
 
+/* `$XDG_DATA_HOME` unset is `$HOME/.local/share`, and the entries a person
+ * writes live there: a session that does not export the variable had its own
+ * launchers invisible while the system's worked, which reads as "the bar does
+ * not want my entry". */
+static void test_home_default(void) {
+	char err[DESKTOP_MESSAGE_MAX] = "";
+	struct desktop_entry entry;
+	char root[128];
+	snprintf(root, sizeof(root), "/tmp/wet-desktop-home-%d", (int)getpid());
+	mkdir(root, 0755);
+	char local[192];
+	snprintf(local, sizeof(local), "%s/.local", root);
+	mkdir(local, 0755);
+	char share[192];
+	snprintf(share, sizeof(share), "%s/.local/share", root);
+	mkdir(share, 0755);
+	char applications[192];
+	snprintf(applications, sizeof(applications), "%s/.local/share/applications",
+			root);
+	mkdir(applications, 0755);
+	char path[PATH_MAX];
+	snprintf(path, PATH_MAX, "%s/mine.desktop", applications);
+	FILE *file = fopen(path, "w");
+	if (file == NULL) {
+		fprintf(stderr, "desktop: cannot write %s\n", path);
+		exit(1);
+	}
+	fputs("[Desktop Entry]\nName=Mine\nExec=/usr/bin/mine\n", file);
+	fclose(file);
+
+	char previous[PATH_MAX] = "";
+	const char *was = getenv("XDG_DATA_HOME");
+	if (was != NULL) {
+		snprintf(previous, sizeof(previous), "%s", was);
+	}
+	char previous_home[PATH_MAX] = "";
+	const char *old_home = getenv("HOME");
+	if (old_home != NULL) {
+		snprintf(previous_home, sizeof(previous_home), "%s", old_home);
+	}
+
+	unsetenv("XDG_DATA_HOME");
+	setenv("HOME", root, 1);
+	if (!desktop_find("mine", &entry, err, sizeof(err))) {
+		fprintf(stderr, "desktop: under $HOME/.local/share: %s\n", err);
+		failures++;
+	} else {
+		CHECK("the name the file says, with no XDG_DATA_HOME",
+				strcmp(entry.name, "Mine") == 0);
+	}
+
+	if (previous[0] != '\0') {
+		setenv("XDG_DATA_HOME", previous, 1);
+	}
+	if (previous_home[0] != '\0') {
+		setenv("HOME", previous_home, 1);
+	}
+}
+
 int main(void) {
 	snprintf(home, sizeof(home), "/tmp/wet-desktop-test-%d", (int)getpid());
 	mkdir(home, 0755);
@@ -234,6 +293,7 @@ int main(void) {
 	test_missing();
 	test_order();
 	test_command();
+	test_home_default();
 
 	if (failures != 0) {
 		fprintf(stderr, "desktop: %d check(s) failed\n", failures);

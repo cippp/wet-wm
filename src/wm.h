@@ -127,6 +127,9 @@ struct output {
 	struct wlr_scene_tree *bar_tree;
 	struct wlr_scene_rect *bar_plate;
 	struct wlr_scene_buffer *bar_icon[BAR_ENTRIES];
+	// A square under a name whose picture the theme does not have: the place
+	// to press, drawn where the icon would be. NULL for a name with a picture
+	struct wlr_scene_rect *bar_slot[BAR_ENTRIES];
 
 	// Switched off by `monitor <name> off` or by the config: out of the layout
 	// and out of the scene, so nothing is drawn on it and the pointer cannot

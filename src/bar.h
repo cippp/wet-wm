@@ -10,7 +10,10 @@
  * entry's `Name` is what a tooltip would say, its `Icon` is the picture, and its
  * `Exec` is the command a click runs. A name with no file is an error that names
  * the line, and there is no bar: a bar that is silently missing an icon shows
- * nothing about the program that is not there.
+ * nothing about the program that is not there. A name whose picture the theme
+ * does not have keeps its slot as a square of the plate's colour, a shade
+ * lighter: the click still starts the program, and a gap that said nothing
+ * would read as a name the bar had skipped.
  *
  * The picture is rasterised once, at `icon_size`, and every output's node
  * samples the same buffer — one decoding, N screens. The wave scales the node
