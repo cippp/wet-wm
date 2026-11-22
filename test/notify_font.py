@@ -18,7 +18,10 @@ What the scenario measures, one property each:
   accepted by `reload` (the answer is ok, not err) and the message is drawn with
   it — the name the file gave, not the words before the first space;
 * a pattern nothing matches is not a dead screen: the message is drawn with the
-  font that was there, and the log says so.
+  font that was there, and the log says so;
+* `notify_font` is the toast's own font: a size of its own at a `font` that did
+  not change is a taller plate, and a file with no `notify_font` line is the
+  `font` again.
 
 Mutations caught: the key typed `KEY_STRING` (the reload with a space answers err
 and the plate stays at the old font); the font read once and never again (size=24
@@ -149,6 +152,30 @@ def main():
                 "`font = monospace:size=12` is %d px tall and the compiled"
                 " default %d: the two are the same pattern"
                 % (back["height"], default["height"]))
+
+        # `notify_font` is the toast's own: at the same `font`, a `notify_font`
+        # of another size is another plate, and a file without the line is the
+        # `font` again — so a title bar and a message can be two sizes of one
+        # pattern instead of one size of two
+        write_config(config, "notify_timeout = %d\n"
+                     "font = monospace:size=12\n"
+                     "notify_font = monospace:size=24\n" % TIMEOUT_MS)
+        compositor.ok("reload")
+        own = shown(compositor, colour, "a notify_font of its own")
+        if own["height"] < back["height"] + GROWTH:
+            raise fx.ScenarioError(
+                "`notify_font = monospace:size=24` did not change the plate: the"
+                " plate is %d px tall, the `font` one is %d"
+                % (own["height"], back["height"]))
+        write_config(config, "notify_timeout = %d\n"
+                     "font = monospace:size=12\n" % TIMEOUT_MS)
+        compositor.ok("reload")
+        plain_again = shown(compositor, colour, "no notify_font line")
+        if abs(plain_again["height"] - back["height"]) > 1:
+            raise fx.ScenarioError(
+                "a file with no `notify_font` is %d px tall and the `font` alone"
+                " %d: the empty line is not `font`"
+                % (plain_again["height"], back["height"]))
     finally:
         compositor.close()
 

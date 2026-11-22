@@ -184,6 +184,11 @@ static const struct key keys[] = {
 	{ "font", KEY_FONT, offsetof(struct config, font),
 			sizeof(((struct config *)0)->font), 0, 0, 0, 0,
 			"font = <pattern, e.g. DejaVu Sans Mono:size=12>", false, true },
+	// The toast's own, when a message should read at a different size from the
+	// title bars. No line is `font`, which is the one font the session has had
+	{ "notify_font", KEY_FONT, offsetof(struct config, notify_font),
+			sizeof(((struct config *)0)->notify_font), 0, 0, 0, 0,
+			"notify_font = <pattern, empty is `font`>", false, true },
 	// The border is the one effect that exists by default: it is what says
 	// who has the focus
 	{ "border", KEY_INT, offsetof(struct config, border_width), 0, 0, 64,

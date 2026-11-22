@@ -255,7 +255,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 68
+#define CONFIG_KEY_MAX 69
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -331,6 +331,11 @@ struct config {
 	// pattern. Empty is the one compiled in, which is what a file that says
 	// nothing gets
 	char font[FONT_NAME];
+	// The toast's own font: empty is `font`, which is what a file that says
+	// nothing about it gets. A message is read standing up, and a title bar is
+	// read next to the window it names, so they are two sizes of one pattern
+	// more often than they are two fonts
+	char notify_font[FONT_NAME];
 	// The layout the file starts in; `layout tile` on the channel and a `layout`
 	// binding change it at runtime
 	enum layout layout;

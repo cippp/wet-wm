@@ -212,7 +212,11 @@ static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
 		: wm->config.notify_color;
 	struct icon_image icon;
 	bool has_icon = notify_icon(wm, app_id, &icon);
-	struct fcft_font *font = text_font(wm->config.font);
+	// The toast's own pattern, or the session's one font when the file names
+	// no `notify_font`: a message is read standing up, a title bar next to the
+	// window it names, and that is a size apart more often than a font apart
+	struct fcft_font *font = text_font(wm->config.notify_font[0] != '\0'
+			? wm->config.notify_font : wm->config.font);
 	struct wlr_buffer *buffer = text_draw_icon(font, text, foreground,
 		background, NOTIFY_PAD, -1, has_icon ? &icon : NULL,
 		NOTIFY_ICON_GAP);

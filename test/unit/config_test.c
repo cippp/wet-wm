@@ -203,6 +203,7 @@ static void test_every_key(void) {
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"
+		"notify_font = DejaVu Sans Mono:size=24\n"
 		"repeat_delay = 300\n"
 		"repeat_rate = 40\n"
 		"scroll_speed = 2.5\n"
@@ -287,6 +288,8 @@ static void test_every_key(void) {
 	CHECK("bar_hover", config.bar_hover == 5);
 	CHECK("notify_sound_command, arguments and all",
 			strcmp(config.notify_sound_command, "pw-play -v 0.5") == 0);
+	CHECK("notify_font, a pattern of its own",
+			strcmp(config.notify_font, "DejaVu Sans Mono:size=24") == 0);
 	CHECK("notify_sound, per urgency",
 			strcmp(config.notify_sound[2], "dialog-error") == 0
 			&& config.notify_sound[1][0] == '\0');
@@ -665,6 +668,7 @@ static void test_dump_round_trip(void) {
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"
+		"notify_font = DejaVu Sans Mono:size=24\n"
 		"repeat_delay = 300\n"
 		"repeat_rate = 40\n"
 		"scroll_speed = 2.5\n"
