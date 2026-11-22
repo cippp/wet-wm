@@ -66,12 +66,22 @@ notify_critical_text_color = #ebdbb2
 notify_icon_size = 24
 # icon_theme = Papirus
 
-# The program a notification's sound is played with, from the client's
+# The command a notification's sound is played with, from the client's
 # `sound-file` (a path) or `sound-name` (a name in the freedesktop sound theme).
-# No line is the first player that is installed: canberra-gtk-play, pw-play,
-# paplay, aplay. No player at all is one line in the log and a silent
-# notification — the compositor is not an audio client and does not become one.
-# notify_sound_command = canberra-gtk-play
+# It is a command line, arguments and all: the sound is added after what the line
+# says, so `canberra-gtk-play -V 15` plays at 15% of the mixer's volume. No line
+# is the first player that is installed: canberra-gtk-play, pw-play, paplay,
+# aplay. No player at all is one line in the log and a silent notification — the
+# compositor is not an audio client and does not become one.
+# notify_sound_command = canberra-gtk-play -V 15
+
+# The sound a message plays when the client asked for none of its own, per
+# urgency: 0 is `low`, 1 `normal`, 2 `critical`. A name in the freedesktop sound
+# theme, or a path with a `/` in it. No line is silence, which is what a message
+# with no sound hint asked for; and `suppress-sound` from the client is silence
+# whatever this says.
+# notify_sound[1] = message-new-instant
+# notify_sound[2] = dialog-warning
 
 # The font that message is drawn with, as fontconfig reads it (`fc-match` prints
 # the same string, resolved). No line is the one compiled in, monospace:size=12.

@@ -103,6 +103,11 @@ enum key_type {
 	// is what "the last line wins" is, with no comparison of line numbers and no
 	// special case for a fragment
 	KEY_OPACITY_MODE,
+	// The rest of the line as written, spaces and all, for something that is
+	// run rather than a name: `notify_sound_command`
+	KEY_COMMAND,
+	// `notify_sound[<0|1|2>] = <name>`: the fallback sound per urgency
+	KEY_SOUND,
 };
 
 struct key {
@@ -155,14 +160,19 @@ static const struct key keys[] = {
 	// client sent: 0 is off, and the plate is text alone
 	{ "notify_icon_size", KEY_INT, offsetof(struct config, notify_icon_size), 0,
 			0, 128, 24, 0, "notify_icon_size = <px 0..128>", false, true },
-	// The program a notification's sound is played with. No line is the first
-	// player that is installed: a sound is a process the compositor starts and
-	// forgets, not an audio client it becomes
-	{ "notify_sound_command", KEY_STRING,
+	// The program a notification's sound is played with, arguments and all. No
+	// line is the first player that is installed: a sound is a process the
+	// compositor starts and forgets, not an audio client it becomes
+	{ "notify_sound_command", KEY_COMMAND,
 			offsetof(struct config, notify_sound_command),
 			sizeof(((struct config *)0)->notify_sound_command), 0, 0, 0, 0,
-			"notify_sound_command = <program, a path or a name in $PATH>", false,
-			true },
+			"notify_sound_command = <command line>", false, true },
+	// The sound a message plays when the client sent no `sound-name` of its
+	// own, per urgency: 0 is `low`, 1 `normal`, 2 `critical`. A name in the
+	// sound theme, or a path with a `/` in it. No line is silence, which is
+	// what a message with no sound asked for
+	{ "notify_sound", KEY_SOUND, offsetof(struct config, notify_sound), 0, 0,
+			0, 0, 0, "notify_sound[<0|1|2>] = <theme name or path>", true, true },
 	// The theme those icons come from. No line is the desktop's own choice — the
 	// name GTK is set to, then `hicolor`
 	{ "icon_theme", KEY_STRING, offsetof(struct config, icon_theme),
@@ -492,6 +502,8 @@ void config_defaults(struct config *config) {
 			break;
 		case KEY_STRING:
 		case KEY_FONT:
+		case KEY_COMMAND:
+		case KEY_SOUND:
 			// Nothing: a string starts empty, and empty is "the file said
 			// nothing", which is what the default is
 			break;
@@ -1509,11 +1521,25 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		snprintf((char *)(base + key->offset), key->offset2, "%s", value);
 		return true;
 	}
+	case KEY_SOUND: {
+		int index = 0;
+		if (subkey == NULL || !parse_int(subkey, 0, 2, &index)) {
+			break;
+		}
+		if (*value == '\0' || strlen(value) >= NOTIFY_SOUND_NAME) {
+			break;
+		}
+		snprintf(config->notify_sound[index], NOTIFY_SOUND_NAME, "%s",
+			value);
+		return true;
+	}
 	case KEY_FONT:
+	case KEY_COMMAND:
 	case KEY_PATH: {
-		// A path and a font pattern are the rest of the line, spaces and all:
-		// `~/Pictures/wet shots` is a directory, and `DejaVu Sans Mono:size=12`
-		// is a font, not a line written wrong
+		// A path, a font pattern and a command line are the rest of the line,
+		// spaces and all: `~/Pictures/wet shots` is a directory,
+		// `DejaVu Sans Mono:size=12` is a font, and `pw-play -v 0.5` is a
+		// program with an argument, not a line written wrong
 		size_t length = strlen(value);
 		if (length == 0 || (size_t)key->offset2 <= length) {
 			break;
@@ -2221,6 +2247,7 @@ void config_dump(const struct config *config,
 			break;
 		case KEY_STRING:
 		case KEY_FONT:
+		case KEY_COMMAND:
 		case KEY_PATH: {
 			// Only when the file named one: an empty name is "nothing", and a
 			// line that says nothing is not a line the dump has to write
@@ -2240,6 +2267,16 @@ void config_dump(const struct config *config,
 				}
 				fprintf(out, "workspace %d = %s\n", w + 1,
 						config->names[w]);
+			}
+			break;
+		case KEY_SOUND:
+			for (int urgency = 0; urgency < 3; urgency++) {
+				if (config->notify_sound[urgency][0] == '\0') {
+					continue;
+				}
+				dump_origin(out, config, key);
+				fprintf(out, "notify_sound[%d] = %s\n", urgency,
+						config->notify_sound[urgency]);
 			}
 			break;
 		case KEY_BLUR:

@@ -357,7 +357,23 @@ void notify_show(struct wm *wm, const char *text,
 	// the plate is up, and `suppress-sound` is a client asking for a silent
 	// notification
 	if (detail != NULL && !detail->suppress_sound) {
-		sound_play(wm, detail->sound_file, detail->sound_name);
+		const char *name = detail->sound_name;
+		const char *file = detail->sound_file;
+		if (name == NULL && file == NULL) {
+			// The client asked for the message and not for a sound: the file's
+			// fallback for this urgency, or silence. A `/` in it is a file — a
+			// path is not a name the sound theme has — and anything else is a
+			// name
+			const char *fallback = wm->config.notify_sound[urgency];
+			if (fallback[0] != '\0') {
+				if (strchr(fallback, '/') != NULL) {
+					file = fallback;
+				} else {
+					name = fallback;
+				}
+			}
+		}
+		sound_play(wm, file, name);
 	}
 #endif
 }

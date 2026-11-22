@@ -189,9 +189,10 @@ def main():
                 file.write("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> %s\n" % sound)
             os.chmod(program, 0o755)
 
-        def write_config(command):
+        def write_config(command, extra=""):
             with open(path, "w") as file:
-                file.write(CONFIG + "notify_sound_command = %s\n" % command)
+                file.write(CONFIG + "notify_sound_command = %s\n" % command
+                           + extra)
 
         write_config(canberra)
 
@@ -399,6 +400,41 @@ def main():
                  "dict:string:variant:sound-file,string:" + beep, "int32:2500")
             sound_log(sound, beep)
             plate_gone(compositor, "sound file", limit=4.0)
+
+            # The line is a command line and not a program name: an argument of
+            # the player's own is kept, and the sound is added after it
+            write_config(canberra + " -V 15")
+            compositor.ok("reload")
+            call(env, "Notify", "string:dbus-send", "uint32:0", "string:",
+                 "string:a player with an argument", "string:", "array:string:",
+                 "dict:string:variant:sound-name,string:dialog-warning",
+                 "int32:2500")
+            sound_log(sound, "-V 15 -i dialog-warning")
+            plate_gone(compositor, "command with an argument", limit=4.0)
+
+            # `notify_sound[<urgency>]`: the sound a client that sends no hint
+            # gets, per urgency, and nothing for the urgencies the file leaves
+            # out — the same message, two urgencies, one player line and none
+            write_config(canberra, "notify_sound[2] = dialog-error\n")
+            compositor.ok("reload")
+            call(env, "Notify", "string:dbus-send", "uint32:0", "string:",
+                 "string:a critical message", "string:", "array:string:",
+                 "dict:string:variant:urgency,byte:2", "int32:2500")
+            sound_log(sound, "-i dialog-error")
+            plate_gone(compositor, "fallback sound", limit=4.0)
+
+            silent = open(sound).read()
+            call(env, "Notify", "string:dbus-send", "uint32:0", "string:",
+                 "string:an ordinary message", "string:", "array:string:",
+                 "dict:string:variant:urgency,byte:1", "int32:2500")
+            time.sleep(0.5)
+            if open(sound).read() != silent:
+                raise fx.ScenarioError("an urgency with no fallback played "
+                                       "a sound")
+            plate_gone(compositor, "no fallback", limit=4.0)
+
+            write_config(canberra)
+            compositor.ok("reload")
 
             # `suppress-sound` is a client asking for silence, and a client that
             # asks for a sound the session cannot play is still a plate

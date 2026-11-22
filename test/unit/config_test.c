@@ -198,7 +198,8 @@ static void test_every_key(void) {
 		"bar_color = #1d202180\n"
 		"bar_hover = 5\n"
 		"icon_theme = Papirus\n"
-		"notify_sound_command = pw-play\n"
+		"notify_sound_command = pw-play -v 0.5\n"
+		"notify_sound[2] = dialog-error\n"
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"
@@ -284,8 +285,11 @@ static void test_every_key(void) {
 	CHECK("bar_position", config.bar_position == BAR_POSITION_LEFT);
 	CHECK("bar_color, alpha and all", config.bar_color == 0x801d2021);
 	CHECK("bar_hover", config.bar_hover == 5);
-	CHECK("notify_sound_command",
-			strcmp(config.notify_sound_command, "pw-play") == 0);
+	CHECK("notify_sound_command, arguments and all",
+			strcmp(config.notify_sound_command, "pw-play -v 0.5") == 0);
+	CHECK("notify_sound, per urgency",
+			strcmp(config.notify_sound[2], "dialog-error") == 0
+			&& config.notify_sound[1][0] == '\0');
 	CHECK("font, spaces and all", strcmp(config.font,
 			"DejaVu Sans Mono:style=Bold:size=12") == 0);
 	CHECK("repeat_delay", config.repeat_delay == 300);

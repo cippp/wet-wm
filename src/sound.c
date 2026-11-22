@@ -74,6 +74,65 @@ static bool find_in_path(const char *name, char *out, size_t len) {
 	return false;
 }
 
+/* The config's line cut into an argv: the program and whatever follows it, on
+ * the spaces. There are no quotes to honour — a player is a program and a few
+ * arguments, and a path with a space in it is what a file wants, not this — and
+ * the array is static because the caller has already forked: nothing else runs
+ * between this and the `execv`
+ */
+static bool player_argv(const char *line, char *out, size_t len,
+		char **argv, int capacity) {
+	size_t used = 0;
+	int count = 0;
+	const char *p = line;
+	while (*p != '\0') {
+		while (*p == ' ' || *p == '\t') {
+			p++;
+		}
+		if (*p == '\0') {
+			break;
+		}
+		if (count == capacity - 1) {
+			return false;
+		}
+		// The first word is the program and is the one the path is searched for;
+		// the rest are written after it in the same buffer
+		const char *start = p;
+		size_t length = 0;
+		while (p[length] != '\0' && p[length] != ' ' && p[length] != '\t') {
+			length++;
+		}
+		if (used + length + 1 >= len) {
+			return false;
+		}
+		if (count == 0) {
+			char name[NAME_MAX + 1];
+			if (length > NAME_MAX) {
+				return false;
+			}
+			memcpy(name, start, length);
+			name[length] = '\0';
+			if (!find_in_path(name, out, len - used)) {
+				return false;
+			}
+			used = strlen(out) + 1;
+			argv[count] = out;
+		} else {
+			memcpy(out + used, start, length);
+			out[used + length] = '\0';
+			argv[count] = out + used;
+			used += length + 1;
+		}
+		count++;
+		p += length;
+	}
+	if (count == 0) {
+		return false;
+	}
+	argv[count] = NULL;
+	return true;
+}
+
 /* The program to run: the config's line, or the first player that is there */
 static bool player_program(struct wm *wm, char *out, size_t len) {
 	if (wm->config.notify_sound_command[0] != '\0') {
@@ -166,8 +225,25 @@ void sound_play(struct wm *wm, const char *file, const char *name) {
 	if (file == NULL && name == NULL) {
 		return;
 	}
-	char program[PATH_MAX];
-	if (!player_program(wm, program, sizeof(program))) {
+	// The argv: the config's line as it was written, arguments and all (a line
+	// that says `canberra-gtk-play -V 15` keeps its `-V 15`, which is the whole
+	// reason the key is a command line and not a program name), or the first
+	// player on the machine. The program is the first word either way, and that
+	// is the one the path is searched for
+	char buffer[PATH_MAX * 2];
+	char *argv[8];
+	int argc = 0;
+	if (wm->config.notify_sound_command[0] != '\0') {
+		if (!player_argv(wm->config.notify_sound_command, buffer,
+				sizeof(buffer), argv, 8)) {
+			return;
+		}
+		while (argv[argc] != NULL) {
+			argc++;
+		}
+	} else if (player_program(wm, buffer, sizeof(buffer))) {
+		argv[argc++] = buffer;
+	} else {
 		// Once: a session without a player is a session where every
 		// notification would say the same thing
 		if (!wm->sound.warned) {
@@ -180,7 +256,7 @@ void sound_play(struct wm *wm, const char *file, const char *name) {
 
 	// canberra speaks the theme's names and files; everything else takes a
 	// file, so a name is resolved to one before the player is started
-	bool canberra = strstr(program, "canberra") != NULL;
+	bool canberra = strstr(argv[0], "canberra") != NULL;
 	const char *flag = NULL;
 	char path[PATH_MAX];
 	const char *argument = NULL;
@@ -200,6 +276,15 @@ void sound_play(struct wm *wm, const char *file, const char *name) {
 	if (argument == NULL) {
 		return;
 	}
+
+	// ...and then the flag and the file or the name, after the line's own
+	if (flag != NULL && argc < 7) {
+		argv[argc++] = (char *)flag;
+	}
+	if (argc < 7) {
+		argv[argc++] = (char *)argument;
+	}
+	argv[argc] = NULL;
 
 	size_t slot = 0;
 	for (size_t i = 0; i < SOUND_PLAYING; i++) {
@@ -221,11 +306,7 @@ void sound_play(struct wm *wm, const char *file, const char *name) {
 			dup2(devnull, STDERR_FILENO);
 			close(devnull);
 		}
-		if (flag != NULL) {
-			execl(program, program, flag, argument, (char *)NULL);
-		} else {
-			execl(program, program, argument, (char *)NULL);
-		}
+		execv(argv[0], argv);
 		_exit(127);
 	}
 	wm->sound.pid[slot] = pid;

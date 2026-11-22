@@ -251,7 +251,11 @@ enum opacity_mode {
 	OPACITY_MODE_TRANSPARENCY,
 };
 
-#define CONFIG_KEY_MAX 66
+/* How long a name in the sound theme may be: `message-new-instant` is the
+ * longest the theme ships, and a path is not what this is */
+#define NOTIFY_SOUND_NAME 64
+
+#define CONFIG_KEY_MAX 68
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -313,7 +317,13 @@ struct config {
 	int notify_icon_size;
 	// The player `sound-file`/`sound-name` are handed to. Empty is the first one
 	// that is installed (canberra-gtk-play, pw-play, paplay, aplay)
+	// A command line now, not a program: `canberra-gtk-play -V 15` is a player
+	// with an argument, and the line is split on spaces when it is run
 	char notify_sound_command[PATH_MAX];
+	// The sound a message plays when the client did not ask for one, per
+	// urgency: a name in the freedesktop sound theme, or a file (`/` in it).
+	// Empty is a silent message, which is the default
+	char notify_sound[3][NOTIFY_SOUND_NAME];
 	// The theme those icons come from. Empty is the desktop's own (GTK's
 	// setting, then `hicolor`)
 	char icon_theme[CURSOR_THEME];
