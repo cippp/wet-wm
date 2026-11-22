@@ -237,8 +237,9 @@ static void settings_effective(struct wm *wm, struct config *effective) {
 	effective->shadow_sigma = wm->shadow_sigma;
 	effective->opacity = wm->opacity;
 	effective->opacity_effects = wm->opacity_effects;
-	effective->theater = wm->theater;
+	effective->opacity_mode = wm->opacity_mode;
 	effective->opacity_unfocused = wm->opacity_unfocused;
+	effective->theater_focus = wm->theater_focus;
 	effective->corner_radii = wm->corner_radii;
 	effective->animations_ms = wm->animations_ms;
 	effective->focus_transition = wm->focus_transition;

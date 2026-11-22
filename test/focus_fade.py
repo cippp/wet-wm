@@ -23,9 +23,9 @@ A second run has `animations[focus] = 0` and `animations = 200`: the same move o
 the focus, with the same pinned clock, has both rings in their new colour at
 once — the ring is not animated, the rest of `animations` is still there.
 
-A third run is the other half of the same transition: `theater` is on, so the
-window that loses the focus is drawn quieter, and the dimming walks on the same
-clock as the ring — half way both windows are 70% of themselves over the green
+A third run is the other half of the same transition: `transparency` is on, so
+the window that loses the focus is drawn quieter, and the dimming walks on the
+same clock as the ring — half way both windows are 70% of themselves over the green
 backdrop (green 77), because one is coming down from whole and the other up from
 `opacity_unfocused`, and at the end they have swapped (green 0 and 153). A
 dimming on a clock of its own would be at one end or the other.
@@ -174,8 +174,8 @@ def instant(compositor):
 def dim(compositor):
     """`animations[focus]` is the dimming's clock too, not one of its own."""
     # The window in use is whole, and the one that loses the focus walks down to
-    # `opacity_unfocused` from this clock: `theater` draws the windows without the
-    # focus quieter, and it is the same transition the ring is on
+    # `opacity_unfocused` from this clock: `transparency` draws the windows
+    # without the focus see-through, and it is the same transition the ring is on
     focused = rings(compositor).index(FOCUSED)
     content = contents(compositor)
     if content[focused][1] > 8:
@@ -218,7 +218,7 @@ def main():
     status = run("animations = 200\nanimations[focus] = 0\n", instant)
     if status != 0:
         return status
-    status = run("theater = 1\nopacity_unfocused = 40\nanimations = 0\n"
+    status = run("transparency = 1\nopacity_unfocused = 40\nanimations = 0\n"
                  "animations[focus] = %d\n" % DURATION, dim)
     if status != 0:
         return status

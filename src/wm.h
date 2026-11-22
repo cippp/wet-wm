@@ -325,6 +325,12 @@ struct client {
 	struct wlr_scene_tree *scene_tree;
 	struct wlr_scene_blur *blur;
 	struct wlr_scene_shadow *shadow;
+	// The black card under the window's content in the theater mode: the
+	// strength the window is drawn at is then over black and not over the
+	// wallpaper, which is the difference between a quieter window and a
+	// see-through one. A child of the group, placed below the content and above
+	// the blur, so it covers exactly what the window covers
+	struct wlr_scene_rect *dim;
 	// The frame around the window, and the only thing that says who has the
 	// focus. One node when the window is rounded (a rect with its interior cut
 	// out), four when it is square: a clipped region without radii is not a
@@ -916,13 +922,18 @@ struct wm {
 	// stay opaque at any alpha (off, the default): a bar at 40% is a bar that
 	// cannot be read, and a faint ring does not say which window has the focus
 	bool opacity_effects;
-	// `theater`: the windows without the focus are drawn at `opacity_unfocused`,
-	// so the one in use is the one that reads. Off by default, toggled at
-	// runtime by `theater` on the channel and by the key the file binds to it
-	bool theater;
-	// The strength an unfocused window gets while the theater mode is on, in
-	// percent. 100 is the same as `opacity`, which is the mode doing nothing
+	// `theater` or `transparency`: two ways of drawing the windows without the
+	// focus, and they are not the same effect. In the theater they are folded
+	// towards black — the focus is what is lit, and nothing behind them shows —
+	// and in transparency they are blended with the wallpaper. `NONE` is the
+	// default; the channel and the keys the file binds move this field
+	enum opacity_mode opacity_mode;
+	// The strength an unfocused window gets in `transparency`, in percent. 100
+	// is the same as `opacity`, which is the mode doing nothing
 	int opacity_unfocused;
+	// How much of its own colour it keeps in `theater`, the rest going to
+	// black: 55 by default, 0 the effect off, 100 the mode doing nothing
+	int theater_focus;
 	// The ring of opaque rects around every window, default BORDER_WIDTH, and
 	// the floating's own: -1 is the same ring, 0 lets a float be read by its
 	// title bar alone
@@ -1132,7 +1143,7 @@ bool focus_update(struct wm *wm);
 // The mix a frame is drawn with: `colour` (the focus colour, or a gradient stop)
 // over the unfocused ring, by how much of the focus the window is showing
 uint32_t client_focus_colour(struct client *client, uint32_t colour);
-void theater_set(struct wm *wm, bool on);
+void opacity_mode_set(struct wm *wm, enum opacity_mode mode);
 // A copy of a visible subtree, its buffers locked: what a fade can run on once
 // the original is gone. NULL for a node that is not drawn
 struct wlr_scene_node *snapshot_node(struct wlr_scene_node *node,
@@ -1278,6 +1289,9 @@ void client_paint_titlebar(struct client *client);
 void client_paint_border(struct client *client);
 float client_opacity_target(struct client *client);
 void client_opacity_apply(struct client *client);
+/* The black card under a window in the theater mode, on or off. Not part of the
+ * opacity ramp: the card is opaque, and the alpha over it is the window's */
+void client_dim_apply(struct client *client);
 
 /* client.c */
 void handle_client_map(struct wl_listener *listener, void *data);
@@ -1462,6 +1476,7 @@ void cmd_pointer_release(struct control *control, int argc, char **argv,
 void cmd_wait_popups(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_theater(struct control *control, int argc, char **argv, void *data);
+void cmd_transparency(struct control *control, int argc, char **argv, void *data);
 void cmd_corner_radii(struct control *control, int argc, char **argv,
 		void *data);
 bool transform_from_name(const char *name, enum wl_output_transform *out);

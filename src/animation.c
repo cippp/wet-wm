@@ -434,6 +434,10 @@ void client_opacity_focus(struct client *client) {
 	if (client->blur != NULL) {
 		wlr_scene_node_set_enabled(&client->blur->node, target >= 1.0f);
 	}
+	// The black card under a quiet window follows the focus in the same pass: a
+	// window that just gained the focus is lit again without waiting for a
+	// rebuild of its effects
+	client_dim_apply(client);
 	// A frame that follows its window is painted with the strength it is heading
 	// for, so the ring does not wait for the next focus change to notice
 	client_paint_border(client);
@@ -503,16 +507,22 @@ void client_focus_animation(struct client *client) {
 	}
 }
 
-/* The theater mode, on or off: every window is told the new target and the ramps
- * do the rest. The keyboard focus is not moved — a window that is quiet is still
- * the one being typed into */
-void theater_set(struct wm *wm, bool on) {
-	if (wm->theater == on) {
+/* The mode, on or off or the other one: every window is told the new target and
+ * the ramps do the rest. The keyboard focus is not moved — a window that is quiet
+ * is still the one being typed into. The card a theater window is drawn over is
+ * built and rebuilt with the effects, so the mode is applied there too: a switch
+ * in or out of `theater` is a frame of every window (`runtime_changed()`), and
+ * the nodes are what that frame needs */
+void opacity_mode_set(struct wm *wm, enum opacity_mode mode) {
+	if (wm->opacity_mode == mode) {
 		return;
 	}
-	wm->theater = on;
+	wm->opacity_mode = mode;
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
+		// The card exists only while the theater is the mode: in and out of it
+		// is a rebuild, and transparency needs no node at all
+		client_apply_effects(client);
 		client_opacity_focus(client);
 	}
 	// The frame a window redraws is not this: the target moved on every window,

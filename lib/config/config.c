@@ -98,6 +98,11 @@ enum key_type {
 	KEY_RULE,
 	// `workspace <n> = <name>`
 	KEY_NAMES,
+	// `theater` and `transparency`: the two keys write one field, and the value
+	// a true writes is the key's own, in `offset2` — one field parsed in order
+	// is what "the last line wins" is, with no comparison of line numbers and no
+	// special case for a fragment
+	KEY_OPACITY_MODE,
 };
 
 struct key {
@@ -314,13 +319,26 @@ static const struct key keys[] = {
 	// which window has the focus
 	{ "opacity_effects", KEY_BOOL, offsetof(struct config, opacity_effects), 0, 0,
 			1, 0, 0, "opacity_effects = <0|1>", false, true },
-	// The theater mode: the windows without the focus are drawn quieter, so the
-	// one in use is the one that reads. The key bound to `theater` toggles it;
-	// the file only says which way the session starts
-	{ "theater", KEY_BOOL, offsetof(struct config, theater), 0, 0, 1, 0, 0,
-			"theater = <0|1>", false, true },
-	// ...and how quiet: the unfocused window's strength in percent. 100, the
-	// default, is the same as `opacity` and the mode does nothing
+	// The theater mode: the windows without the focus are folded towards black,
+	// so the one in use is the one that reads. The key bound to `theater`
+	// toggles it; the file only says which way the session starts
+	{ .name = "theater", .type = KEY_OPACITY_MODE,
+		.offset = offsetof(struct config, opacity_mode),
+		.offset2 = OPACITY_MODE_THEATER,
+		.usage = "theater = <0|1>", .dumped = true },
+	// ...or the other way of drawing them: see-through, blended with what is
+	// under the scene. A line of both is read in order and the later one is the
+	// mode — the same field, so there is nothing to resolve afterwards
+	{ .name = "transparency", .type = KEY_OPACITY_MODE,
+		.offset = offsetof(struct config, opacity_mode),
+		.offset2 = OPACITY_MODE_TRANSPARENCY,
+		.usage = "transparency = <0|1>", .dumped = true },
+	// ...and how much of its own colour a window keeps in `theater`, in
+	// percent: the rest goes to black. 100 is the mode doing nothing
+	{ "theater_focus", KEY_INT, offsetof(struct config, theater_focus),
+			0, 0, 100, 55, 0, "theater_focus = <percent 0..100>", false, true },
+	// ...and how strong an unfocused window is drawn in `transparency`. 100,
+	// the default, is the same as `opacity` and the mode does nothing
 	{ "opacity_unfocused", KEY_INT, offsetof(struct config, opacity_unfocused),
 			0, 0, 100, 100, 0, "opacity_unfocused = <percent 0..100>", false,
 			true },
@@ -436,6 +454,11 @@ void config_defaults(struct config *config) {
 			break;
 		case KEY_BOOL:
 			*(bool *)(base + key->offset) = key->def_a != 0;
+			break;
+		case KEY_OPACITY_MODE:
+			// Both keys name the one field, and neither is a mode on its own:
+			// the file says which one, and the default is neither
+			*(enum opacity_mode *)(base + key->offset) = OPACITY_MODE_NONE;
 			break;
 		case KEY_COLOR:
 			*(uint32_t *)(base + key->offset) = (uint32_t)key->def_a;
@@ -565,6 +588,10 @@ void config_defaults(struct config *config) {
 	config->bindings[config->binding_count++] = (struct keybinding){
 		.mods = mod | WLR_MODIFIER_SHIFT, .sym = XKB_KEY_t,
 		.action = BIND_THEATER };
+	// ...and its other way on `o`, the key `opacity` would be on
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod | WLR_MODIFIER_SHIFT, .sym = XKB_KEY_o,
+		.action = BIND_TRANSPARENCY };
 	for (int i = 1; i <= WORKSPACES; i++) {
 		xkb_keysym_t sym = XKB_KEY_1 + (i - 1);
 		config->bindings[config->binding_count++] = (struct keybinding){
@@ -672,8 +699,8 @@ static const struct action actions[] = {
 		{ "setmfact", BIND_SETMFACT, 3 },
 		{ "incnmaster", BIND_INCNMASTER, 3 },
 		{ "layout", BIND_LAYOUT, 4 },
-	{ "shot", BIND_SHOT, 5 },
-	{ "theater", BIND_THEATER, 0 },
+	{ "shot", BIND_SHOT, 5 },		{ "theater", BIND_THEATER, 0 },
+		{ "transparency", BIND_TRANSPARENCY, 0 },
 };
 
 /* "workspace 2", "send 3", "quit": an action and its argument, if it has one. */
@@ -1352,6 +1379,17 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		int on = 0;
 		if (parse_int(value, 0, 1, &on)) {
 			*(bool *)(base + key->offset) = on != 0;
+			return true;
+		}
+		break;
+	}
+	case KEY_OPACITY_MODE: {
+		int on = 0;
+		if (parse_int(value, 0, 1, &on)) {
+			// What the key writes is the mode it names: the field holds the
+			// answer, and the last line in the file is the one that wrote it
+			*(enum opacity_mode *)(base + key->offset) = on != 0
+				? (enum opacity_mode)key->offset2 : OPACITY_MODE_NONE;
 			return true;
 		}
 		break;
@@ -2096,6 +2134,21 @@ void config_dump(const struct config *config,
 			fprintf(out, "%s = %d\n", key->name,
 					*(const bool *)(base + key->offset) ? 1 : 0);
 			break;
+		case KEY_OPACITY_MODE: {
+			// One line for the mode that is in effect, under the name of the
+			// key that names it, and nothing when there is no mode: a dump
+			// of `theater = 0` and `transparency = 1` is the one line that
+			// says what the session is doing
+			enum opacity_mode mode =
+				*(const enum opacity_mode *)(base + key->offset);
+			if (mode == OPACITY_MODE_NONE
+					|| mode != (enum opacity_mode)key->offset2) {
+				break;
+			}
+			dump_origin(out, config, key);
+			fprintf(out, "%s = 1\n", key->name);
+			break;
+		}
 		case KEY_COLOR:
 			dump_origin(out, config, key);
 			fprintf(out, "%s = ", key->name);

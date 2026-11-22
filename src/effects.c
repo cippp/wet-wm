@@ -85,13 +85,31 @@ static void set_opacity(struct wlr_scene_buffer *buffer, int sx, int sy,
 	wlr_scene_buffer_set_opacity(buffer, *(const float *)data);
 }
 
-/* The strength this window should be drawn at: `opacity`, unless the theater
- * mode is on and the window is not the one in use — then `opacity_unfocused`.
+/* Whether this window is one of the quiet ones: a mode is on and it is not the
+ * window in use. The two modes differ only in what is drawn under it — see
+ * `client_opacity_target()` and the black card `client_apply_effects()` puts
+ * behind a window in the theater */
+static bool client_quiet(struct client *client) {
+	struct wm *wm = client->wm;
+	return wm->opacity_mode != OPACITY_MODE_NONE
+		&& client->id != wm->focused;
+}
+
+/* The strength this window should be drawn at: `opacity`, unless a mode is on
+ * and the window is not the one in use — then the mode's own number.
+ *
+ * In `transparency` that alpha is the whole effect: the window is blended with
+ * the wallpaper. In `theater` the same alpha is over black, and the black is the
+ * card `client_apply_effects()` draws behind the window: the window is quieter
+ * and nothing behind it shows, which is what makes the focused one the lit one.
  * The bar, the ring and the blur are not part of this: they read the same answer
  * only when `opacity_effects` asks them to */
 float client_opacity_target(struct client *client) {
 	struct wm *wm = client->wm;
-	if (wm->theater && client->id != wm->focused) {
+	if (client_quiet(client)) {
+		if (wm->opacity_mode == OPACITY_MODE_THEATER) {
+			return (float)wm->theater_focus / 100.0f;
+		}
 		return (float)wm->opacity_unfocused / 100.0f;
 	}
 	return (float)wm->opacity / 100.0f;
@@ -104,6 +122,19 @@ void client_opacity_apply(struct client *client) {
 	float opacity = client->opacity;
 	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_opacity,
 		&opacity);
+}
+
+/* The card under a quiet window, on or off. The mode says whether there is one
+ * at all, the focus says which windows it is under, and both of them move
+ * without the effects being rebuilt — so every place that changes either one
+ * calls this, and a window that gains the focus is lit again in the same pass */
+void client_dim_apply(struct client *client) {
+	if (client->dim == NULL) {
+		return;
+	}
+	bool on = client->wm->opacity_mode == OPACITY_MODE_THEATER
+		&& client_quiet(client);
+	wlr_scene_node_set_enabled(&client->dim->node, on);
 }
 
 bool corner_radii_is_empty(struct fx_corner_radii radii) {
@@ -161,6 +192,10 @@ void client_clear_effects(struct client *client) {
 	if (client->shadow != NULL) {
 		wlr_scene_node_destroy(&client->shadow->node);
 		client->shadow = NULL;
+	}
+	if (client->dim != NULL) {
+		wlr_scene_node_destroy(&client->dim->node);
+		client->dim = NULL;
 	}
 }
 
@@ -659,6 +694,35 @@ void client_apply_effects(struct client *client) {
 	client_clear_effects(client);
 	if (width <= 0 || height <= 0) {
 		return;
+	}
+
+	// The card the theater mode draws a quiet window over: black and opaque,
+	// exactly the frame the window occupies. The window's own strength is then
+	// over black instead of over the wallpaper — the same alpha as
+	// `transparency` and a different picture, which is the whole difference
+	// between the two modes. It is built with the mode on and switched by
+	// `client_dim_apply()`, so a focus change costs nothing here
+	if (wm->opacity_mode == OPACITY_MODE_THEATER) {
+		float black[4] = { 0, 0, 0, 1 };
+		// The ring is drawn outside the frame, and it is dimmed with the window:
+		// a card the size of the frame would leave the ring blended with the
+		// wallpaper, which is the one thing the theater says does not happen
+		int border = decorated ? client_border(client) : 0;
+		client->dim = wlr_scene_rect_create(client->group,
+			width + 2 * border, height + 2 * border, black);
+		if (client->dim != NULL) {
+			// Below the window's own content and above the blur: a card under
+			// what the window draws, not a plate over what is behind it
+			wlr_scene_node_place_below(&client->dim->node,
+				&client->scene_tree->node);
+			wlr_scene_node_set_position(&client->dim->node,
+				box.x - border, box.y - border);
+			if (!corner_radii_is_empty(radii)) {
+				wlr_scene_rect_set_corner_radii(client->dim,
+					corner_radii_grow(radii, border));
+			}
+			client_dim_apply(client);
+		}
 	}
 
 	bool shadowed = wm->shadow_tiled || client->floating;

@@ -176,6 +176,9 @@ enum binding_action {
 	// arg: what to photograph, an `enum shot_target`
 	BIND_SHOT,
 	BIND_THEATER,
+	// The other way of drawing the windows without the focus: see-through, not
+	// folded towards black. Both are one field, so one turns the other off
+	BIND_TRANSPARENCY,
 };
 
 /* How long a command a binding runs may be */
@@ -237,7 +240,18 @@ enum layout {
 };
 /* How many settings the key table declares. Only the parallel `origin` array
  * below is sized by it: the table is the count, and a row is one setting. */
-#define CONFIG_KEY_MAX 63
+/* The two ways a window without the focus is drawn. `NONE` is the default: the
+ * key that turns either one on is the line in the file */
+enum opacity_mode {
+	OPACITY_MODE_NONE = 0,
+	// Drawn over black at `theater_focus`: quieter, and what is behind it stays
+	// hidden
+	OPACITY_MODE_THEATER,
+	// Drawn at `opacity_unfocused`, blended with what is under the scene
+	OPACITY_MODE_TRANSPARENCY,
+};
+
+#define CONFIG_KEY_MAX 66
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -400,13 +414,20 @@ struct config {
 	// Whether the ring, the bar and the shadow follow the window down (on) or
 	// stay opaque at any alpha (off, the default)
 	bool opacity_effects;
-	// Whether the session starts in the theater mode: the windows without the
-	// focus are drawn at `opacity_unfocused`, and the key bound to `theater`
-	// toggles it
-	bool theater;
-	// The strength an unfocused window gets in that mode, in percent. 100, the
-	// default, is the mode doing nothing
+	// Which of the two ways quiet windows are drawn, or none: they are not the
+	// same effect. `theater` folds the ones without the focus towards black —
+	// the focus is what is lit, and what is behind them does not show — and
+	// `transparency` makes them see-through, so the wallpaper is what is behind
+	// them. The two keys write this one field, so the last line in the file is
+	// the mode, and a file that says both is not a conflict but an order
+	enum opacity_mode opacity_mode;
+	// The strength an unfocused window gets in `transparency`, in percent. 100,
+	// the default, is the mode doing nothing
 	int opacity_unfocused;
+	// ...and in `theater`: how much of its own colour it keeps, the rest going
+	// to black. 55 by default, so `theater = 1` alone is a mode that reads;
+	// 0 is the effect off, and 100 is a mode that changes nothing
+	int theater_focus;
 	// Whether the compiled bindings exist at all. 0 leaves only the `bind` lines
 	// the file names, so a key nobody wrote does nothing; on by default, because
 	// a file that says nothing about keys is a file with the WM's keys

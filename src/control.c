@@ -593,10 +593,11 @@ void cmd_corner_radii(struct control *control, int argc, char **argv,
  * theater [<0|1>]
  *
  * The theater mode, on or off, or toggled when the argument is left out: the
- * windows without the focus are drawn at `opacity_unfocused`, and the move to it
- * is a ramp as long as `animations`. The keyboard focus is not moved — a quiet
- * window is still the one being typed into. The key bound to `theater` runs the
- * same thing.
+ * windows without the focus are drawn at `theater_focus` over black — quieter,
+ * and nothing behind them shows — and the move to it is a ramp as long as
+ * `animations`. The keyboard focus is not moved: a quiet window is still the one
+ * being typed into. Turning it on turns `transparency` off, because there is one
+ * mode and not two.
  */
 void cmd_theater(struct control *control, int argc, char **argv, void *data) {
 	struct wm *wm = data;
@@ -605,7 +606,7 @@ void cmd_theater(struct control *control, int argc, char **argv, void *data) {
 		control_reply_err(control, argv[0], "usage: %s [<0|1>]", argv[0]);
 		return;
 	}
-	bool on = !wm->theater;
+	bool on = wm->opacity_mode != OPACITY_MODE_THEATER;
 	if (argc == 2) {
 		if (strcmp(argv[1], "0") == 0) {
 			on = false;
@@ -616,7 +617,42 @@ void cmd_theater(struct control *control, int argc, char **argv, void *data) {
 			return;
 		}
 	}
-	theater_set(wm, on);
+	opacity_mode_set(wm, on ? OPACITY_MODE_THEATER : OPACITY_MODE_NONE);
+
+	control_reply_ok(control, argv[0]);
+}
+
+/*
+ * transparency [<0|1>]
+ *
+ * The other way of drawing the windows without the focus, and the same shape: at
+ * `opacity_unfocused` they are blended with what is under the scene — the
+ * wallpaper — so the desktop shows through the ones not in use. It is not the
+ * theater with another number: there the window is over black and nothing behind
+ * it shows. One mode at a time, so this turns `theater` off.
+ */
+void cmd_transparency(struct control *control, int argc, char **argv,
+		void *data) {
+	struct wm *wm = data;
+
+	if (argc > 2) {
+		control_reply_err(control, argv[0], "usage: %s [<0|1>]", argv[0]);
+		return;
+	}
+	bool on = wm->opacity_mode != OPACITY_MODE_TRANSPARENCY;
+	if (argc == 2) {
+		if (strcmp(argv[1], "0") == 0) {
+			on = false;
+		} else if (strcmp(argv[1], "1") == 0) {
+			on = true;
+		} else {
+			control_reply_err(control, argv[0],
+				"the transparency mode is 0 or 1");
+			return;
+		}
+	}
+	opacity_mode_set(wm,
+		on ? OPACITY_MODE_TRANSPARENCY : OPACITY_MODE_NONE);
 
 	control_reply_ok(control, argv[0]);
 }

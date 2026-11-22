@@ -265,14 +265,30 @@ shadow = 12
 # cannot be read, and a faint ring does not say which window has the focus.
 # opacity_effects = 1
 
-# The theater mode: the windows without the focus are drawn quieter, so the one
-# in use is the one that reads. The key below toggles it, and the file only says
-# which way the session starts (0, the default).
-# theater = 0
+# The windows without the focus, drawn two ways. They are not the same effect,
+# which is why they are two keys:
+#
+#   theater       folds them towards black, at `theater_focus` percent: the
+#                 window in use is the lit one, and nothing behind them shows
+#   transparency  makes them see-through, at `opacity_unfocused`: the wallpaper
+#                 is what is behind them
+#
+# One mode at a time, and the file is read in order: the last of the two lines is
+# the mode. A key you bind writes the same field, so it turns the other one off.
+# Neither line, the default, is no mode and the windows are as opaque as
+# `opacity` says.
+# theater = 1
+# transparency = 0
 # bind super+shift+t = theater
+# bind super+shift+o = transparency
 
-# How quiet an unfocused window is in that mode, in percent. 100, the default, is
-# the same as `opacity`, which is the mode doing nothing.
+# How much of its own colour a window keeps in the theater, in percent: the rest
+# goes to black. 55 by default, so `theater = 1` alone is a mode that reads; 100
+# is the mode doing nothing.
+# theater_focus = 55
+
+# How strong an unfocused window is in `transparency`, in percent. 100, the
+# default, is the same as `opacity`, which is the mode doing nothing.
 # opacity_unfocused = 40
 
 # Blur: the number of passes (0..8) and the radius (0..64). `blur = 0 0`, the

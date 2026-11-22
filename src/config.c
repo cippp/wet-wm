@@ -163,8 +163,14 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->shadow_layers = config->shadow_layers;
 	wm->opacity = config->opacity;
 	wm->opacity_effects = config->opacity_effects;
-	wm->theater = config->theater;
+	// The mode the file names, through the same call a key goes through: the
+	// card under a theater window is built there, and a reload that changes the
+	// mode would otherwise leave the windows as they were
+	if (wm->opacity_mode != config->opacity_mode) {
+		opacity_mode_set(wm, config->opacity_mode);
+	}
 	wm->opacity_unfocused = config->opacity_unfocused;
+	wm->theater_focus = config->theater_focus;
 	wm->corner_radii = config->corner_radii;
 	// Each animation at its own duration: the line the file wrote for it, or the
 	// `animations` the others share. A renderer with no animation pass draws the

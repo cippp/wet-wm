@@ -120,8 +120,11 @@ static void test_defaults(void) {
 	CHECK("the cache is off by default", !config.blur_cache);
 	CHECK("a window is opaque by default, and its frame with it",
 			config.opacity == 100 && !config.opacity_effects);
-	CHECK("the theater mode is off by default, and nothing is quiet",
-			!config.theater && config.opacity_unfocused == 100);
+	CHECK("no mode by default, so nothing is quiet",
+			config.opacity_mode == OPACITY_MODE_NONE
+			&& config.opacity_unfocused == 100);
+	CHECK("and the theater's own number is one that reads",
+			config.theater_focus == 55);
 	CHECK("every workspace starts with no layout of its own",
 			config.workspace_layout[0] == -1
 			&& config.workspace_layout[WORKSPACES - 1] == -1);
@@ -174,6 +177,7 @@ static void test_every_key(void) {
 		"opacity = 60\n"
 		"opacity_effects = 1\n"
 		"theater = 1\n"
+		"theater_focus = 40\n"
 		"opacity_unfocused = 35\n"
 		"new_window = bottom\n"
 		"cursor_theme = Bibata-Modern-Classic\n"
@@ -273,6 +277,10 @@ static void test_every_key(void) {
 			&& strcmp(config.bar.name[2], "gimp") == 0
 			&& strcmp(config.bar.name[3], "caja") == 0);
 	CHECK("icon_size", config.icon_size == 32);
+	CHECK("theater = 1 is the theater mode",
+			config.opacity_mode == OPACITY_MODE_THEATER);
+	CHECK("theater_focus", config.theater_focus == 40);
+	CHECK("opacity_unfocused", config.opacity_unfocused == 35);
 	CHECK("bar_position", config.bar_position == BAR_POSITION_LEFT);
 	CHECK("bar_color, alpha and all", config.bar_color == 0x801d2021);
 	CHECK("bar_hover", config.bar_hover == 5);
@@ -568,6 +576,40 @@ static void test_map_form(void) {
 /* The dump is the effective config in the file's syntax: every key it prints,
  * parsed back, produces the same settings. That is what makes it something a
  * script can read, edit and hand back, and what catches a key the dump forgets. */
+/* The two modes are one field, in the order the file read them: there is no
+ * conflict to report and no priority to remember, and a fragment that names one
+ * takes part in the same order as the file that included it. */
+static void test_opacity_modes(void) {
+	char err[256];
+	struct config config;
+
+	if (!parse("theater = 1\ntransparency = 1\n", &config, err, sizeof(err),
+			NULL)) {
+		fprintf(stderr, "config: the two modes: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the later line is the mode, and only one of them",
+			config.opacity_mode == OPACITY_MODE_TRANSPARENCY);
+
+	if (!parse("transparency = 1\ntheater = 1\n", &config, err, sizeof(err),
+			NULL)) {
+		fprintf(stderr, "config: the two modes, the other way: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the same file in the other order is the other mode",
+			config.opacity_mode == OPACITY_MODE_THEATER);
+
+	// The way back out: a key that says 0 is no mode, whichever one it was
+	if (!parse("theater = 1\ntheater = 0\n", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: a mode turned off: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("a later 0 is no mode", config.opacity_mode == OPACITY_MODE_NONE);
+}
+
 static void test_dump_round_trip(void) {
 	const char *text =
 		"gaps = 8\n"
@@ -1055,6 +1097,7 @@ int main(void) {
 	test_background_key();
 	test_namespaces();
 	test_map_form();
+	test_opacity_modes();
 	test_dump_round_trip();
 	test_location();
 	test_inline_entries();

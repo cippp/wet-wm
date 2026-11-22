@@ -974,7 +974,12 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 		toggle_floating(wm);
 		break;
 	case BIND_THEATER:
-		theater_set(wm, !wm->theater);
+		opacity_mode_set(wm, wm->opacity_mode == OPACITY_MODE_THEATER
+			? OPACITY_MODE_NONE : OPACITY_MODE_THEATER);
+		break;
+	case BIND_TRANSPARENCY:
+		opacity_mode_set(wm, wm->opacity_mode == OPACITY_MODE_TRANSPARENCY
+			? OPACITY_MODE_NONE : OPACITY_MODE_TRANSPARENCY);
 		break;
 	case BIND_WORKSPACE:
 		workspace_switch(wm, binding->arg);

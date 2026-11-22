@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
-"""The theater mode: the window in use is the loud one.
+"""The two modes: the window in use is the lit one.
 
-`theater` is a mode, not an effect: with it on, the windows without the focus are
-drawn at `opacity_unfocused` percent, so the one being typed into is the one that
-reads. It is toggled at runtime — by `theater` on the channel, and by the key the
-file binds to it (`bind alt+t = theater`) — and the file only says which way the
-session starts.
+`theater` and `transparency` are two ways of drawing the windows without the
+focus, and they are not the same effect. In the theater they are drawn at
+`theater_focus` percent *over black* — quieter, and nothing behind them shows —
+and in transparency they are drawn at `opacity_unfocused` and blended with what
+is under the scene, so the green backdrop here is what a see-through window looks
+like. One field, one mode: turning either on turns the other off, and the file's
+last line is the one that wrote it.
 
-The move to the new strength is a ramp as long as `animations`: it walks the
-buffers of the window, which is why it fades through what is behind the window
-and not through black. With `animations = 0` it is a step, and that is what the
-first half of this scenario pins.
+The move to the new strength is a ramp as long as `animations`, and the card
+under a theater window does not move with it: a step to the new strength is still
+a step, and the clock is pinned in the first halves so the picture is named.
 
 What the scenario asserts, one property each:
 
-* with the mode off, both windows are as opaque as their file says;
-* `theater 1` draws the unfocused window at 40% and leaves the focused one
-  alone, and `theater 0` puts it back;
+* with no mode, both windows are as opaque as their file says;
+* `theater 1` draws the unfocused window at 40% over black and leaves the
+  focused one alone, and `theater 0` puts it back;
 * the key bound to `theater` is the same toggle;
-* the ramp: half of a 1000 ms move from 100% to 40% is 70%, so the window is
-  three quarters of each with the scene's premultiplied way;
+* `transparency = 1` shows the backdrop through it instead;
+* `theater 1` after that is the theater: one mode at a time;
+* the ramp: half of a 1000 ms move from 100% to 40% is 70%;
 * `theater = 1` in the file starts the session in the mode;
 * with `opacity_effects = 1`, the ring of a quiet window is quiet too, while the
   focused one's stays opaque.
@@ -27,7 +29,9 @@ What the scenario asserts, one property each:
 Mutations caught: the mode on every window and not only the quiet ones (the
 focused window dims too); the target read once and never again (the toggle does
 nothing); the ramp applied at the end instead of walked (the halfway frame is
-the last one); the file's `theater` ignored (the session starts opaque).
+the last one); the file's `theater` ignored (the session starts opaque); the card
+not drawn (a theater window is then a see-through one, which is the green
+backdrop in its pixel); transparency drawing a card too.
 """
 
 import os
@@ -48,8 +52,10 @@ BACKGROUND = (0, 255, 0)
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
 # 40% of red over the green backdrop, and 70%: (0.4, 0.6, 0) and (0.7, 0.3, 0)
-QUIET = (102, 153, 0)
-MIDWAY = (178, 76, 0)
+TRANSPARENT = (102, 153, 0)
+# ...and the same strengths over the card the theater draws: black
+QUIET = (102, 0, 0)
+MIDWAY = (178, 0, 0)
 
 WIN_W, WIN_H = 300, 200
 ONE_X, ONE_Y = 100, 100
@@ -68,8 +74,10 @@ radius = 0
 background = #00ff00
 animations = %d
 theater = %d
+theater_focus = 40
 opacity_unfocused = 40
 bind alt+t = theater
+bind alt+o = transparency
 """
 DURATION = 1000
 
@@ -132,6 +140,21 @@ def main():
         check_pixel(image, ONE_X + 150, ONE_Y + 100,
                     "and again turns it off", want=RED)
 
+        # The other mode is not the same picture: the backdrop shows through
+        compositor.ok("key alt+o")
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "transparency is the backdrop through the window",
+                    want=TRANSPARENT)
+        check_pixel(image, TWO_X + 150, TWO_Y + 100,
+                    "and the focused window is still whole", want=BLUE)
+
+        # One mode: the theater replaces it, rather than adding to it
+        compositor.ok("theater 1")
+        image = frame(compositor)
+        check_pixel(image, ONE_X + 150, ONE_Y + 100,
+                    "the theater after transparency is over black", want=QUIET)
+
     # `opacity_effects = 1`: the frame goes down with the window, so the ring
     # of a quiet window is the resting grey at 40% over the backdrop — the same
     # strength the window's buffers are drawn at, not the file's `opacity`
@@ -146,7 +169,7 @@ def main():
         check_pixel(image, ONE_X + 150, ONE_Y + 100,
                     "the quiet window", want=QUIET)
         check_pixel(image, ONE_X - 2, ONE_Y + 100,
-                    "its ring goes down with it", want=(27, 180, 27))
+                    "its ring goes down with it, over the card", want=(27, 27, 27))
         check_pixel(image, TWO_X - 2, TWO_Y + 100,
                     "the focused ring stays opaque", want=(0, 84, 120))
 
@@ -166,7 +189,8 @@ def main():
         compositor.ok("animation_clock %d" % (DURATION + DURATION // 2))
         image = frame(compositor)
         check_pixel(image, ONE_X + 150, ONE_Y + 100,
-                    "half of the move is three quarters of each", want=MIDWAY)
+                    "half of the move is three quarters of the window",
+                    want=MIDWAY)
 
         compositor.ok("animation_clock %d" % (DURATION * 2))
         image = frame(compositor)
