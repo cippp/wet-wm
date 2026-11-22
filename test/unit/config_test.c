@@ -617,6 +617,54 @@ static void test_opacity_modes(void) {
 	CHECK("a later 0 is no mode", config.opacity_mode == OPACITY_MODE_NONE);
 }
 
+/* `animations[open] = 0` is the open animation and nothing else: the file that
+ * names one of them leaves the rest on `animations`, which is the line a session
+ * writes when it wants the windows to appear at once and everything else to
+ * slide. `animation_set[]` is what says which is which — a kind the file did not
+ * name is 0 there and takes the shared number, and one it named 0 is 0. */
+static void test_animation_overrides(void) {
+	char err[256];
+	struct config config;
+
+	if (!parse("animations = 200\nanimations[open] = 0\n", &config, err,
+			sizeof(err), NULL)) {
+		fprintf(stderr, "config: one animation named: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the shared number is the file's", config.animations_ms == 200);
+	CHECK("the animation the file named is 0 and set",
+			config.animation_set[ANIMATION_OPEN]
+				&& config.animation_ms[ANIMATION_OPEN] == 0);
+	CHECK("the ones it did not name are not set",
+			!config.animation_set[ANIMATION_SLIDE]
+				&& !config.animation_set[ANIMATION_FOCUS]
+				&& !config.animation_set[ANIMATION_CLOSE]);
+
+	if (!parse("animations = 200\nanimations[slide] = 150\n", &config, err,
+			sizeof(err), NULL)) {
+		fprintf(stderr, "config: a longer animation: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("a named animation keeps its own number",
+			config.animation_ms[ANIMATION_SLIDE] == 150
+				&& config.animations_ms == 200);
+
+	// The other way round: the per-kind line first and the shared one after it
+	// do not overwrite it, because what the file named is the file's answer
+	if (!parse("animations[open] = 0\nanimations = 200\n", &config, err,
+			sizeof(err), NULL)) {
+		fprintf(stderr, "config: the shared line after the named one: %s\n",
+			err);
+		failures++;
+		return;
+	}
+	CHECK("the shared line does not overwrite a named animation",
+			config.animations_ms == 200
+				&& config.animation_ms[ANIMATION_OPEN] == 0);
+}
+
 static void test_dump_round_trip(void) {
 	const char *text =
 		"gaps = 8\n"
@@ -1106,6 +1154,7 @@ int main(void) {
 	test_namespaces();
 	test_map_form();
 	test_opacity_modes();
+	test_animation_overrides();
 	test_dump_round_trip();
 	test_location();
 	test_inline_entries();

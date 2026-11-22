@@ -30,6 +30,14 @@ backdrop (green 77), because one is coming down from whole and the other up from
 `opacity_unfocused`, and at the end they have swapped (green 0 and 153). A
 dimming on a clock of its own would be at one end or the other.
 
+A fourth run is `reload` in the middle of a ramp: the file is read again — the
+same file, so nothing it asks for changes — and both rings are still half way
+where they were, not at an end and not back at the start. A reload that reset the
+strength would put one ring in the focus colour and the other in the unfocused one
+on the frame it happened; a reload that restarted the ramp from its own beginning
+would put them both back at the colour they had when the focus moved. What the
+same clock shows after it is the ramp that was already running.
+
 The third run is also what catches the ramp that would not turn round: the
 window that mapped first loses the focus while it is still fading in, and a
 `client_opacity_focus()` that skipped a ramp already running towards another
@@ -211,6 +219,35 @@ def dim(compositor):
                                "at the end: %r" % (end[focused],))
 
 
+def reloaded(compositor):
+    """`reload` mid-ramp: the rings keep walking, from where they were."""
+    focused = rings(compositor).index(FOCUSED)
+    compositor.ok("focus %d" % (3 - focused_id(compositor)))
+    compositor.ok("animation_clock %d" % (REST_CLOCK + DURATION // 2))
+    compositor.ok("settle")
+    for got, which in zip(rings(compositor), ("master", "stack")):
+        check(got, HALF, "the %s's ring half way, before the reload" % which)
+
+    compositor.ok("reload")
+    # The same clock as before the reload: a ramp that restarted or reset shows
+    # an end here, because a jump does not need the clock to move
+    compositor.ok("animation_clock %d" % (REST_CLOCK + DURATION // 2))
+    compositor.ok("settle")
+    for got, which in zip(rings(compositor), ("master", "stack")):
+        check(got, HALF, "the %s's ring half way, after the reload" % which)
+
+    # And still on the clock it started on: the end is the frame it always was
+    compositor.ok("animation_clock %d" % (REST_CLOCK + DURATION))
+    compositor.ok("settle")
+    want = [None, None]
+    want[focused] = UNFOCUSED
+    want[1 - focused] = FOCUSED
+    for got, expected, which in zip(rings(compositor), want,
+                                    ("master", "stack")):
+        check(got, expected,
+              "the %s's ring at the end, after a reload in the middle" % which)
+
+
 def main():
     status = run("animations = 0\nanimations[focus] = %d\n" % DURATION, fade)
     if status != 0:
@@ -220,6 +257,10 @@ def main():
         return status
     status = run("transparency = 1\nopacity_unfocused = 40\nanimations = 0\n"
                  "animations[focus] = %d\n" % DURATION, dim)
+    if status != 0:
+        return status
+    status = run("animations = 0\nanimations[focus] = %d\n" % DURATION,
+                 reloaded)
     if status != 0:
         return status
     print("focus_fade: the ring's colour walks to the window that has the "
