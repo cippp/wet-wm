@@ -334,6 +334,11 @@ void notify_show(struct wm *wm, const char *text,
 		return;
 	}
 	wlr_buffer_drop(buffer);
+	// The plate's corners are the windows': one `radius` for everything the
+	// compositor draws, or a rounded window next to a square toast
+	if (!corner_radii_is_empty(wm->corner_radii)) {
+		wlr_scene_buffer_set_corner_radii(scene_buffer, wm->corner_radii);
+	}
 	wm->notify.tree = tree;
 	struct wlr_box box;
 	if (notify_box(wm, &box)) {

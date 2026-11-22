@@ -189,6 +189,9 @@ static void test_every_key(void) {
 		"bar = firefox kitty  gimp caja\n"
 		"icon_size = 32\n"
 		"bar_position = left\n"
+		/* A plate a picture shows through, and a margin that counts as the bar */
+		"bar_color = #1d202180\n"
+		"bar_hover = 5\n"
 		"icon_theme = Papirus\n"
 		"notify_sound_command = pw-play\n"
 		/* The one value here that is prose: a pattern takes a family with a
@@ -270,6 +273,8 @@ static void test_every_key(void) {
 			&& strcmp(config.bar.name[3], "caja") == 0);
 	CHECK("icon_size", config.icon_size == 32);
 	CHECK("bar_position", config.bar_position == BAR_POSITION_LEFT);
+	CHECK("bar_color, alpha and all", config.bar_color == 0x801d2021);
+	CHECK("bar_hover", config.bar_hover == 5);
 	CHECK("notify_sound_command",
 			strcmp(config.notify_sound_command, "pw-play") == 0);
 	CHECK("font, spaces and all", strcmp(config.font,
@@ -306,6 +311,10 @@ static void test_every_key(void) {
 	 * none, and the edge and the icon size are there for the file that asks */
 	CHECK("the default bar", plain.bar.count == 0 && plain.icon_size == 24
 			&& plain.bar_position == BAR_POSITION_BOTTOM);
+	/* The plate this compositor always drew, and a bar a person hits exactly:
+	 * the margin is opt-in, so a file that says nothing is the bar of before */
+	CHECK("the default plate", plain.bar_color == 0xff1d2021
+			&& plain.bar_hover == 0);
 	CHECK("exec", config.autostart_count == 1
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
@@ -604,6 +613,8 @@ static void test_dump_round_trip(void) {
 		"bar = firefox  kitty gimp\n"
 		"icon_size = 30\n"
 		"bar_position = top\n"
+		"bar_color = #1d202180\n"
+		"bar_hover = 5\n"
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
 		"font = DejaVu Sans Mono:style=Bold:size=12\n"
@@ -654,6 +665,10 @@ static void test_dump_round_trip(void) {
 			&& strstr(dumped, "bar = firefox kitty gimp\n") != NULL);
 	CHECK("the edge is dumped as its word", dumped != NULL
 			&& strstr(dumped, "bar_position = top\n") != NULL);
+	CHECK("a translucent bar plate is dumped with its alpha", dumped != NULL
+			&& strstr(dumped, "bar_color = #1d202180\n") != NULL);
+	CHECK("the margin is dumped as a number", dumped != NULL
+			&& strstr(dumped, "bar_hover = 5\n") != NULL);
 
 	struct config again;
 	err[0] = '\0';

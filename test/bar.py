@@ -38,8 +38,9 @@ CLIENT = os.path.abspath(sys.argv[2])
 
 WIDTH, HEIGHT = 800, 600
 ICON = 24
-PADDING = ICON // 4
+PADDING = ICON // 8
 THICKNESS = ICON + 2 * PADDING
+HOVER = 5
 NAME = "wetbar"
 SECOND = "wetbar2"
 
@@ -91,7 +92,7 @@ def data_home():
     return home
 
 
-def config(edge, with_bar=True, animations=0, names=None):
+def config(edge, with_bar=True, animations=0, names=None, extra=""):
     text = ("animations = %d\n"
             "background = #000000\n"
             "gaps = 0\n"
@@ -104,6 +105,7 @@ def config(edge, with_bar=True, animations=0, names=None):
         text += "bar = %s\n" % " ".join(names if names else [NAME])
         if edge is not None:
             text += "bar_position = %s\n" % edge
+        text += extra
     return text
 
 
@@ -155,11 +157,11 @@ def far_end(edge):
     return (centre(edge)[0], HEIGHT - 5)
 
 
-def run(edge, body, with_bar=True, animations=0, names=None):
+def run(edge, body, with_bar=True, animations=0, names=None, extra=""):
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
-        file.write(config(edge, with_bar, animations, names))
+        file.write(config(edge, with_bar, animations, names, extra))
     os.environ["WET_CONFIG"] = path
     try:
         with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
@@ -306,6 +308,66 @@ def slide(compositor):
                    want=PICTURE)
 
 
+def hover_margin(compositor):
+    """`bar_hover`: the margin around the plate counts as the bar.
+
+    A window covers the screen, so the bar is away; the pointer a few pixels
+    outside the plate — over the window, in the margin — brings it back, and a
+    few pixels further out does not. Without the key both presses are the same
+    press, which is what the run below the margin is for.
+    """
+    compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
+                  % (CLIENT, WIDTH, HEIGHT))
+    compositor.ok("wait_mapped 1")
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "the bar starts away, under the window", want=(0, 0, 255))
+    inside = (WIDTH // 2, HEIGHT - THICKNESS - (HOVER - 2))
+    compositor.ok("pointer_motion %d %d" % inside)
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "the margin brings the bar out", want=PICTURE)
+    outside = (WIDTH // 2, HEIGHT - THICKNESS - (HOVER + 3))
+    compositor.ok("pointer_motion %d %d" % outside)
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "past the margin it goes away", want=(0, 0, 255))
+
+
+def no_margin(compositor):
+    """The same pixel with no `bar_hover` line: the plate is the whole bar."""
+    compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
+                  % (CLIENT, WIDTH, HEIGHT))
+    compositor.ok("wait_mapped 1")
+    compositor.ok("pointer_motion %d %d"
+                  % (WIDTH // 2, HEIGHT - THICKNESS - (HOVER - 2)))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "with no margin the plate is the bar", want=(0, 0, 255))
+
+
+def plate_radius(compositor):
+    """`radius`: the plate's corners are the windows', not square ones.
+
+    A pixel just inside the plate's corner is the background with a radius and
+    plate without one, and the middle of the same edge stays plate either way.
+    """
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    left = WIDTH // 2 - THICKNESS // 2
+    top = HEIGHT - THICKNESS
+    fx.check_pixel(frame, left + 1, top + 1,
+                   "the plate's corner is cut round", want=(0, 0, 0))
+    fx.check_pixel(frame, left + 1, top + THICKNESS // 2,
+                   "and its edge is plate", want=PLATE)
+
+
 def main():
     home = data_home()
     previous = {name: os.environ.get(name)
@@ -330,6 +392,15 @@ def main():
         if status != 0:
             return status
         status = run("bottom", slide, animations=200)
+        if status != 0:
+            return status
+        status = run("bottom", hover_margin, extra="bar_hover = %d\n" % HOVER)
+        if status != 0:
+            return status
+        status = run("bottom", no_margin)
+        if status != 0:
+            return status
+        status = run("bottom", plate_radius, extra="radius = 8\n")
         if status != 0:
             return status
     finally:

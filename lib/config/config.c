@@ -228,6 +228,16 @@ static const struct key keys[] = {
 	{ "bar_position", KEY_BAR_EDGE, offsetof(struct config, bar_position), 0, 0,
 			0, BAR_POSITION_BOTTOM, 0,
 			"bar_position = <bottom|top|left|right>", false, true },
+	// The plate the icons are drawn on. Dark and nearly opaque, because a
+	// launcher sits over a window; the alpha is the way to a plate that is only
+	// a tint, and `00000020` is "the icons, and nothing around them"
+	{ "bar_color", KEY_COLOR, offsetof(struct config, bar_color), 0, 0, 0,
+			0xff1d2021, 0, "bar_color = <#RRGGBB[AA]>", false, true },
+	// The margin around the plate that counts as the bar: the pointer in it is
+	// on the bar, the window over it is a window over the bar. The plate is the
+	// bar without it, so 0 is a bar a person has to hit exactly
+	{ "bar_hover", KEY_INT, offsetof(struct config, bar_hover), 0, 0, 64, 0, 0,
+			"bar_hover = <px 0..64 around the plate>", false, true },
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
 			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
 			"cursor_theme = <name, a word>", false, true },

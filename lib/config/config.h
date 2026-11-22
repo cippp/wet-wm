@@ -237,7 +237,7 @@ enum layout {
 };
 /* How many settings the key table declares. Only the parallel `origin` array
  * below is sized by it: the table is the count, and a row is one setting. */
-#define CONFIG_KEY_MAX 61
+#define CONFIG_KEY_MAX 63
 
 /* Where each value came from: the line in the file or the entry in the env
  * string, 0 when nothing named it and the compiled default stands. The dump
@@ -364,6 +364,15 @@ struct config {
 	struct bar_list bar;
 	int icon_size;
 	enum bar_position bar_position;
+	// The plate's colour, `#RRGGBBAA`. A launcher sits over a window, so it is
+	// dark and nearly opaque by default; the alpha is how a person says "only
+	// the icons": `bar_color = 00000020` is a plate a picture shows through
+	uint32_t bar_color;
+	// Px of margin around the plate that count as the bar: what brings it out,
+	// what a window has to cover to push it away, and what a press at its edge
+	// stops at. 0 is the plate's own box, which is what the bar had before the
+	// margin existed
+	int bar_hover;
 	// The shadow's colour, and the colour it takes when its window has the
 	// focus: 0xRRGGBB, like every other colour in the file
 	uint32_t shadow_color;

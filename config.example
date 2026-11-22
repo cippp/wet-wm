@@ -172,9 +172,24 @@ titlebar = float
 # The size of a resting icon in px, 8..96, default 24. The plate is that much
 # plus the bar's own padding thick, and as long as the icons and their padding —
 # it grows with the list rather than stretching across the screen — and the icon
-# under the pointer grows past it while the bar is open. 0 is not an icon: it is
+# under the pointer grows past it while the bar is open. The padding is
+# `icon_size / 8`, or more if `radius` needs it: a corner radius the plate does
+# not have room for would cut into the icon's own corner. 0 is not an icon: it is
 # a value the parser refuses.
 icon_size = 24
+
+# The plate's colour, `#RRGGBB[AA]`, default `#1d2021`. A launcher sits over a
+# window, so the default is dark and nearly opaque; the alpha is how a person
+# says "only the icons" — `bar_color = 00000020` is a plate a picture shows
+# through. Its corners are the windows' (`radius`).
+# bar_color = #1d2021
+
+# Px of margin around the plate that counts as the bar, 0..64, default 0. That
+# one box is what the pointer on the bar means and what a window has to cover to
+# push it away: a bar with a margin is easier to summon and does not appear from
+# one place while hiding at another. 0 is the plate itself, which is what the bar
+# was before the margin existed.
+# bar_hover = 5
 
 # The edge the bar stands on: `bottom` (the default), `top`, `left` or `right`.
 # The bar is out while nothing covers it; a window that lands on its strip

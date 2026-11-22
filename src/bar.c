@@ -15,12 +15,6 @@
 #include "desktop/desktop.h"
 #include "icon/icon.h"
 
-/* The plate the icons are drawn on. A launcher sits over a window, so it is dark
- * and nearly opaque: what is under it shows as a tint, not as a picture. Not a
- * config key — the title bar takes its colour from the ring, and this one has no
- * ring to take it from; if it ever wants one, it is a `bar_color`. */
-#define BAR_PLATE_COLOR 0xff1d2021
-
 /* The icon's pixels as a buffer the scene can sample, in the layout `lib/icon`
  * writes: premultiplied ARGB8888 with the rows packed. One per name, locked by
  * every output's node, so one decoding feeds the whole session. */
@@ -67,8 +61,32 @@ static struct wlr_buffer *bar_image_create(struct icon_image *icon) {
 	return &image->base;
 }
 
+/* The widest of the plate's four radii: `radius` sets all four, and
+ * `corner_radii` can set them apart, and the padding is one number */
+static int bar_radius(const struct wm *wm) {
+	int radius = wm->corner_radii.top_left;
+	if (wm->corner_radii.top_right > radius) {
+		radius = wm->corner_radii.top_right;
+	}
+	if (wm->corner_radii.bottom_right > radius) {
+		radius = wm->corner_radii.bottom_right;
+	}
+	if (wm->corner_radii.bottom_left > radius) {
+		radius = wm->corner_radii.bottom_left;
+	}
+	return radius;
+}
+
+/* The space between an icon and the plate's edge: a share of the icon, so the
+ * plate grows with what it holds — and never less than a rounded corner eats.
+ * The plate's corner is an arc of radius r centred r in from both edges, so the
+ * nearest point of the arc to the corner is `r * (1 - 1/sqrt(2))` away from it:
+ * a corner inset by less than that falls outside the plate, and the icon under a
+ * plate with a corner radius looks like it slipped off the plate */
 int bar_padding(const struct wm *wm) {
-	return wm->config.icon_size / 4;
+	int padding = wm->config.icon_size / 8;
+	int needed = (bar_radius(wm) * 2929 + 9999) / 10000;
+	return needed > padding ? needed : padding;
 }
 
 static bool bar_vertical(const struct wm *wm) {
@@ -195,6 +213,24 @@ void bar_output_remove(struct output *output) {
 	}
 }
 
+/* The plate grown by `bar_hover`: the box the bar answers for. Both questions
+ * the bar asks — is the pointer on it, does a window cover it — are about this
+ * one box, so a margin is a bar that is easier to summon and to push away, and
+ * never a bar that appears from one place and hides at another. The plate stays
+ * the drawn part */
+static void bar_zone_box(const struct wm *wm, const struct output *output,
+		struct wlr_box *out) {
+	bar_plate_box(wm, output, out);
+	int hover = wm->config.bar_hover;
+	if (hover <= 0) {
+		return;
+	}
+	out->x -= hover;
+	out->y -= hover;
+	out->width += 2 * hover;
+	out->height += 2 * hover;
+}
+
 /* The pointer is in the strip the bar stands in, on any screen: that is what
  * brings it out, and what keeps a window from pushing it away while a person is
  * reaching for an icon. The zone is the plate's resting box, so a bar that is
@@ -205,9 +241,9 @@ static bool bar_pointer_on(struct wm *wm) {
 		if (output->bar_tree == NULL) {
 			continue;
 		}
-		struct wlr_box plate;
-		bar_plate_box(wm, output, &plate);
-		if (wlr_box_contains_point(&plate, wm->pointer_x, wm->pointer_y)) {
+		struct wlr_box zone;
+		bar_zone_box(wm, output, &zone);
+		if (wlr_box_contains_point(&zone, wm->pointer_x, wm->pointer_y)) {
 			return true;
 		}
 	}
@@ -229,10 +265,10 @@ static bool bar_window_on(struct wm *wm) {
 			if (output->bar_tree == NULL) {
 				continue;
 			}
-			struct wlr_box plate;
-			bar_plate_box(wm, output, &plate);
+			struct wlr_box zone;
+			bar_zone_box(wm, output, &zone);
 			struct wlr_box overlap;
-			if (wlr_box_intersection(&overlap, &client_box, &plate)) {
+			if (wlr_box_intersection(&overlap, &client_box, &zone)) {
 				return true;
 			}
 		}
@@ -338,16 +374,18 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 		return false;
 	}
 	output->bar_tree = tree;
-	const float color[4] = {
-		((BAR_PLATE_COLOR >> 16) & 0xff) / 255.0f,
-		((BAR_PLATE_COLOR >> 8) & 0xff) / 255.0f,
-		(BAR_PLATE_COLOR & 0xff) / 255.0f,
-		((BAR_PLATE_COLOR >> 24) & 0xff) / 255.0f,
-	};
+	float color[4];
+	color_rgba(wm->config.bar_color, color);
 	output->bar_plate = wlr_scene_rect_create(tree, 0, 0, color);
 	if (output->bar_plate == NULL) {
 		bar_output_remove(output);
 		return false;
+	}
+	// The plate's corners are the windows': one `radius` for everything the
+	// compositor draws, or a rounded window next to a square plate
+	if (!corner_radii_is_empty(wm->corner_radii)) {
+		wlr_scene_rect_set_corner_radii(output->bar_plate,
+				wm->corner_radii);
 	}
 	for (int i = 0; i < wm->bar.count; i++) {
 		// A name whose picture the theme does not have keeps its slot: the
@@ -508,9 +546,9 @@ bool bar_click(struct wm *wm, double x, double y) {
 		if (output->wlr_output != wlr_output || output->bar_tree == NULL) {
 			continue;
 		}
-		struct wlr_box plate;
-		bar_plate_box(wm, output, &plate);
-		if (!wlr_box_contains_point(&plate, x, y)) {
+		struct wlr_box zone;
+		bar_zone_box(wm, output, &zone);
+		if (!wlr_box_contains_point(&zone, x, y)) {
 			return false;
 		}
 		for (int i = 0; i < wm->bar.count; i++) {
