@@ -48,6 +48,11 @@ void bar_output_remove(struct output *output);
 /* Place the plate and the icons again: the output moved, or its box changed */
 void bar_output_place(struct wm *wm, struct output *output);
 
+/* One frame of the slide: what the pointer and the windows say the bar should be
+ * doing, and how far it has gone. True while it is still moving, which is what
+ * asks for the next frame. */
+bool bar_update(struct wm *wm);
+
 /* Put the bar above the windows. The trees are made before the first client, and
  * the scene draws in insertion order, so every restack has to say this again. */
 void bar_raise(struct wm *wm);

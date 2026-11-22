@@ -122,6 +122,8 @@ enum animation_kind {
 	ANIMATION_CLOSE,
 	ANIMATION_SLIDE,
 	ANIMATION_FOCUS,
+	// The launcher bar sliding in and out at its edge
+	ANIMATION_BAR,
 	ANIMATION_COUNT,
 };
 

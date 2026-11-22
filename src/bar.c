@@ -177,6 +177,117 @@ void bar_output_remove(struct output *output) {
 	}
 }
 
+/* The pointer is in the strip the bar stands in, on any screen: that is what
+ * brings it out, and what keeps a window from pushing it away while a person is
+ * reaching for an icon. The zone is the plate's resting box, so a bar that is
+ * slid out is summoned from where it will be, not from where it is */
+static bool bar_pointer_on(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->bar_tree == NULL) {
+			continue;
+		}
+		struct wlr_box plate;
+		bar_plate_box(wm, output, &plate);
+		if (wlr_box_contains_point(&plate, wm->pointer_x, wm->pointer_y)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* A window that covers the bar's strip: the bar goes away rather than drawing
+ * over what a person is reading. Only when the pointer is not on the bar — the
+ * two rules in that order are the whole of what "auto-hide" is here */
+static bool bar_window_on(struct wm *wm) {
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client_visible(wm, client)) {
+			continue;
+		}
+		struct wlr_box client_box = client_frame_box(client);
+		struct output *output;
+		wl_list_for_each(output, &wm->outputs, link) {
+			if (output->bar_tree == NULL) {
+				continue;
+			}
+			struct wlr_box plate;
+			bar_plate_box(wm, output, &plate);
+			struct wlr_box overlap;
+			if (wlr_box_intersection(&overlap, &client_box, &plate)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/* The bar pushed out of the screen by `(1 - progress)` of its thickness: the
+ * slide is the tree's position, so the icons and the plate move together and no
+ * node's own place is touched */
+static void bar_offset_apply(struct wm *wm, struct output *output) {
+	if (output->bar_tree == NULL) {
+		return;
+	}
+	double hidden = 1.0 - wm->bar.progress;
+	int distance = (int)(hidden * (wm->config.icon_size + 2 * bar_padding(wm))
+		+ 0.5);
+	int dx = 0, dy = 0;
+	switch (wm->config.bar_position) {
+	case BAR_POSITION_BOTTOM:
+		dy = distance;
+		break;
+	case BAR_POSITION_TOP:
+		dy = -distance;
+		break;
+	case BAR_POSITION_LEFT:
+		dx = -distance;
+		break;
+	case BAR_POSITION_RIGHT:
+		dx = distance;
+		break;
+	}
+	wlr_scene_node_set_position(&output->bar_tree->node, dx, dy);
+	wlr_scene_node_set_enabled(&output->bar_tree->node, wm->bar.progress > 0);
+}
+
+/* One frame of the bar's slide. The target is read from the pointer and from the
+ * windows every frame rather than kept as events, because the two answers are
+ * cheap and a missed event is a bar stuck out or stuck away. Returns whether the
+ * slide still has somewhere to go. */
+bool bar_update(struct wm *wm) {
+	if (wm->bar.count == 0) {
+		return false;
+	}
+	double target = bar_pointer_on(wm) || !bar_window_on(wm) ? 1.0 : 0.0;
+	if (target != wm->bar.target) {
+		wm->bar.target = target;
+		wm->bar.from = wm->bar.progress;
+		wm->bar.since = animation_now(wm);
+	}
+	int duration = wm->animation_ms[ANIMATION_BAR];
+	double progress = wm->bar.target;
+	if (duration > 0) {
+		double t = (double)(animation_now(wm) - wm->bar.since) / duration;
+		if (t < 0) {
+			t = 0;
+		} else if (t > 1) {
+			t = 1;
+		}
+		// The clock's ease-out cubic, the curve the other animations use
+		double curve = 1 - (1 - t) * (1 - t) * (1 - t);
+		progress = wm->bar.from + (wm->bar.target - wm->bar.from) * curve;
+	}
+	if (progress != wm->bar.progress) {
+		wm->bar.progress = progress;
+		struct output *output;
+		wl_list_for_each(output, &wm->outputs, link) {
+			bar_offset_apply(wm, output);
+		}
+	}
+	return wm->bar.progress != wm->bar.target;
+}
+
 void bar_raise(struct wm *wm) {
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
@@ -234,6 +345,7 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 		}
 	}
 	bar_output_place(wm, output);
+	bar_offset_apply(wm, output);
 	bar_raise(wm);
 	return true;
 }
@@ -349,8 +461,13 @@ void bar_start(struct wm *wm) {
 		icon_theme_fini(&theme);
 	}
 	// Counted last: the outputs that are already on draw the bar they see, and
-	// the ones that come later find it here
+	// the ones that come later find it here. A bar starts out: the pointer is
+	// at its edge or it is not, and the next frame says so
 	wm->bar.count = wm->config.bar.count;
+	wm->bar.progress = 0;
+	wm->bar.target = 0;
+	wm->bar.from = 0;
+	wm->bar.since = animation_now(wm);
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
 		bar_output_add(wm, output);
@@ -358,7 +475,9 @@ void bar_start(struct wm *wm) {
 }
 
 bool bar_click(struct wm *wm, double x, double y) {
-	if (wm->bar.count == 0) {
+	// A bar on its way in or out is not a thing to press: the press waits for
+	// the next one, rather than starting whatever the icon is sliding away from
+	if (wm->bar.count == 0 || wm->bar.progress < 1.0) {
 		return false;
 	}
 	struct wlr_output *wlr_output = wlr_output_layout_output_at(

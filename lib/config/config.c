@@ -1297,6 +1297,7 @@ static const char *const animation_names[ANIMATION_COUNT] = {
 	[ANIMATION_CLOSE] = "close",
 	[ANIMATION_SLIDE] = "slide",
 	[ANIMATION_FOCUS] = "focus",
+	[ANIMATION_BAR] = "bar",
 };
 
 const char *config_animation_name(enum animation_kind kind) {

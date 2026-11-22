@@ -175,9 +175,12 @@ titlebar = float
 icon_size = 24
 
 # The edge the bar stands on: `bottom` (the default), `top`, `left` or `right`.
-# It appears when the pointer reaches that edge and hides when the pointer
-# leaves, and it lies over the windows rather than taking space from them: the
-# tiling is the whole output either way.
+# The bar is out while nothing covers it; a window that lands on its strip
+# pushes it out of the screen, and it comes back when the window goes. The
+# pointer on the strip wins over the window — a bar that slid away from under a
+# cursor reaching for an icon would be a bar that is hard to use — and it slides
+# out over `animations[bar]` rather than jumping. It lies over the windows rather
+# than taking space from them: the tiling is the whole output either way.
 # bar_position = bottom
 
 # dwl's smart border, 1 or 0, default the file's 1. The only tiled window on an
@@ -280,11 +283,14 @@ animations = 200
 focus_transition = mix
 
 # The same duration is every animation the WM starts: `open` (the fade in),
-# `close` (the fade out), `slide` (a window the layout gives a new box) and
-# `focus` (everything the focus moves: the ring's colour and the theater mode's
-# dimming, which is one transition and so one duration). One of them takes its own line, and only that one: everything else goes
-# on following `animations`, wherever in the file that line is.
+# `close` (the fade out), `slide` (a window the layout gives a new box), `focus`
+# (everything the focus moves: the ring's colour and the theater mode's dimming,
+# which is one transition and so one duration) and `bar` (the launcher sliding
+# out of its edge, and back in). One of them takes its own line, and only that
+# one: everything else goes on following `animations`, wherever in the file that
+# line is.
 # animations[slide] = 0
+# animations[bar] = 120
 
 # A name for a workspace. The number is the key; the name is what a person
 # calls it (it is what `workspace` replies, and what a status bar would show).

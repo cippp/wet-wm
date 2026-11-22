@@ -89,14 +89,15 @@ def data_home():
     return home
 
 
-def config(edge, with_bar=True):
-    text = ("background = #000000\n"
+def config(edge, with_bar=True, animations=0):
+    text = ("animations = %d\n"
+            "background = #000000\n"
             "gaps = 0\n"
             "border = 0\n"
             "titlebar = none\n"
             "smart_border = 0\n"
             "icon_theme = hicolor\n"
-            "icon_size = %d\n" % ICON)
+            "icon_size = %d\n" % (animations, ICON))
     if with_bar:
         text += "bar = %s\n" % NAME
         if edge is not None:
@@ -136,11 +137,11 @@ def rim(edge):
     return (WIDTH - THICKNESS + 1, HEIGHT // 2)
 
 
-def run(edge, body, with_bar=True):
+def run(edge, body, with_bar=True, animations=0):
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
-        file.write(config(edge, with_bar))
+        file.write(config(edge, with_bar, animations))
     os.environ["WET_CONFIG"] = path
     try:
         with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
@@ -153,6 +154,9 @@ def run(edge, body, with_bar=True):
 
 def edges(edge):
     def body(compositor):
+        # The bar is out when the pointer is at its edge: nothing else brings it
+        compositor.ok("pointer_motion %d %d" % centre(edge))
+        compositor.ok("settle")
         frame = compositor.dump("-")
         fx.check_pixel(frame, *centre(edge), "%s: the icon's place" % edge,
                        want=PICTURE)
@@ -165,6 +169,8 @@ def edges(edge):
 
 
 def no_bar(compositor):
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    compositor.ok("settle")
     frame = compositor.dump("-")
     fx.check_pixel(frame, *centre("bottom"), "no bar line: no plate", want=(0, 0, 0))
     compositor.ok("pointer_press %d %d left" % centre("bottom"))
@@ -174,11 +180,27 @@ def no_bar(compositor):
 
 
 def over_a_window(compositor):
-    # A window that covers the screen, and the bar still reads from the frame:
-    # the bar is not in the tiling and is drawn above it
+    # Nothing is over the bar and the pointer is nowhere near the edge: the bar
+    # is out, which is what "hidden when a window lands on it" means — it is not
+    # a bar that is always away until it is poked
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "with nothing over it the bar is out", want=PICTURE)
+    # A window that covers the screen with the pointer away from the edge: the
+    # bar is not out, and the window is what the pixels show
     compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
                   % (CLIENT, WIDTH, HEIGHT))
     compositor.ok("wait_mapped 1")
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "a window over a hidden bar is what is drawn",
+                   want=(0, 0, 255))
+    # The pointer at the edge brings it out, over the window: the hover wins
+    # over the window that landed on it
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
     compositor.ok("settle")
     frame = compositor.dump("-")
     fx.check_pixel(frame, *centre("bottom"),
@@ -188,6 +210,49 @@ def over_a_window(compositor):
     # The click starts the entry, which maps a second window
     compositor.ok("pointer_press %d %d left" % centre("bottom"))
     compositor.wait_mapped(2)
+    # And the pointer leaving puts it away again, with the window whole
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "the bar goes away when the pointer leaves", want=(0, 0, 255))
+
+
+def slide(compositor):
+    """`animations[bar]`: the plate comes out of the edge, rather than appearing.
+
+    The clock is pinned, so the frames are named ones: at half of the slide the
+    plate has moved half way out of the screen, and the frame before it has not
+    moved at all — the pixels of the strip the plate will cover are the
+    background until it gets there.
+    """
+    compositor.ok("animation_clock 1000")
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "a bar starts out, not shown", want=(0, 0, 0))
+    # The pointer at the edge starts the slide, at clock 1000
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    compositor.ok("settle")
+    compositor.ok("animation_clock 1100")
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    # Ease-out cubic at half way is 0.875 out: 4.5 px of the 36 px plate, so
+    # the plate's first rows are still the background, and the icon has moved
+    # down by the same 4.5 px — the row it starts on is plate, not picture
+    top = (WIDTH // 2, HEIGHT - THICKNESS + 2)
+    icon_top = (WIDTH // 2, HEIGHT - THICKNESS + PADDING + 1)
+    fx.check_pixel(frame, *top, "half way, the plate has not arrived yet",
+                   want=(0, 0, 0))
+    fx.check_pixel(frame, *icon_top,
+                   "half way, the icon has moved down with it", want=PLATE)
+    compositor.ok("animation_clock 1200")
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *top, "at the end the plate is where it stands",
+                   want=PLATE)
+    fx.check_pixel(frame, *icon_top, "and the icon is back on its row",
+                   want=PICTURE)
 
 
 def main():
@@ -205,6 +270,9 @@ def main():
         if status != 0:
             return status
         status = run("bottom", over_a_window)
+        if status != 0:
+            return status
+        status = run("bottom", slide, animations=200)
         if status != 0:
             return status
     finally:

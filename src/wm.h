@@ -731,6 +731,11 @@ struct wm {
 		struct desktop_entry entry[BAR_ENTRIES];
 		struct wlr_buffer *image[BAR_ENTRIES];
 		int count;
+		// How much of the bar is out: 1 is fully shown, 0 is out of the
+		// screen. `target` is where it is going, `from` what it was when the
+		// target changed, and `since` the clock at that moment
+		double progress, target, from;
+		int64_t since;
 	} bar;
 	// The WM's own message on screen: a plate of ours with the text in it, above
 	// everything, for `notify_timeout` ms. One at a time
