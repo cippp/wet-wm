@@ -76,30 +76,13 @@ static bool bar_vertical(const struct wm *wm) {
 		|| wm->config.bar_position == BAR_POSITION_RIGHT;
 }
 
-/* The plate, in layout coordinates: the whole of the edge the bar stands on, and
- * `icon_size` plus the padding thick across it */
-static void bar_plate_box(const struct wm *wm, const struct output *output,
-		struct wlr_box *out) {
-	int thickness = wm->config.icon_size + 2 * bar_padding(wm);
-	*out = output->box;
-	if (bar_vertical(wm)) {
-		out->width = thickness;
-		if (wm->config.bar_position == BAR_POSITION_RIGHT) {
-			out->x = output->box.x + output->box.width - thickness;
-		}
-	} else {
-		out->height = thickness;
-		if (wm->config.bar_position == BAR_POSITION_BOTTOM) {
-			out->y = output->box.y + output->box.height - thickness;
-		}
-	}
-}
-
-/* Where the icons run: the first one's offset along the plate, and the distance
- * between two. A list too long for the edge closes the gap rather than leaving
- * icons outside the screen — the spacing is what gives, and the icon size does
- * not, because a smaller icon is a bar that says the wrong thing */
-static void bar_run(const struct wm *wm, int along, int *first, int *step) {
+/* Where the icons run: the first one's offset along the edge, the distance
+ * between two, and how much of the edge the run takes. A list too long for the
+ * edge closes the gap rather than leaving icons outside the screen — the
+ * spacing is what gives, and the icon size does not, because a smaller icon is a
+ * bar that says the wrong thing */
+static void bar_run(const struct wm *wm, int along, int *first, int *step,
+		int *used_out) {
 	int icon = wm->config.icon_size;
 	int gap = icon / 2;
 	int count = wm->bar.count;
@@ -119,23 +102,58 @@ static void bar_run(const struct wm *wm, int along, int *first, int *step) {
 		*step = icon;
 	}
 	*first = (along - used) / 2;
+	if (used_out != NULL) {
+		*used_out = used;
+	}
 }
 
-/* One icon's place, in layout coordinates */
+/* The plate, in layout coordinates: as long as the icons and the padding on
+ * either side of them, and `icon_size` plus the padding thick across it. Not the
+ * whole edge — a bar that changes length with the list is what a launcher is,
+ * and a plate across the screen is wallpaper with icons on it */
+static void bar_plate_box(const struct wm *wm, const struct output *output,
+		struct wlr_box *out) {
+	int thickness = wm->config.icon_size + 2 * bar_padding(wm);
+	int padding = bar_padding(wm);
+	bool vertical = bar_vertical(wm);
+	int along = vertical ? output->box.height : output->box.width;
+	int first = 0, step = 0, used = wm->config.icon_size;
+	bar_run(wm, along, &first, &step, &used);
+	int length = used + 2 * padding;
+	*out = output->box;
+	if (vertical) {
+		out->width = thickness;
+		out->height = length;
+		out->y = output->box.y + first - padding;
+		if (wm->config.bar_position == BAR_POSITION_RIGHT) {
+			out->x = output->box.x + output->box.width - thickness;
+		}
+	} else {
+		out->height = thickness;
+		out->width = length;
+		out->x = output->box.x + first - padding;
+		if (wm->config.bar_position == BAR_POSITION_BOTTOM) {
+			out->y = output->box.y + output->box.height - thickness;
+		}
+	}
+}
+
+/* One icon's place, in layout coordinates: inside the plate, one padding from
+ * its start along the edge */
 static void bar_icon_box(const struct wm *wm, const struct output *output,
 		int index, struct wlr_box *out) {
 	struct wlr_box plate;
 	bar_plate_box(wm, output, &plate);
+	int along = bar_vertical(wm) ? plate.height : plate.width;
 	int first = 0, step = 0;
-	bar_run(wm, bar_vertical(wm) ? plate.height : plate.width, &first, &step);
-	int along = first + index * step;
+	bar_run(wm, along, &first, &step, NULL);
 	int across = bar_padding(wm);
 	int size = wm->config.icon_size;
 	if (bar_vertical(wm)) {
 		out->x = plate.x + across;
-		out->y = plate.y + along;
+		out->y = plate.y + bar_padding(wm) + index * step;
 	} else {
-		out->x = plate.x + along;
+		out->x = plate.x + bar_padding(wm) + index * step;
 		out->y = plate.y + across;
 	}
 	out->width = size;

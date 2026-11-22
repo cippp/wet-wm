@@ -41,6 +41,7 @@ ICON = 24
 PADDING = ICON // 4
 THICKNESS = ICON + 2 * PADDING
 NAME = "wetbar"
+SECOND = "wetbar2"
 
 PLATE = (29, 32, 33)
 PICTURE = (0, 255, 0)
@@ -67,12 +68,13 @@ def data_home():
     home = tempfile.mkdtemp(prefix="wet-bar-")
     apps = os.path.join(home, "applications")
     os.makedirs(apps)
-    with open(os.path.join(apps, NAME + ".desktop"), "w") as file:
-        file.write("[Desktop Entry]\n"
-                   "Type=Application\n"
-                   "Name=Wet Bar\n"
-                   "Exec=%s --size 200x150 --color ff0000\n"
-                   "Icon=%s\n" % (CLIENT, NAME))
+    for name, size in ((NAME, "200x150"), (SECOND, "100x100")):
+        with open(os.path.join(apps, name + ".desktop"), "w") as file:
+            file.write("[Desktop Entry]\n"
+                       "Type=Application\n"
+                       "Name=Wet Bar\n"
+                       "Exec=%s --size %s --color ff0000\n"
+                       "Icon=%s\n" % (CLIENT, size, NAME))
     theme = os.path.join(home, "icons", "hicolor")
     os.makedirs(os.path.join(theme, "24x24", "apps"))
     with open(os.path.join(theme, "index.theme"), "w") as file:
@@ -89,7 +91,7 @@ def data_home():
     return home
 
 
-def config(edge, with_bar=True, animations=0):
+def config(edge, with_bar=True, animations=0, names=None):
     text = ("animations = %d\n"
             "background = #000000\n"
             "gaps = 0\n"
@@ -99,7 +101,7 @@ def config(edge, with_bar=True, animations=0):
             "icon_theme = hicolor\n"
             "icon_size = %d\n" % (animations, ICON))
     if with_bar:
-        text += "bar = %s\n" % NAME
+        text += "bar = %s\n" % " ".join(names if names else [NAME])
         if edge is not None:
             text += "bar_position = %s\n" % edge
     return text
@@ -117,11 +119,12 @@ def centre(edge):
 
 
 def flat(edge):
-    """A pixel of the plate that is not the icon: near the plate's start along
-    the edge, in the middle across it."""
+    """A pixel of the plate that is not the icon: just inside the plate's start
+    along the edge, in the middle across it. The plate is the icon plus the
+    padding either side of it, so that is one pixel into a padding."""
     if edge in ("bottom", "top"):
-        return (4, centre(edge)[1])
-    return (centre(edge)[0], 4)
+        return (WIDTH // 2 - THICKNESS // 2 + 1, centre(edge)[1])
+    return (centre(edge)[0], HEIGHT // 2 - THICKNESS // 2 + 1)
 
 
 def rim(edge):
@@ -137,11 +140,26 @@ def rim(edge):
     return (WIDTH - THICKNESS + 1, HEIGHT // 2)
 
 
-def run(edge, body, with_bar=True, animations=0):
+def corner(edge):
+    """Far along the edge from the plate: the screen's own corner, which a plate
+    as long as the screen would cover."""
+    if edge in ("bottom", "top"):
+        return (4, centre(edge)[1])
+    return (centre(edge)[0], 4)
+
+
+def far_end(edge):
+    """The other end of the edge, past the plate."""
+    if edge in ("bottom", "top"):
+        return (WIDTH - 5, centre(edge)[1])
+    return (centre(edge)[0], HEIGHT - 5)
+
+
+def run(edge, body, with_bar=True, animations=0, names=None):
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
-        file.write(config(edge, with_bar, animations))
+        file.write(config(edge, with_bar, animations, names))
     os.environ["WET_CONFIG"] = path
     try:
         with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
@@ -165,6 +183,10 @@ def edges(edge):
         fx.check_pixel(frame, *rim(edge),
                        "%s: the plate is the icon plus its padding" % edge,
                        want=PLATE)
+        fx.check_pixel(frame, *corner(edge),
+                       "%s: and no longer than them" % edge, want=(0, 0, 0))
+        fx.check_pixel(frame, *far_end(edge),
+                       "%s: at either end" % edge, want=(0, 0, 0))
     return body
 
 
@@ -216,6 +238,35 @@ def over_a_window(compositor):
     frame = compositor.dump("-")
     fx.check_pixel(frame, *centre("bottom"),
                    "the bar goes away when the pointer leaves", want=(0, 0, 255))
+
+
+def plate_grows(compositor):
+    """The plate is as long as the icons, and grows with the list.
+
+    Two icons make the plate wider than one: the pixel at the first icon's left
+    padding is plate in both runs, and the pixel a second icon further out is
+    plate with two names and the background with one.
+    """
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    start = WIDTH // 2 - (2 * ICON + ICON // 2) // 2 - PADDING
+    fx.check_pixel(frame, start + 2, centre("bottom")[1],
+                   "the plate starts a padding before the first icon",
+                   want=PLATE)
+    fx.check_pixel(frame, WIDTH // 2, centre("bottom")[1],
+                   "the gap between two icons is plate",
+                   want=PLATE)
+
+
+def one_icon_plate(compositor):
+    """The same pixels with one name: the plate stops at the icon."""
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    start = WIDTH // 2 - (2 * ICON + ICON // 2) // 2 - PADDING
+    fx.check_pixel(frame, start + 2, centre("bottom")[1],
+                   "with one name the plate stops at the icon", want=(0, 0, 0))
 
 
 def slide(compositor):
@@ -270,6 +321,12 @@ def main():
         if status != 0:
             return status
         status = run("bottom", over_a_window)
+        if status != 0:
+            return status
+        status = run("bottom", plate_grows, names=[NAME, SECOND])
+        if status != 0:
+            return status
+        status = run("bottom", one_icon_plate)
         if status != 0:
             return status
         status = run("bottom", slide, animations=200)
