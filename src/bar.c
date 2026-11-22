@@ -639,22 +639,38 @@ void bar_start(struct wm *wm) {
 	}
 	int line = config_key_line(&wm->config, "bar");
 	char err[DESKTOP_MESSAGE_MAX] = "";
+	// A name with no entry is dropped and the rest of the bar is drawn: one
+	// word typed wrong used to take every other icon with it, and the only
+	// sign was a log line nobody sees when the compositor is started by a
+	// session manager. The entries are kept packed, so the icon, the place and
+	// the click all read the same index
+	int kept = 0;
 	for (int i = 0; i < wm->config.bar.count; i++) {
-		if (!desktop_find(wm->config.bar.name[i], &wm->bar.entry[i], err,
+		if (!desktop_find(wm->config.bar.name[i], &wm->bar.entry[kept], err,
 				sizeof(err))) {
 			// The line, because the list is one line and a name is one
 			// word of it: without the line a person reads the message and
 			// still has to find the line
+			char message[DESKTOP_MESSAGE_MAX + DESKTOP_ID_MAX + 32];
 			if (line > 0) {
-				wlr_log(WLR_ERROR, "wet: line %d: bar = %s: %s", line,
+				snprintf(message, sizeof(message),
+					"line %d: bar = %s: %s", line,
 					wm->config.bar.name[i], err);
 			} else {
-				wlr_log(WLR_ERROR, "wet: bar = %s: %s",
+				snprintf(message, sizeof(message), "bar = %s: %s",
 					wm->config.bar.name[i], err);
 			}
-			wlr_log(WLR_ERROR, "wet: no launcher bar");
-			return;
+			wlr_log(WLR_ERROR, "wet: %s", message);
+			// On screen as well: the bar is drawn without this name,
+			// and nothing else would say which one went
+			notify_show(wm, message, NOTIFY_NORMAL, NULL);
+			continue;
 		}
+		kept++;
+	}
+	if (kept == 0) {
+		wlr_log(WLR_ERROR, "wet: no launcher bar");
+		return;
 	}
 	char theme_name[ICON_THEME_MAX];
 	bar_theme_name(wm, theme_name, sizeof(theme_name));
@@ -663,7 +679,7 @@ void bar_start(struct wm *wm) {
 		wlr_log(WLR_INFO, "wet: no icon theme %s (%s): the bar is boxes",
 			theme_name, err);
 	} else {
-		for (int i = 0; i < wm->config.bar.count; i++) {
+		for (int i = 0; i < kept; i++) {
 			bar_icon_lookup(wm, &theme, i, &wm->bar.image[i]);
 		}
 		icon_theme_fini(&theme);
@@ -671,7 +687,7 @@ void bar_start(struct wm *wm) {
 	// Counted last: the outputs that are already on draw the bar they see, and
 	// the ones that come later find it here. A bar starts out: the pointer is
 	// at its edge or it is not, and the next frame says so
-	wm->bar.count = wm->config.bar.count;
+	wm->bar.count = kept;
 	// Where it belongs, now: a reload is not a slide, and the two questions are
 	// answerable here — the pointer is where it is and the windows are where they
 	// are. Left to the next frame, the bar would be a `progress` of 0 until

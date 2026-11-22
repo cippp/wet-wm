@@ -191,9 +191,11 @@ titlebar = float
 # a click on an icon starts it. A name is a `.desktop` file the desktop installs
 # — `firefox` is `firefox.desktop` under `applications/` in the XDG data
 # directories — so the icon and the command come from the entry, not from this
-# file. A name with no file is an error at startup naming the line: a bar that is
-# silently missing an icon is worse than one that does not start. No line is no
-# bar, and `bar =` (inherited from an include) is how a file turns one off.
+# file. A name with no file is reported at startup — the log line names the line
+# and the name, and the message on screen says the same — and the bar is drawn
+# with the names that do have one: one word typed wrong does not take the other
+# icons with it. No line is no bar, and `bar =` (inherited from an include) is how
+# a file turns one off.
 # bar = firefox kitty gimp caja
 
 # The size of a resting icon in px, 8..96, default 24. The plate is that much

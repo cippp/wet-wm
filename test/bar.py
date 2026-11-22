@@ -492,6 +492,45 @@ def slot_without_a_picture(compositor):
                    want=PICTURE)
 
 
+def message_on_screen(frame, label):
+    """The bar's own message: the plate is at the middle of the top edge, and the
+    background is black, so a pixel that is not black up there is the message."""
+    for x in range(WIDTH // 4, 3 * WIDTH // 4, 4):
+        for y in range(4, 120, 4):
+            if pixel(frame, x, y) != (0, 0, 0):
+                return
+    raise fx.ScenarioError("%s: no message on screen" % label)
+
+
+def missing_name(compositor):
+    """A name with no `.desktop` is dropped, and the rest of the bar is drawn.
+
+    The plate is exactly the one a single name makes: the bad name leaves no
+    slot, because there is no program behind it to press. What the person
+    cannot learn from the bar is in the message, which is the point of it — the
+    log line used to be all there was, with the whole bar gone.
+    """
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "the name that has an entry keeps its icon", want=PICTURE)
+    start = WIDTH // 2 - (2 * ICON + ICON // 2) // 2 - PADDING
+    fx.check_pixel(frame, start + 2, centre("bottom")[1],
+                   "the name with no entry leaves no slot", want=(0, 0, 0))
+    message_on_screen(frame, "a dropped name")
+
+
+def only_a_missing_name(compositor):
+    """No usable name at all: no bar, and the message that says why."""
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "with no usable name there is no plate", want=(0, 0, 0))
+    message_on_screen(frame, "no usable name")
+
+
 def main():
     home = data_home()
     previous = {name: os.environ.get(name)
@@ -540,6 +579,14 @@ def main():
         if status != 0:
             return status
         status = run("bottom", wave, names=[NAME, SECOND])
+        if status != 0:
+            return status
+        # `missing` has no `.desktop` in the data home: the other name is what
+        # the bar is, and the message says what went
+        status = run("bottom", missing_name, names=[NAME, "missing"])
+        if status != 0:
+            return status
+        status = run("bottom", only_a_missing_name, names=["missing"])
         if status != 0:
             return status
     finally:
