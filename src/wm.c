@@ -297,6 +297,12 @@ static void start_drag(struct wm *wm, struct client *client, struct wlr_box geo,
 	// It is out of the layout from this press on, so it is not tiled any more:
 	// the same tell as Super+f, and the configure that next resizes it says so
 	client_set_tiled(client, false);
+	// ...and the layout is the tiled windows', so the one that just stopped
+	// being tiled takes its gap with it: without this the neighbours keep the
+	// boxes they had around it, and the window keeps the frame a tiled one had —
+	// the press that makes it a float is the press that has to rearrange, because
+	// the drag that follows moves only this window
+	arrange(wm);
 	// A snapped window is dragged as the floating window it was: it comes back to
 	// the size it had, around the pointer, and the drag starts from there
 	if (client->snapped) {
