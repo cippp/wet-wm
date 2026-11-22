@@ -20,6 +20,18 @@
 # The format is `key = value`, one per line, `#` for a comment. An unknown key
 # or a value of the wrong shape is an error naming the line, and a file that
 # does not parse is not applied at all: the compositor keeps what it had.
+#
+# A file can bring in another one: `include` reads the named file where the line
+# stands, so its keys are the file's keys in that order — the last line wins,
+# even when the lines are in different files. A relative name is looked for next
+# to the file that says it (not next to the one at the top), `~` is the home
+# directory, and a file that ends up including itself is an error naming the
+# line rather than a depth that runs out. A fragment that does not parse fails
+# the line that included it. `--dump-config` writes the keys with `# file: line`
+# above each one that came from a fragment.
+#
+#   include = output.conf
+#   include = effects/colours
 
 # The space between two tiles, in pixels. 0 is none, and the default.
 gaps = 8

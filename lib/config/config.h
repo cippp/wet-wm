@@ -239,12 +239,20 @@ enum layout {
  * below is sized by it: the table is the count, and a row is one setting. */
 #define CONFIG_KEY_MAX 63
 
+/* The files a config was read from: the one that was named, and the fragments it
+ * includes, in the order the parser met them. `origin.file` indexes this, and 0
+ * is the named file — a key from it dumps its line without a name, because the
+ * dump is that file's content and the name is the one the person typed */
+#define CONFIG_FILE_MAX 9
+#define CONFIG_FILE_PATH 512
+
 /* Where each value came from: the line in the file or the entry in the env
- * string, 0 when nothing named it and the compiled default stands. The dump
- * prints it as a comment above the key, which is how a person finds the line
- * that put a value there. */
+ * string, and which file that line is in, 0 when nothing named it and the
+ * compiled default stands. The dump prints it as a comment above the key, which
+ * is how a person finds the line that put a value there. */
 struct config_origin {
 	int line[CONFIG_KEY_MAX];
+	int file[CONFIG_KEY_MAX];
 };
 
 /* A config file, parsed: everything the file can set, and nothing else. It is
@@ -454,8 +462,12 @@ struct config {
 	struct rule rules[MAX_RULES];
 	int rules_count;
 
-	// Which line wrote each value, for the dump; not part of the settings
+	// Which line wrote each value, for the dump; not part of the settings. The
+	// paths are the fragments the lines came from: index 0 is the named file,
+	// whose name the dump does not repeat
 	struct config_origin origin;
+	char origin_path[CONFIG_FILE_MAX][CONFIG_FILE_PATH];
+	int origin_files;
 };
 
 /* What the file says that does not stop it from being applied but is almost

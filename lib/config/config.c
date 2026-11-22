@@ -18,6 +18,10 @@
  * dump, and the callback the syntax hands its entries to.
  */
 
+/* `realpath`, so the path this file pins as the config's own is the one the
+ * syntax engine reports for its lines: the two have to be the same string */
+#define _DEFAULT_SOURCE 1
+
 #include "config.h"
 
 #include "conf.h"
@@ -1847,6 +1851,27 @@ struct parse_state {
 /* One entry, from the syntax to the table: a namespace that is not this
  * compositor's is skipped whole, `WM[...]` is the same key as `[...]`, and what is
  * left is looked up and given its value. */
+/* The slot a file's entries report: 0 is the file that was named, and every
+ * fragment gets one of its own, so a line number in a dump is an address and not
+ * half of one. The table is the include depth plus the named file, which is as
+ * many paths as one parse can meet */
+static int config_file_slot(struct config *config, const char *file) {
+	if (file == NULL) {
+		return 0;
+	}
+	for (int i = 0; i < config->origin_files; i++) {
+		if (strcmp(config->origin_path[i], file) == 0) {
+			return i;
+		}
+	}
+	if (config->origin_files >= CONFIG_FILE_MAX) {
+		return 0;
+	}
+	snprintf(config->origin_path[config->origin_files], CONFIG_FILE_PATH,
+			"%.*s", CONFIG_FILE_PATH - 1, file);
+	return config->origin_files++;
+}
+
 static bool config_entry_apply(struct conf_entry *entry, void *data, char *err,
 		size_t errlen) {
 	struct parse_state *state = data;
@@ -1881,6 +1906,8 @@ static bool config_entry_apply(struct conf_entry *entry, void *data, char *err,
 		return false;
 	}
 	config->origin.line[key_index(found)] = entry->number;
+	config->origin.file[key_index(found)] =
+			config_file_slot(config, entry->file);
 	return true;
 }
 
@@ -1891,6 +1918,17 @@ static bool config_entry_apply(struct conf_entry *entry, void *data, char *err,
 bool config_parse(const char *path, struct config *config, char *err,
 		size_t errlen, struct warnings *warnings) {
 	struct parse_state state = { .config = config, .warnings = warnings };
+	// The named file takes the first slot before anything is read: it is the
+	// file a person is looking at, and the first entry met is in a fragment
+	char full[PATH_MAX];
+	char resolved[CONFIG_FILE_PATH];
+	if (realpath(path, full) == NULL) {
+		snprintf(resolved, sizeof(resolved), "%.*s", CONFIG_FILE_PATH - 1, path);
+	} else {
+		snprintf(resolved, sizeof(resolved), "%.*s", CONFIG_FILE_PATH - 1, full);
+	}
+	config->origin_files = 0;
+	config_file_slot(config, resolved);
 	return conf_parse_file(path, config_entry_apply, &state, err, errlen);
 }
 
@@ -2003,7 +2041,15 @@ static void binding_chord(const struct keybinding *binding, char *out,
 static void dump_origin(FILE *out, const struct config *config,
 		const struct key *key) {
 	int line = config->origin.line[key_index(key)];
-	if (line > 0) {
+	if (line <= 0) {
+		return;
+	}
+	// A line in a fragment is only an address with the file in front of it; a
+	// line in the file the person named is the file they are looking at
+	int file = config->origin.file[key_index(key)];
+	if (file > 0 && file < config->origin_files) {
+		fprintf(out, "# %s: line %d\n", config->origin_path[file], line);
+	} else {
 		fprintf(out, "# line %d\n", line);
 	}
 }

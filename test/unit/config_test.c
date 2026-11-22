@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int failures;
@@ -785,6 +786,7 @@ static void test_inline_entries(void) {
 static void test_include(void) {
 	char err[256] = "";
 	struct config config;
+	struct config_location location = {0};
 
 	const char *fragment = write_file("fragment", "gaps = 12\nborder = 3\n");
 	char text[512];
@@ -857,7 +859,9 @@ static void test_include(void) {
 		failures++;
 	}
 
-	// A file that includes itself is the reason the depth is bounded
+	// A file that includes itself is a circle, and the line that closes it is
+	// the one named — not a depth that runs out, which says nothing a person can
+	// act on
 	char cycle_name[64];
 	snprintf(cycle_name, sizeof(cycle_name), "wet-config-test-%d-cycle",
 			(int)getpid());
@@ -867,10 +871,65 @@ static void test_include(void) {
 	if (config_parse(cycle, &config, err, sizeof(err), NULL)) {
 		fprintf(stderr, "config: a file that includes itself was taken\n");
 		failures++;
-	} else if (strstr(err, "nested more than") == NULL) {
+	} else if (strstr(err, "line 1") == NULL
+			|| strstr(err, "already being read") == NULL) {
 		fprintf(stderr, "config: a file that includes itself: %s\n", err);
 		failures++;
 	}
+
+	// A fragment's own include is next to the fragment, not next to the file
+	// that named it: a config with `include = parts/effects` and a parts/effects
+	// that says `include = colours` means parts/colours
+	char directory[64];
+	snprintf(directory, sizeof(directory), "/tmp/wet-config-test-%d-dir",
+			(int)getpid());
+	mkdir(directory, 0700);
+	char parts[128];
+	snprintf(parts, sizeof(parts), "%s/parts", directory);
+	mkdir(parts, 0700);
+	char inner[160], outer[160];
+	snprintf(inner, sizeof(inner), "%s/colours", parts);
+	snprintf(outer, sizeof(outer), "%s/effects", parts);
+	FILE *file = fopen(inner, "w");
+	if (file != NULL) {
+		fputs("gaps = 3\n", file);
+		fclose(file);
+	}
+	file = fopen(outer, "w");
+	if (file != NULL) {
+		// Not the same name as any file next to the named config: a resolver
+		// that stops at the top of the chain finds nothing here
+		fputs("include = colours\nborder = 2\n", file);
+		fclose(file);
+	}
+	snprintf(text, sizeof(text), "include = %s\n", outer);
+	const char *nested = write_file("nested", text);
+	config_defaults(&config);
+	err[0] = '\0';
+	if (!config_parse(nested, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: an include inside a fragment: %s\n", err);
+		failures++;
+	} else {
+		CHECK("a fragment's include is next to the fragment",
+				config.gaps == 3 && config.border_width == 2);
+		// And the dump says which file each line is in: a line number in a
+		// fragment is half an address on its own
+		snprintf(location.text, sizeof(location.text), "%s", nested);
+		char *dumped = NULL;
+		size_t length = 0;
+		FILE *stream = open_memstream(&dumped, &length);
+		if (stream != NULL) {
+			config_dump(&config, &location, stream);
+			fclose(stream);
+		}
+		CHECK("the dump names the file a fragment's line is in",
+				dumped != NULL && strstr(dumped, "colours: line 1") != NULL);
+		free(dumped);
+	}
+	unlink(inner);
+	unlink(outer);
+	rmdir(parts);
+	rmdir(directory);
 }
 
 static void test_bad_lines(void) {

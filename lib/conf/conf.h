@@ -21,6 +21,11 @@ struct conf_entry {
 	char *key;
 	char *subkey;
 	const char *value;
+	/* The file this line was read from, or NULL for text a caller handed in
+	 * (the one-line form `WET_CONFIG` takes). A consumer that remembers where a
+	 * value came from needs it: a line number is only half an address once a
+	 * file can include another */
+	const char *file;
 };
 
 /* What the consumer does with an entry. `err` is the message; the engine puts
@@ -47,9 +52,12 @@ bool conf_parse_text(const char *text, bool semicolons, conf_apply apply,
 /* The same, from a file, line by line. A line that does not fit is an error of
  * its own. The file's one directive, `include = path`, is followed here: the
  * named file is read in the place the line stands, with the same callback and
- * state, and a relative path is resolved against the directory of `path` — the
- * file at the top of the chain, whatever includes it. A missing include is an
- * error of the line that named it. */
+ * state, so a fragment's keys are the ones it includes, in order. A relative
+ * path is resolved against the directory of the file the line is in — `include
+ * output.conf` means the file next to the one that says it, however deep the
+ * chain is. A missing include is an error of the line that named it, and a file
+ * that ends up including itself is an error of the include that closes the
+ * circle rather than a depth that runs out. */
 bool conf_parse_file(const char *path, conf_apply apply, void *data, char *err,
 		size_t errlen);
 

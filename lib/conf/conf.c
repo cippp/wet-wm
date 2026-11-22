@@ -6,8 +6,14 @@
  * and not a setting: it says "the lines of another file come here" and has no
  * value the consumer would ever see.
  */
+/* `realpath` is the one call here that the strict POSIX set hides: the file is
+ * resolved so a chain that names the same file twice is caught, and the round
+ * trip is what catches it */
+#define _DEFAULT_SOURCE 1
+
 #include "conf.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,15 +30,26 @@ char *conf_trim(char *text) {
 	return text;
 }
 
+/* The files being read, from the one that was named down to the one on screen,
+ * by resolved path: an `include` that names a file already in the chain is a
+ * circle, and saying so is a better message than a depth that runs out. It is
+ * one stack for the whole parse — `CONF_INCLUDE_DEPTH + 1` entries, the named
+ * file at the bottom */
+struct parse_stack {
+	int depth;
+	char path[CONF_INCLUDE_DEPTH + 1][512];
+};
+
 /* What one file — and the files it includes — is parsed with. `base_dir` is the
- * directory of the file at the top of the chain, which is what a relative
- * `include` is resolved against: `include effects.wet` has to mean the same thing
- * from any shell. `depth` is how many includes deep this file is. */
+ * directory of *this* file, which is what a relative `include` in it is resolved
+ * against: `include output.conf` has to mean the file next to the one that says
+ * it, from any shell. `file` is the path the entries report. */
 struct parse_context {
 	conf_apply apply;
 	void *data;
 	const char *base_dir;
-	int depth;
+	const char *file;
+	struct parse_stack *stack;
 };
 
 /* The directory of `path`, in `out`: everything up to the last `/`. A path with
@@ -86,7 +103,7 @@ static bool include_parse(const char *value, int number,
 		snprintf(err, errlen, "line %d: include needs a file name", number);
 		return false;
 	}
-	if (ctx->depth >= CONF_INCLUDE_DEPTH) {
+	if (ctx->stack->depth >= CONF_INCLUDE_DEPTH) {
 		snprintf(err, errlen, "line %d: includes nested more than %d deep",
 				number, CONF_INCLUDE_DEPTH);
 		return false;
@@ -96,30 +113,56 @@ static bool include_parse(const char *value, int number,
 		snprintf(err, errlen, "line %d: include path too long", number);
 		return false;
 	}
-	FILE *file = fopen(path, "r");
-	if (file == NULL) {
+	// `realpath` writes a PATH_MAX name, and the stack keeps 512 of it: a path
+	// longer than that is one no include line can name anyway
+	char full[PATH_MAX];
+	char resolved[512];
+	if (realpath(path, full) == NULL) {
 		// The include is a line of this file, so it is this file that cannot be
 		// applied — a missing fragment is never silence
 		snprintf(err, errlen, "line %d: cannot open include '%s'", number,
 				value);
 		return false;
 	}
+	snprintf(resolved, sizeof(resolved), "%.*s", (int)sizeof(resolved) - 1,
+			full);
+	for (int i = 0; i <= ctx->stack->depth; i++) {
+		if (strcmp(ctx->stack->path[i], resolved) == 0) {
+			snprintf(err, errlen, "line %d: include '%s' is already being "
+					"read", number, value);
+			return false;
+		}
+	}
+	FILE *file = fopen(resolved, "r");
+	if (file == NULL) {
+		snprintf(err, errlen, "line %d: cannot open include '%s'", number,
+				value);
+		return false;
+	}
+	ctx->stack->depth += 1;
+	snprintf(ctx->stack->path[ctx->stack->depth],
+			sizeof(ctx->stack->path[0]), "%.*s",
+			(int)sizeof(ctx->stack->path[0]) - 1, resolved);
+	char base_dir[512];
+	path_dirname(resolved, base_dir, sizeof(base_dir));
 	struct parse_context inner = {
 		.apply = ctx->apply,
 		.data = ctx->data,
-		.base_dir = ctx->base_dir,
-		.depth = ctx->depth + 1,
+		.base_dir = base_dir,
+		.file = resolved,
+		.stack = ctx->stack,
 	};
 	char nested[256] = "";
 	bool ok = file_parse(file, &inner, nested, sizeof(nested));
 	fclose(file);
+	ctx->stack->depth -= 1;
 	if (!ok) {
 		// The top of the chain names the include line and the line that failed
 		// inside the fragment. Deeper than that the message is passed up as it
 		// is: every level would add a prefix, and the last one is the one a
 		// person needs — the depth is what keeps that bounded, and a chain that
 		// runs past it says so at the point that ran past it
-		if (ctx->depth == 0) {
+		if (ctx->stack->depth == 0) {
 			snprintf(err, errlen, "line %d: include '%s': %s", number, value,
 					nested);
 		} else {
@@ -184,6 +227,7 @@ static bool line_parse(char *line, int number, struct parse_context *ctx,
 		.key = key,
 		.subkey = subkey,
 		.value = value,
+		.file = ctx->file,
 	};
 	char detail[256] = "";
 	if (!ctx->apply(&entry, ctx->data, detail, sizeof(detail))) {
@@ -213,8 +257,9 @@ static bool file_parse(FILE *file, struct parse_context *ctx, char *err,
 
 bool conf_parse_text(const char *text, bool semicolons, conf_apply apply,
 		void *data, char *err, size_t errlen) {
+	struct parse_stack stack = {0};
 	struct parse_context ctx = { .apply = apply, .data = data,
-		.base_dir = ".", .depth = 0 };
+		.base_dir = ".", .file = NULL, .stack = &stack };
 	char line[512];
 	const char *p = text;
 	int number = 0;
@@ -249,8 +294,19 @@ bool conf_parse_file(const char *path, conf_apply apply, void *data, char *err,
 	}
 	char base_dir[512];
 	path_dirname(path, base_dir, sizeof(base_dir));
+	// The bottom of the stack: the file that was named, by resolved path, so a
+	// fragment that includes it back is a circle and not a chain
+	struct parse_stack stack = {0};
+	char full[PATH_MAX];
+	if (realpath(path, full) == NULL) {
+		snprintf(stack.path[0], sizeof(stack.path[0]), "%.*s",
+				(int)sizeof(stack.path[0]) - 1, path);
+	} else {
+		snprintf(stack.path[0], sizeof(stack.path[0]), "%.*s",
+				(int)sizeof(stack.path[0]) - 1, full);
+	}
 	struct parse_context ctx = { .apply = apply, .data = data,
-		.base_dir = base_dir, .depth = 0 };
+		.base_dir = base_dir, .file = stack.path[0], .stack = &stack };
 	bool ok = file_parse(file, &ctx, err, errlen);
 	fclose(file);
 	return ok;
