@@ -442,7 +442,10 @@ shot_dir = ~/Pictures
 # and then the actions, `float` or `tile`, `workspace <1..9>`, `titlebar
 # <none|float|all>` and `tiled_first`. Both halves of the match are substrings,
 # and `*` is "anything" in either place — the title is what tells Firefox's
-# windows apart, since all of them say `firefox` as their app_id. A rule that
+# windows apart, since all of them say `firefox` as their app_id. A substring is
+# the whole of the match: `/wlroots|feh|gimp/` is one app_id that no window has,
+# and a line written as a pattern says so in the log and matches nothing (one
+# line per program instead: `rule = wlroots * float`). A rule that
 # says nothing about floating or the workspace leaves that alone, the rules
 # apply in this order, and the last one that speaks wins (a window is on exactly
 # one workspace here, so there is nothing to add up). `float` keeps the size the

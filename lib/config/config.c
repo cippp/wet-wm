@@ -1738,6 +1738,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			.workspace = 0,
 			.titlebar = -1,
 		};
+		// A rule matches a substring, not a pattern: `/a|b/` is one app_id
+		// that no window has, and a line that looks like a regular expression
+		// is the mistake this warning is for
+		if (strchr(tokens[0], '|') != NULL || tokens[0][0] == '/') {
+			warn_add(warnings, "line %d: `rule = %s ...` has a pattern in "
+				"the app id, which is a substring: `/a|b/` matches nothing",
+				line, tokens[0]);
+		}
 		if (strcmp(tokens[0], "*") != 0) {
 			if (strlen(tokens[0]) >= RULE_APP_ID) {
 				break;

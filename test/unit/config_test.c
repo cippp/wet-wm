@@ -956,6 +956,25 @@ static void test_warnings(void) {
 	CHECK("the last line wins", is_close);
 }
 
+/* A rule matches a substring, so a line written as a pattern is a line that
+ * matches nothing: it still parses, and the warning says why nothing happened. */
+static void test_rule_pattern_warning(void) {
+	char err[256] = "";
+	struct warnings warnings = {0};
+	struct config config;
+	const char *text = "rule = /wlroots|feh|gimp/ * float\n";
+	if (!parse(text, &config, err, sizeof(err), &warnings)) {
+		fprintf(stderr, "config: the pattern rule: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("a rule with a pattern is a warning", warnings.count == 1);
+	CHECK("the warning names the line and the app id", warnings.count == 1
+			&& strstr(warnings.text[0], "line 1") != NULL
+			&& strstr(warnings.text[0], "wlroots|feh|gimp") != NULL);
+	CHECK("the line still applies", config.rules_count == 1);
+}
+
 int main(void) {
 	test_defaults();
 	test_every_key();
@@ -968,6 +987,7 @@ int main(void) {
 	test_include();
 	test_bad_lines();
 	test_warnings();
+	test_rule_pattern_warning();
 
 	if (failures != 0) {
 		fprintf(stderr, "config: %d check(s) failed\n", failures);
