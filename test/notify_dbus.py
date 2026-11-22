@@ -53,6 +53,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 import fxscenario as fx
 from fxscenario import check_pixel, pixel
 
+# `image-data` is a struct in a variant, which `dbus-send` cannot spell: that one
+# message is sent with Python's own dbus binding. The scenario's other checks do
+# not need it, so a machine without it loses those two and says so
+try:
+    import dbus
+except ImportError:
+    dbus = None
+
 EXE = os.path.abspath(sys.argv[1])
 
 WIDTH, HEIGHT = 800, 600
@@ -167,7 +175,6 @@ def send_pixels(address, width, height, colour, channels=4):
     message is sent from Python, through the same bus the scenario's other
     calls go to, and the way a client with a pixbuf in hand sends one.
     """
-    import dbus
     bus = dbus.bus.BusConnection(address)
     object_path = bus.get_object(NAME, PATH)
     notifications = dbus.Interface(object_path, NAME)
@@ -184,7 +191,6 @@ def send_pixels(address, width, height, colour, channels=4):
                          dbus.Dictionary({"image-data": image},
                                          signature="sv"),
                          dbus.Int32(2500))
-    del bus
 
 
 def main():
@@ -442,6 +448,10 @@ def main():
             # ...and the pixels the client draws itself: the `image-data` hint,
             # a struct in a variant. A client with a pixbuf in hand sends this
             # and not a name, and the picture is the one it sent
+            if dbus is None:
+                print("notify_dbus: skipped the image-data runs, python3-dbus "
+                      "is not on this machine")
+                return
             send_pixels(address, 24, 24, ICON)
             image = frame(compositor)
             if not plate_has(image, ICON):
