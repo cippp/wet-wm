@@ -206,11 +206,13 @@ icon_size = 24
 # through. Its corners are the windows' (`radius`).
 # bar_color = #1d2021
 
-# Px of margin around the plate that counts as the bar, 0..64, default 0. That
-# one box is what the pointer on the bar means and what a window has to cover to
-# push it away: a bar with a margin is easier to summon and does not appear from
-# one place while hiding at another. 0 is the plate itself, which is what the bar
-# was before the margin existed.
+# Px of margin around the plate that counts as the bar, 0..64, default 0. The
+# plate already touches the screen's edge, so on a bottom bar this is how far
+# *above* it the pointer still counts: 0 is the strip the plate occupies, and 5
+# is that strip plus five pixels — the bar comes out when the pointer is that
+# near the edge, rather than only when it is on the plate. The same box is what a
+# window has to cover to push the bar away, so the margin is a bar that is easier
+# to summon and never one that appears from one place while hiding at another.
 # bar_hover = 5
 
 # The edge the bar stands on: `bottom` (the default), `top`, `left` or `right`.
