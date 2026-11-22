@@ -1353,6 +1353,12 @@ struct notify_detail {
 	// uses for its icon in the theme. Read after `app_id`, which is the entry
 	// and so the better answer when both are there
 	const char *app_icon;
+	// `image-data`: the pixels the client handed over, premultiplied ARGB8888
+	// and the client's own size — the first picture the plate tries, because a
+	// client that sends pixels means those and not what a theme has. The
+	// caller owns them (freed as soon as the message is drawn)
+	uint32_t *image;
+	int image_width, image_height;
 	// `sound-file`: a file to play, and `sound-name`: a name in the freedesktop
 	// sound theme. Both is the file, and `suppress_sound` is neither
 	const char *sound_file;

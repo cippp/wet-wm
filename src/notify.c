@@ -222,14 +222,29 @@ static bool notify_icon(struct wm *wm, const char *app_id, const char *app_icon,
  * than at start-up, because the config is loaded after this module is
  * initialized — and a critical message is the critical pair */
 static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
-		enum notify_urgency urgency, const char *app_id, const char *app_icon) {
+		enum notify_urgency urgency, const struct notify_detail *detail) {
 	bool critical = urgency >= NOTIFY_CRITICAL;
 	uint32_t foreground = critical ? wm->config.notify_critical_text_color
 		: wm->config.notify_text_color;
 	uint32_t background = critical ? wm->config.notify_critical_color
 		: wm->config.notify_color;
+	// The client's own pixels first, if it sent any: a client that hands over a
+	// picture means that picture, and the theme is what a client with no
+	// picture falls back to
 	struct icon_image icon;
-	bool has_icon = notify_icon(wm, app_id, app_icon, &icon);
+	bool has_icon = false;
+	bool moved = false;
+	if (detail != NULL && detail->image != NULL
+			&& wm->config.notify_icon_size > 0) {
+		icon.pixels = detail->image;
+		icon.width = detail->image_width;
+		icon.height = detail->image_height;
+		has_icon = true;
+	} else {
+		has_icon = notify_icon(wm, detail != NULL ? detail->app_id : NULL,
+			detail != NULL ? detail->app_icon : NULL, &icon);
+		moved = has_icon;
+	}
 	// The toast's own pattern, or the session's one font when the file names
 	// no `notify_font`: a message is read standing up, a title bar next to the
 	// window it names, and that is a size apart more often than a font apart
@@ -238,7 +253,7 @@ static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
 	struct wlr_buffer *buffer = text_draw_icon(font, text, foreground,
 		background, NOTIFY_PAD, -1, has_icon ? &icon : NULL,
 		NOTIFY_ICON_GAP);
-	if (has_icon) {
+	if (moved) {
 		icon_image_fini(&icon);
 	}
 	return buffer;
@@ -326,7 +341,6 @@ static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
 
 void notify_show(struct wm *wm, const char *text,
 		enum notify_urgency urgency, const struct notify_detail *detail) {
-	const char *app_id = detail != NULL ? detail->app_id : NULL;
 	// Nothing is drawn with the effect off, and the log line the caller wrote is
 	// all the message there is — the same as a build without a font
 	if (wm->config.notify_timeout == 0) {
@@ -341,8 +355,7 @@ void notify_show(struct wm *wm, const char *text,
 	}
 
 #ifdef HAVE_FCFT
-	struct wlr_buffer *buffer = notify_draw(wm, text, urgency, app_id,
-		detail != NULL ? detail->app_icon : NULL);
+	struct wlr_buffer *buffer = notify_draw(wm, text, urgency, detail);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the message: %s", text);
 		return;

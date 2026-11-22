@@ -33,6 +33,11 @@
  * is cut: a plate scaled down to nothing is not a message either */
 #define NOTIFY_TEXT_MAX 512
 
+/* The biggest picture a client may hand over, on a side: an icon on a plate is
+ * twenty-four pixels, and a client's buffer is a message someone else's code
+ * asked for. 256 is generous and small enough to decode without a thought */
+#define NOTIFY_IMAGE_MAX 256
+
 struct notify_bus {
 	struct wm *wm;
 	DBusConnection *connection;
@@ -94,9 +99,97 @@ static void notify_bus_error(struct notify_bus *bus, DBusMessage *message,
 	notify_bus_send(bus, reply);
 }
 
-/* GetCapabilities: what this server can do, and nothing it cannot. Actions and
- * mark-up are not there — the plate is one line of plain text — and a client
- * that reads the list sends a notification it knows is displayed */
+/* `image-data` — `(iiibiiay)`: width, height, rowstride, has_alpha,
+ * bits_per_sample, channels, the bytes. libnotify spells it ARGB32 in network
+ * byte order (A, R, G, B) at 8 bits and four channels, and that is what is read:
+ * another depth or channel count is refused rather than guessed, because a
+ * picture that is almost right is a picture nobody asked for. The pixels are
+ * turned into the plate's own word — premultiplied ARGB8888, which is what
+ * `lib/icon` hands over and what pixman's a8r8g8b8 expects — so that the two
+ * sources draw through one path */
+static void notify_bus_image(DBusMessageIter *value, struct notify_detail *detail) {
+	DBusMessageIter fields;
+	if (dbus_message_iter_get_arg_type(value) != DBUS_TYPE_STRUCT) {
+		return;
+	}
+	dbus_message_iter_recurse(value, &fields);
+	dbus_int32_t width = 0, height = 0, rowstride = 0;
+	dbus_bool_t has_alpha = 0;
+	dbus_int32_t depth = 0, channels = 0;
+	if (dbus_message_iter_get_arg_type(&fields) != DBUS_TYPE_INT32) {
+		return;
+	}
+	dbus_message_iter_get_basic(&fields, &width);
+	if (!dbus_message_iter_next(&fields)
+			|| dbus_message_iter_get_arg_type(&fields) != DBUS_TYPE_INT32) {
+		return;
+	}
+	dbus_message_iter_get_basic(&fields, &height);
+	if (!dbus_message_iter_next(&fields)
+			|| dbus_message_iter_get_arg_type(&fields) != DBUS_TYPE_INT32) {
+		return;
+	}
+	dbus_message_iter_get_basic(&fields, &rowstride);
+	if (!dbus_message_iter_next(&fields)
+			|| dbus_message_iter_get_arg_type(&fields)
+				!= DBUS_TYPE_BOOLEAN) {
+		return;
+	}
+	dbus_message_iter_get_basic(&fields, &has_alpha);
+	if (!dbus_message_iter_next(&fields)
+			|| dbus_message_iter_get_arg_type(&fields) != DBUS_TYPE_INT32) {
+		return;
+	}
+	dbus_message_iter_get_basic(&fields, &depth);
+	if (!dbus_message_iter_next(&fields)
+			|| dbus_message_iter_get_arg_type(&fields) != DBUS_TYPE_INT32) {
+		return;
+	}
+	dbus_message_iter_get_basic(&fields, &channels);
+	if (width <= 0 || height <= 0 || width > NOTIFY_IMAGE_MAX
+			|| height > NOTIFY_IMAGE_MAX || depth != 8 || channels != 4
+			|| rowstride < width * 4) {
+		return;
+	}
+	if (!dbus_message_iter_next(&fields)
+			|| dbus_message_iter_get_arg_type(&fields) != DBUS_TYPE_ARRAY) {
+		return;
+	}
+	DBusMessageIter bytes;
+	dbus_message_iter_recurse(&fields, &bytes);
+	unsigned char *data = NULL;
+	int count = 0;
+	dbus_message_iter_get_fixed_array(&bytes, &data, &count);
+	// The last row needs its pixels and not its whole stride
+	if (data == NULL || count < (int)((size_t)(height - 1) * rowstride
+			+ (size_t)width * 4)) {
+		return;
+	}
+	uint32_t *pixels = calloc((size_t)width * (size_t)height, sizeof(*pixels));
+	if (pixels == NULL) {
+		return;
+	}
+	for (int y = 0; y < height; y++) {
+		const unsigned char *row = data + (size_t)y * (size_t)rowstride;
+		for (int x = 0; x < width; x++) {
+			const unsigned char *in = row + (size_t)x * 4;
+			unsigned alpha = has_alpha ? in[0] : 255;
+			pixels[(size_t)y * (size_t)width + (size_t)x] = (uint32_t)alpha << 24
+				| (uint32_t)((in[1] * alpha + 127) / 255) << 16
+				| (uint32_t)((in[2] * alpha + 127) / 255) << 8
+				| (uint32_t)((in[3] * alpha + 127) / 255);
+		}
+	}
+	detail->image = pixels;
+	detail->image_width = width;
+	detail->image_height = height;
+}
+
+/* GetCapabilities: what this server can do, and nothing it cannot. Actions, a
+ * picture and an urgency are there — the plate is clickable, draws the client's
+ * icon or the pixels it hands over, and has a critical colour — and mark-up and
+ * persistence are not: the plate is one line of plain text and the message goes
+ * when its clock says */
 static DBusMessage *notify_bus_capabilities(DBusMessage *call) {
 	DBusMessage *reply = dbus_message_new_method_return(call);
 	if (reply == NULL) {
@@ -113,7 +206,7 @@ static DBusMessage *notify_bus_capabilities(DBusMessage *call) {
 	// "default" action on every notification it sends, and a server that cannot
 	// take one gets no notification at all. The plate is clickable, so the
 	// capability is not a claim it cannot keep
-	const char *capabilities[] = { "actions", "body" };
+	const char *capabilities[] = { "actions", "body", "icon-static" };
 	for (size_t i = 0; i < sizeof(capabilities) / sizeof(capabilities[0]); i++) {
 		const char *capability = capabilities[i];
 		if (!dbus_message_iter_append_basic(&array, DBUS_TYPE_STRING,
@@ -228,6 +321,9 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	// from. The icon as pixels (`image-data`) is not drawn: what a client hands
 	// over here is decoded by the theme library, and that is files
 	enum notify_urgency urgency = NOTIFY_NORMAL;
+	// Built here rather than after the hints, because the hints fill it: the
+	// pixels go straight into it
+	struct notify_detail detail = { 0 };
 	const char *desktop_entry = NULL;
 	const char *sound_file = NULL;
 	const char *sound_name = NULL;
@@ -266,6 +362,9 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 					&& dbus_message_iter_get_arg_type(&value)
 						== DBUS_TYPE_STRING) {
 				dbus_message_iter_get_basic(&value, &sound_name);
+			} else if (key != NULL && (strcmp(key, "image-data") == 0
+					|| strcmp(key, "image_data") == 0)) {
+				notify_bus_image(&value, &detail);
 			} else if (key != NULL && strcmp(key, "suppress-sound") == 0
 					&& dbus_message_iter_get_arg_type(&value)
 						== DBUS_TYPE_BOOLEAN) {
@@ -308,14 +407,14 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	dbus_message_iter_append_basic(&array, DBUS_TYPE_UINT32, &id);
 	notify_bus_send(bus, reply);
 
-	struct notify_detail detail = {
-		.app_id = app_id,
-		.app_icon = app_icon,
-		.sound_file = sound_file,
-		.sound_name = sound_name,
-		.suppress_sound = suppress_sound,
-	};
+	detail.app_id = app_id;
+	detail.app_icon = app_icon;
+	detail.sound_file = sound_file;
+	detail.sound_name = sound_name;
+	detail.suppress_sound = suppress_sound;
 	notify_show(wm, text, urgency, &detail);
+	// Drawn by now: the pixels were the bus message's, copied for the one call
+	free(detail.image);
 	// The clock the client asked for, instead of the config's: 0 is a message
 	// that stays until something closes it, and a negative one leaves the
 	// default in place

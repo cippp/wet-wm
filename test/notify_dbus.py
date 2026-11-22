@@ -159,6 +159,34 @@ def plate_gone(compositor, what, limit=3.0):
     raise fx.ScenarioError("%s: the plate is still on the screen" % what)
 
 
+def send_pixels(address, width, height, colour, channels=4):
+    """One `Notify` whose `image-data` is a solid `colour`.
+
+    The hint is a struct inside a variant, which `dbus-send` cannot spell: its
+    `dict:string:variant:` takes the basic types and nothing else. So this one
+    message is sent from Python, through the same bus the scenario's other
+    calls go to, and the way a client with a pixbuf in hand sends one.
+    """
+    import dbus
+    bus = dbus.bus.BusConnection(address)
+    object_path = bus.get_object(NAME, PATH)
+    notifications = dbus.Interface(object_path, NAME)
+    red, green, blue = colour
+    row = bytes([255, red, green, blue]) * width
+    pixels = row * height
+    image = dbus.Struct(
+        (dbus.Int32(width), dbus.Int32(height), dbus.Int32(width * 4),
+         dbus.Boolean(True), dbus.Int32(8), dbus.Int32(channels),
+         dbus.ByteArray(pixels)),
+        signature="iiibiiay")
+    notifications.Notify("nothing-here", dbus.UInt32(0), "", "pixels", "",
+                         dbus.Array([], signature="s"),
+                         dbus.Dictionary({"image-data": image},
+                                         signature="sv"),
+                         dbus.Int32(2500))
+    del bus
+
+
 def main():
     for program in ("dbus-daemon", "dbus-send", "dbus-monitor"):
         if shutil.which(program) is None:
@@ -248,6 +276,11 @@ def main():
             if "actions" not in capabilities:
                 raise fx.ScenarioError("the server does not offer actions: %r"
                                        % (capabilities,))
+            # ...and `icon-static`, because a picture is drawn either way: the
+            # client's `app_icon` on the plate, or the pixels of `image-data`
+            if "icon-static" not in capabilities:
+                raise fx.ScenarioError("the server does not offer icon-static: "
+                                       "%r" % (capabilities,))
             for offered in ("body-markup", "persistence"):
                 if offered in capabilities:
                     raise fx.ScenarioError("the server offers %r and does not "
@@ -405,6 +438,27 @@ def main():
                 raise fx.ScenarioError("a client whose app_icon is a theme name "
                                        "draws no icon")
             plate_gone(compositor, "app_icon by name", limit=4.0)
+
+            # ...and the pixels the client draws itself: the `image-data` hint,
+            # a struct in a variant. A client with a pixbuf in hand sends this
+            # and not a name, and the picture is the one it sent
+            send_pixels(address, 24, 24, ICON)
+            image = frame(compositor)
+            if not plate_has(image, ICON):
+                raise fx.ScenarioError("the pixels a client handed over are not "
+                                       "on the plate")
+            plate_gone(compositor, "image-data", limit=4.0)
+
+            # ...and a shape the reader does not know is refused whole, not
+            # half-decoded: three channels is not ARGB32, and the plate is a
+            # plate with no picture rather than one with striped pixels
+            send_pixels(address, 24, 24, ICON, channels=3)
+            image = frame(compositor)
+            check_pixel(image, PLATE_X, PLATE_Y,
+                        "the plate of an image with three channels", PLATE)
+            if plate_has(image, ICON):
+                raise fx.ScenarioError("an image with three channels was drawn")
+            plate_gone(compositor, "image-data refused", limit=4.0)
 
             # The sound a client asks for by name: canberra's own spelling, a
             # flag and the theme's name
