@@ -381,6 +381,31 @@ def main():
                                        "draws no icon")
             plate_gone(compositor, "icon by file name", limit=4.0)
 
+            # ...and `app_icon`: the icon the client hands over itself, for a
+            # client whose name is in no theme entry and no entry at all. The
+            # path is the picture; the name the message gives is not
+            call(env, "Notify", "string:nothing-here", "uint32:0",
+                 "string:" + os.path.join(theme_icon, "wet-test-icon.svg"),
+                 "string:app_icon", "string:", "array:string:",
+                 "dict:string:variant:", "int32:2500")
+            image = frame(compositor)
+            if not plate_has(image, ICON):
+                raise fx.ScenarioError("a client whose app_icon is a path draws "
+                                       "no icon")
+            plate_gone(compositor, "app_icon", limit=4.0)
+
+            # ...and the same, without a path: a name the theme does know, which
+            # is what a client that says `-i firefox` sends
+            call(env, "Notify", "string:nothing-here", "uint32:0",
+                 "string:wet-test-icon", "string:app_icon by name",
+                 "string:", "array:string:", "dict:string:variant:",
+                 "int32:2500")
+            image = frame(compositor)
+            if not plate_has(image, ICON):
+                raise fx.ScenarioError("a client whose app_icon is a theme name "
+                                       "draws no icon")
+            plate_gone(compositor, "app_icon by name", limit=4.0)
+
             # The sound a client asks for by name: canberra's own spelling, a
             # flag and the theme's name
             call(env, "Notify", "string:dbus-send", "uint32:0", "string:",

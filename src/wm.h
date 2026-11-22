@@ -745,6 +745,12 @@ struct wm {
 		// target changed, and `since` the clock at that moment
 		double progress, target, from;
 		int64_t since;
+		// The wave: which icon the pointer is on (-1 for none) and how far the
+		// swell has come, 0..1. `wave_from` and `wave_since` are the ramp the
+		// slide has, on the same clock, so the two move together
+		int under;
+		double wave, wave_from;
+		int64_t wave_since;
 	} bar;
 	// The WM's own message on screen: a plate of ours with the text in it, above
 	// everything, for `notify_timeout` ms. One at a time
@@ -1343,6 +1349,10 @@ enum notify_urgency {
  * own has none of it, which is a NULL detail */
 struct notify_detail {
 	const char *app_id;
+	// The `app_icon` argument: a file the client hands over, or the name it
+	// uses for its icon in the theme. Read after `app_id`, which is the entry
+	// and so the better answer when both are there
+	const char *app_icon;
 	// `sound-file`: a file to play, and `sound-name`: a name in the freedesktop
 	// sound theme. Both is the file, and `suppress_sound` is neither
 	const char *sound_file;

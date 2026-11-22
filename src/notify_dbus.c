@@ -172,13 +172,22 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	if (dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_UINT32) {
 		dbus_message_iter_get_basic(&arguments, &replaces);
 	}
-	if (!dbus_message_iter_next(&arguments)
-			|| !dbus_message_iter_next(&arguments)) {
+	if (!dbus_message_iter_next(&arguments)) {
 		notify_bus_error(bus, message, DBUS_ERROR_INVALID_ARGS,
 			"Notify is missing an argument");
 		return;
 	}
-	// The icon was the one just skipped: a plate holds text and no picture
+	// `app_icon`: the icon the client hands over, a path or a name. It is the
+	// second source, after `desktop-entry` — an entry names the thing itself
+	const char *app_icon = "";
+	if (dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_STRING) {
+		dbus_message_iter_get_basic(&arguments, &app_icon);
+	}
+	if (!dbus_message_iter_next(&arguments)) {
+		notify_bus_error(bus, message, DBUS_ERROR_INVALID_ARGS,
+			"Notify is missing an argument");
+		return;
+	}
 	const char *summary = "";
 	if (dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_STRING) {
 		dbus_message_iter_get_basic(&arguments, &summary);
@@ -216,7 +225,8 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	// The hints: a dictionary, and two of them are drawn. `urgency` — a byte,
 	// 0 low, 1 normal, 2 critical — is the plate's colour, and `desktop-entry`
 	// is the client's name for itself, which is where the plate's icon comes
-	// from. The rest (the icon the client hands over, the sound) is not drawn
+	// from. The icon as pixels (`image-data`) is not drawn: what a client hands
+	// over here is decoded by the theme library, and that is files
 	enum notify_urgency urgency = NOTIFY_NORMAL;
 	const char *desktop_entry = NULL;
 	const char *sound_file = NULL;
@@ -300,6 +310,7 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 
 	struct notify_detail detail = {
 		.app_id = app_id,
+		.app_icon = app_icon,
 		.sound_file = sound_file,
 		.sound_name = sound_name,
 		.suppress_sound = suppress_sound,

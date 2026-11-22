@@ -145,18 +145,37 @@ static bool desktop_entry_icon(const char *app_id, char *out, size_t len) {
 	return false;
 }
 
-/* The picture for a client's message: the entry's `Icon=` from the theme, or —
- * a client that has an entry but no `Icon=`, or no entry at all — the name it
- * gave itself, which is how an `app_id` is usually named after its icon. False
- * when the theme has neither: the message is drawn without a picture */
-static bool notify_icon(struct wm *wm, const char *app_id,
-		struct icon_image *image) {
-	if (app_id == NULL || wm->config.notify_icon_size <= 0) {
+/* `Icon=firefox.svg` is a file name in a name's clothes: a theme indexes names
+ * without an extension, so the suffix is dropped and the name tried again */
+static bool icon_without_suffix(const struct icon_theme *theme, const char *name,
+		int size, struct icon_image *image) {
+	static const char *suffixes[] = { ".png", ".svg", ".xpm" };
+	char bare[ICON_MESSAGE_MAX];
+	snprintf(bare, sizeof(bare), "%s", name);
+	char *dot = strrchr(bare, '.');
+	if (dot == NULL) {
 		return false;
 	}
-	char name[ICON_MESSAGE_MAX];
-	if (!desktop_entry_icon(app_id, name, sizeof(name))) {
-		snprintf(name, sizeof(name), "%s", app_id);
+	for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+		if (strcmp(dot, suffixes[i]) != 0) {
+			continue;
+		}
+		*dot = '\0';
+		char err[256] = "";
+		return icon_lookup(theme, bare, size, image, err, sizeof(err));
+	}
+	return false;
+}
+
+/* The picture for a client's message, in the order the client means it: the
+ * entry's `Icon=` from the theme, the name it gave itself (`app_id` is usually
+ * named after its icon), and the `app_icon` argument — a path the library
+ * decodes without a theme, or another name. False when none of them is in the
+ * theme: the message is drawn without a picture */
+static bool notify_icon(struct wm *wm, const char *app_id, const char *app_icon,
+		struct icon_image *image) {
+	if (wm->config.notify_icon_size <= 0) {
+		return false;
 	}
 	char err[256] = "";
 	char theme_name[ICON_THEME_MAX];
@@ -166,34 +185,33 @@ static bool notify_icon(struct wm *wm, const char *app_id,
 	if (!icon_theme_load(&theme, theme_name, err, sizeof(err))) {
 		return false;
 	}
-	// `Icon=/usr/share/pixmaps/foo.png` is a path and not a name — the library
-	// decodes it without a theme — and the rest is the theme's own lookup
-	bool found = icon_lookup(&theme, name, wm->config.notify_icon_size, image,
-		err, sizeof(err));
-	// `Icon=firefox.svg` is a file name in a name's clothes: a theme indexes
-	// names without an extension, so the suffix is dropped and the name tried
-	// again
-	if (!found) {
-		static const char *suffixes[] = { ".png", ".svg", ".xpm" };
-		char bare[ICON_MESSAGE_MAX];
-		snprintf(bare, sizeof(bare), "%s", name);
-		char *dot = strrchr(bare, '.');
-		if (dot != NULL) {
-			for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]);
-					i++) {
-				if (strcmp(dot, suffixes[i]) != 0) {
-					continue;
-				}
-				*dot = '\0';
-				found = icon_lookup(&theme, bare, wm->config.notify_icon_size,
-					image, err, sizeof(err));
-				break;
-			}
+	bool found = false;
+	if (app_id != NULL && app_id[0] != '\0') {
+		char name[ICON_MESSAGE_MAX];
+		if (!desktop_entry_icon(app_id, name, sizeof(name))) {
+			snprintf(name, sizeof(name), "%s", app_id);
+		}
+		// `Icon=/usr/share/pixmaps/foo.png` is a path and not a name — the
+		// library decodes it without a theme — and the rest is the theme's
+		// own lookup
+		found = icon_lookup(&theme, name, wm->config.notify_icon_size, image,
+			err, sizeof(err));
+		if (!found) {
+			found = icon_without_suffix(&theme, name,
+				wm->config.notify_icon_size, image);
+		}
+		if (!found && strcmp(name, app_id) != 0) {
+			found = icon_lookup(&theme, app_id, wm->config.notify_icon_size,
+				image, err, sizeof(err));
 		}
 	}
-	if (!found && strcmp(name, app_id) != 0) {
-		found = icon_lookup(&theme, app_id, wm->config.notify_icon_size,
+	if (!found && app_icon != NULL && app_icon[0] != '\0') {
+		found = icon_lookup(&theme, app_icon, wm->config.notify_icon_size,
 			image, err, sizeof(err));
+		if (!found) {
+			found = icon_without_suffix(&theme, app_icon,
+				wm->config.notify_icon_size, image);
+		}
 	}
 	icon_theme_fini(&theme);
 	return found;
@@ -204,14 +222,14 @@ static bool notify_icon(struct wm *wm, const char *app_id,
  * than at start-up, because the config is loaded after this module is
  * initialized — and a critical message is the critical pair */
 static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
-		enum notify_urgency urgency, const char *app_id) {
+		enum notify_urgency urgency, const char *app_id, const char *app_icon) {
 	bool critical = urgency >= NOTIFY_CRITICAL;
 	uint32_t foreground = critical ? wm->config.notify_critical_text_color
 		: wm->config.notify_text_color;
 	uint32_t background = critical ? wm->config.notify_critical_color
 		: wm->config.notify_color;
 	struct icon_image icon;
-	bool has_icon = notify_icon(wm, app_id, &icon);
+	bool has_icon = notify_icon(wm, app_id, app_icon, &icon);
 	// The toast's own pattern, or the session's one font when the file names
 	// no `notify_font`: a message is read standing up, a title bar next to the
 	// window it names, and that is a size apart more often than a font apart
@@ -323,7 +341,8 @@ void notify_show(struct wm *wm, const char *text,
 	}
 
 #ifdef HAVE_FCFT
-	struct wlr_buffer *buffer = notify_draw(wm, text, urgency, app_id);
+	struct wlr_buffer *buffer = notify_draw(wm, text, urgency, app_id,
+		detail != NULL ? detail->app_icon : NULL);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the message: %s", text);
 		return;

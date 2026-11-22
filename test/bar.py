@@ -185,8 +185,10 @@ def run(edge, body, with_bar=True, animations=0, names=None, extra=""):
 
 def edges(edge):
     def body(compositor):
-        # The bar is out when the pointer is at its edge: nothing else brings it
-        compositor.ok("pointer_motion %d %d" % centre(edge))
+        # The bar is out when the pointer is on its plate: nothing else brings it.
+        # The padding and not the icon, because the icon under the pointer is
+        # drawn bigger (`wave`) and the pixels below are the icons at rest
+        compositor.ok("pointer_motion %d %d" % flat(edge))
         compositor.ok("settle")
         frame = compositor.dump("-")
         fx.check_pixel(frame, *centre(edge), "%s: the icon's place" % edge,
@@ -238,10 +240,12 @@ def over_a_window(compositor):
     compositor.ok("pointer_motion %d %d" % centre("bottom"))
     compositor.ok("settle")
     frame = compositor.dump("-")
+    # The icon is the proof that the bar is over the window: it is only drawn on
+    # the plate. The plate's own pixels are not read here — the pointer is on
+    # the icon, so the wave has grown it over that padding
     fx.check_pixel(frame, *centre("bottom"),
                    "the bar is above a window that covers the screen",
                    want=PICTURE)
-    fx.check_pixel(frame, *flat("bottom"), "and the plate is too", want=PLATE)
     # The click starts the entry, which maps a second window
     compositor.ok("pointer_press %d %d left" % centre("bottom"))
     compositor.wait_mapped(2)
@@ -369,7 +373,9 @@ def plate_radius(compositor):
     A pixel just inside the plate's corner is the background with a radius and
     plate without one, and the middle of the same edge stays plate either way.
     """
-    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    # The padding, not the icon: the wave draws the icon bigger, and the corner
+    # is read at rest
+    compositor.ok("pointer_motion %d %d" % flat("bottom"))
     compositor.ok("settle")
     frame = compositor.dump("-")
     left = WIDTH // 2 - THICKNESS // 2
@@ -386,6 +392,49 @@ def icon_centre(index, count=2):
     start = WIDTH // 2 - used // 2
     step = ICON + ICON // 2
     return (start + PADDING + ICON // 2 + index * step, centre("bottom")[1])
+
+
+def wave(compositor):
+    """`wave`: the icon under the pointer is bigger than the ones around it.
+
+    The pointer is moved off the icons and onto the plate's padding first, so
+    the picture is the rest state; then onto the first icon, and the column the
+    icon covers is counted: 24 pixels of picture at rest, more with the swell,
+    and the end of it is the size `BAR_WAVE_LIFT` asks for, clipped by the
+    screen's edge at the bottom.
+    """
+    names = [NAME, SECOND]
+    first = icon_centre(0, len(names))[0]
+    column = range(HEIGHT - THICKNESS - 20, HEIGHT)
+
+    def picture_pixels(frame):
+        return sum(1 for y in column if pixel(frame, first, y) == PICTURE)
+
+    # The gap between the two icons: on the plate, on no icon, so the picture
+    # is the rest state
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    compositor.ok("settle")
+    rest = picture_pixels(compositor.dump("-"))
+    if rest != ICON:
+        raise fx.ScenarioError("the icon at rest is %d px tall, not %d"
+                               % (rest, ICON))
+
+    compositor.ok("pointer_motion %d %d" % icon_centre(0, len(names)))
+    compositor.ok("settle")
+    grown = picture_pixels(compositor.dump("-"))
+    if grown <= rest + 2:
+        raise fx.ScenarioError("the icon under the pointer is %d px tall and %d"
+                               " at rest: the wave did not lift it"
+                               % (grown, rest))
+
+    # ...and the neighbour, one along, is lifted less
+    neighbour = icon_centre(1, len(names))[0]
+    frame = compositor.dump("-")
+    other = sum(1 for y in column if pixel(frame, neighbour, y) == PICTURE)
+    if not rest < other < grown:
+        raise fx.ScenarioError("the neighbour is %d px tall, the one under the"
+                               " pointer %d and the rest %d: the swell is not a"
+                               " wave" % (other, grown, rest))
 
 
 def float_over_the_bar(compositor):
@@ -488,6 +537,9 @@ def main():
         if status != 0:
             return status
         status = run("bottom", slot_without_a_picture, names=[NAME, NO_PICTURE])
+        if status != 0:
+            return status
+        status = run("bottom", wave, names=[NAME, SECOND])
         if status != 0:
             return status
     finally:
