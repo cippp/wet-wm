@@ -195,7 +195,8 @@ titlebar = float
 # and the name, and the message on screen says the same — and the bar is drawn
 # with the names that do have one: one word typed wrong does not take the other
 # icons with it. No line is no bar, and `bar =` (inherited from an include) is how
-# a file turns one off.
+# a file turns one off. The names are also the whole of `bar_place`'s reason to
+# exist: names with no place line are names the bar has nowhere to draw.
 # bar = firefox kitty gimp caja
 
 # The size of a resting icon in px, 8..96, default 24. The plate is that much
@@ -213,23 +214,30 @@ icon_size = 24
 # through. Its corners are the windows' (`radius`).
 # bar_color = #1d2021
 
-# Px of margin around the plate that counts as the bar, 0..64, default 0. The
-# plate already touches the screen's edge, so on a bottom bar this is how far
-# *above* it the pointer still counts: 0 is the strip the plate occupies, and 5
-# is that strip plus five pixels — the bar comes out when the pointer is that
-# near the edge, rather than only when it is on the plate. The same box is what a
-# window has to cover to push the bar away, so the margin is a bar that is easier
-# to summon and never one that appears from one place while hiding at another.
-# bar_hover = 5
-
-# The edge the bar stands on: `bottom` (the default), `top`, `left` or `right`.
-# The bar is out while nothing covers it; a window that lands on its strip
-# pushes it out of the screen, and it comes back when the window goes. The
-# pointer on the strip wins over the window — a bar that slid away from under a
-# cursor reaching for an icon would be a bar that is hard to use — and it slides
-# out over `animations[bar]` rather than jumping. It lies over the windows rather
-# than taking space from them: the tiling is the whole output either way.
-# bar_position = bottom
+# Where the bar is drawn, in one line: the edge, then two numbers. The edge is
+# `bottom` (the default), `top`, `left` or `right` — the icons are centred along
+# it. The first number is `bar_hover`, the strip that summons a bar that is away:
+# px of the screen's edge, 0..64, default 0. It is that many px and no more — the
+# plate is `icon_size` plus padding thick, so a margin added to it would be a
+# strip the height of a window's toolbar, and a click near a page's bottom edge
+# (a chat box, a player's controls) would be the bar's instead. So 5 is five px
+# along the edge and 0 is a bar the pointer cannot summon: it is out while
+# nothing covers it. The bar is out while nothing covers it either way; a window
+# that lands on the plate pushes it out of the screen, and it comes back when the
+# window goes. The pointer on the bar wins over the window — a bar that slid away
+# from under a cursor reaching for an icon would be a bar that is hard to use —
+# and it slides out over `animations[bar]` rather than jumping.
+#
+# The second number is the swell: how much bigger than `icon_size` an icon is
+# drawn when the pointer is right on it, in percent, 0..200, default 60. It is
+# read from where the pointer is along the plate, not from the icon under it, so
+# moving from one icon to the next — and through the gap between them — grows and
+# shrinks them smoothly. 0 is a bar whose icons do not move.
+#
+# `bar_place = off` — or no line at all — is no bar: no plate, no icons, no strip.
+# It lies over the windows rather than taking space from them: the tiling is the
+# whole output either way.
+# bar_place = bottom 5 60
 
 # dwl's smart border, 1 or 0, default the file's 1. The only tiled window on an
 # output is the desktop, so it is drawn without the ring, without the corner

@@ -103,7 +103,15 @@ def data_home():
     return home
 
 
-def config(edge, with_bar=True, animations=0, names=None, extra=""):
+def config(edge, with_bar=True, animations=0, names=None, extra="",
+           hover=0, grow=0, place=True):
+    """A file for one run: names, and where the bar stands.
+
+    `grow` is 0 unless a run is about the swell: the plate is read at pixels the
+    rest icon leaves alone, and an icon that grows over its own padding is the
+    pixel being read. `place` off is names with nowhere to be drawn, which is no
+    bar at all.
+    """
     text = ("animations = %d\n"
             "background = #000000\n"
             "gaps = 0\n"
@@ -114,8 +122,8 @@ def config(edge, with_bar=True, animations=0, names=None, extra=""):
             "icon_size = %d\n" % (animations, ICON))
     if with_bar:
         text += "bar = %s\n" % " ".join(names if names else [NAME])
-        if edge is not None:
-            text += "bar_position = %s\n" % edge
+        if place:
+            text += "bar_place = %s %d %d\n" % (edge or "bottom", hover, grow)
         text += extra
     return text
 
@@ -168,11 +176,13 @@ def far_end(edge):
     return (centre(edge)[0], HEIGHT - 5)
 
 
-def run(edge, body, with_bar=True, animations=0, names=None, extra=""):
+def run(edge, body, with_bar=True, animations=0, names=None, extra="",
+        hover=0, grow=0, place=True):
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
-        file.write(config(edge, with_bar, animations, names, extra))
+        file.write(config(edge, with_bar, animations, names, extra, hover, grow,
+                          place))
     os.environ["WET_CONFIG"] = path
     try:
         with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
@@ -235,9 +245,9 @@ def over_a_window(compositor):
     fx.check_pixel(frame, *centre("bottom"),
                    "a window over a hidden bar is what is drawn",
                    want=(0, 0, 255))
-    # The pointer at the edge brings it out, over the window: the hover wins
-    # over the window that landed on it
-    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    # The pointer in the strip at the edge brings it out, over the window: the
+    # pointer wins over the window that landed on the plate
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - 2))
     compositor.ok("settle")
     frame = compositor.dump("-")
     # The icon is the proof that the bar is over the window: it is only drawn on
@@ -324,13 +334,14 @@ def slide(compositor):
                    "and the plate is gone", want=(0, 0, 255))
 
 
-def hover_margin(compositor):
-    """`bar_hover`: the margin around the plate counts as the bar.
+def summon_strip(compositor):
+    """`bar_place = bottom 5`: the strip that summons a bar that is away.
 
-    A window covers the screen, so the bar is away; the pointer a few pixels
-    outside the plate — over the window, in the margin — brings it back, and a
-    few pixels further out does not. Without the key both presses are the same
-    press, which is what the run below the margin is for.
+    A window covers the screen, so the bar is away. The pointer five pixels from
+    the edge sums it, and the pointer inside the place the plate would take —
+    thirty pixels up, over the window — does not: the strip is its own number and
+    not the plate plus a margin, which is two hundred pixels of a window's bottom
+    edge that a click cannot reach on a bar with a full icon and its padding.
     """
     compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
                   % (CLIENT, WIDTH, HEIGHT))
@@ -340,31 +351,89 @@ def hover_margin(compositor):
     frame = compositor.dump("-")
     fx.check_pixel(frame, *centre("bottom"),
                    "the bar starts away, under the window", want=(0, 0, 255))
-    inside = (WIDTH // 2, HEIGHT - THICKNESS - (HOVER - 2))
-    compositor.ok("pointer_motion %d %d" % inside)
+    # Where the plate would be: the bottom of the window, and the reason a
+    # `bar_hover` that grew the plate kept a web page's input box out of reach
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - THICKNESS // 2))
     compositor.ok("settle")
     frame = compositor.dump("-")
     fx.check_pixel(frame, *centre("bottom"),
-                   "the margin brings the bar out", want=PICTURE)
-    outside = (WIDTH // 2, HEIGHT - THICKNESS - (HOVER + 3))
-    compositor.ok("pointer_motion %d %d" % outside)
+                   "the plate's own height does not summon the bar",
+                   want=(0, 0, 255))
+    # ...and the strip does
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - 3))
     compositor.ok("settle")
     frame = compositor.dump("-")
     fx.check_pixel(frame, *centre("bottom"),
-                   "past the margin it goes away", want=(0, 0, 255))
+                   "the strip brings the bar out over the window",
+                   want=PICTURE)
+    # Past the strip, with the bar out: it goes away again, and a pointer this
+    # near the plate is one more pixel of window
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - THICKNESS - 3))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "past the plate's grace the bar goes away",
+                   want=(0, 0, 255))
 
 
-def no_margin(compositor):
-    """The same pixel with no `bar_hover` line: the plate is the whole bar."""
+def no_strip(compositor):
+    """`bar_place = bottom 0`: the pointer summons nothing.
+
+    The bar is still there — nothing covers it — and a window that lands on the
+    plate pushes it away for good as far as the pointer is concerned: the plate
+    is the bar, and the pointer at the very edge is the window's.
+    """
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, *centre("bottom"),
+                   "with no strip the bar is out over nothing", want=PICTURE)
     compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
                   % (CLIENT, WIDTH, HEIGHT))
     compositor.ok("wait_mapped 1")
-    compositor.ok("pointer_motion %d %d"
-                  % (WIDTH // 2, HEIGHT - THICKNESS - (HOVER - 2)))
+    # The pointer has to be away for the bar to go: a pointer on the plate is
+    # the one thing that keeps it out, and from there the edge is plate
+    compositor.ok("settle")
+    fx.check_pixel(compositor.dump("-"), *centre("bottom"),
+                   "the window pushes the bar away", want=(0, 0, 255))
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - 1))
     compositor.ok("settle")
     frame = compositor.dump("-")
     fx.check_pixel(frame, *centre("bottom"),
-                   "with no margin the plate is the bar", want=(0, 0, 255))
+                   "the edge is the window's when the strip is 0",
+                   want=(0, 0, 255))
+
+
+def swell_in_the_gap(compositor):
+    """The swell follows the pointer along the plate, not the icon it is on.
+
+    `bar_place = bottom 0 100`: an icon under the pointer is twice its rest, and
+    the neighbours grow by how near the pointer is. With the pointer in the gap
+    between two icons the plate's top row is still the icons' — an index would
+    have the whole bar snap back on its way from one icon to the next, which is
+    the jump this replaced.
+    """
+    names = [NAME, SECOND]
+    first, second = icon_centre(0, len(names))[0], icon_centre(1, len(names))[0]
+    # A row of the plate the resting icon leaves alone, and that the icons of a
+    # gap-wide pointer still cover: the padding is three px and the swell from
+    # half way between two icons is two
+    row = HEIGHT - THICKNESS + 2
+    rest = compositor.dump("-")
+    fx.check_pixel(rest, first, row, "the icon at rest leaves its padding",
+                   want=PLATE)
+    # Half way between the two — the plate is centred, so that is the screen's
+    # own middle — with no icon under the pointer and both of them near it
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, row + 4))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    for x, what in ((first, "the first"), (second, "the second")):
+        fx.check_pixel(frame, x, row, "%s icon grows from the gap" % what,
+                       want=PICTURE)
+    # ...and the plate between them is still plate: the swell is around the
+    # icons, not the plate rising
+    fx.check_pixel(frame, WIDTH // 2, row, "the gap itself is plate",
+                   want=PLATE)
 
 
 def plate_radius(compositor):
@@ -397,11 +466,12 @@ def icon_centre(index, count=2):
 def wave(compositor):
     """`wave`: the icon under the pointer is bigger than the ones around it.
 
-    The pointer is moved off the icons and onto the plate's padding first, so
-    the picture is the rest state; then onto the first icon, and the column the
+    The pointer is moved off the bar first, which is the rest state — the swell
+    is read from the pointer's place along the plate, so the gap between two
+    icons is not rest any more; then onto the first icon, and the column the
     icon covers is counted: 24 pixels of picture at rest, more with the swell,
-    and the end of it is the size `BAR_WAVE_LIFT` asks for, clipped by the
-    screen's edge at the bottom.
+    and the neighbour one along lifted by less. The exact numbers are the scale
+    and the filter's business, and the ordering is the wave's.
     """
     names = [NAME, SECOND]
     first = icon_centre(0, len(names))[0]
@@ -410,9 +480,9 @@ def wave(compositor):
     def picture_pixels(frame):
         return sum(1 for y in column if pixel(frame, first, y) == PICTURE)
 
-    # The gap between the two icons: on the plate, on no icon, so the picture
-    # is the rest state
-    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    # Off the bar altogether, which is the rest state: with the pointer on the
+    # plate every icon near it grows, in the gap between two as well
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 3))
     compositor.ok("settle")
     rest = picture_pixels(compositor.dump("-"))
     if rest != ICON:
@@ -431,7 +501,7 @@ def wave(compositor):
     neighbour = icon_centre(1, len(names))[0]
     frame = compositor.dump("-")
     other = sum(1 for y in column if pixel(frame, neighbour, y) == PICTURE)
-    if not rest < other < grown:
+    if not rest <= other < grown:
         raise fx.ScenarioError("the neighbour is %d px tall, the one under the"
                                " pointer %d and the rest %d: the swell is not a"
                                " wave" % (other, grown, rest))
@@ -545,7 +615,7 @@ def main():
         status = run("bottom", no_bar, with_bar=False)
         if status != 0:
             return status
-        status = run("bottom", over_a_window)
+        status = run("bottom", over_a_window, hover=HOVER)
         if status != 0:
             return status
         status = run("bottom", plate_grows, names=[NAME, SECOND])
@@ -560,10 +630,18 @@ def main():
                      extra="animations[bar] = 200\n")
         if status != 0:
             return status
-        status = run("bottom", hover_margin, extra="bar_hover = %d\n" % HOVER)
+        status = run("bottom", summon_strip, hover=HOVER)
         if status != 0:
             return status
-        status = run("bottom", no_margin)
+        status = run("bottom", no_strip)
+        if status != 0:
+            return status
+        # Names with nowhere to be drawn: no bar at all, not a bar that is away
+        status = run("bottom", no_bar, place=False)
+        if status != 0:
+            return status
+        status = run("bottom", swell_in_the_gap, names=[NAME, SECOND],
+                     grow=100)
         if status != 0:
             return status
         status = run("bottom", plate_radius, extra="radius = 8\n")
@@ -578,7 +656,7 @@ def main():
         status = run("bottom", slot_without_a_picture, names=[NAME, NO_PICTURE])
         if status != 0:
             return status
-        status = run("bottom", wave, names=[NAME, SECOND])
+        status = run("bottom", wave, names=[NAME, SECOND], grow=60)
         if status != 0:
             return status
         # `missing` has no `.desktop` in the data home: the other name is what

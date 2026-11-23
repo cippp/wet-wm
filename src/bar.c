@@ -189,25 +189,36 @@ static void bar_slot_colour(const struct wm *wm, float out[4]) {
 	}
 }
 
-/* How big one icon is drawn, as a factor of `icon_size`, when the wave is `amp`
- * out: the one under the pointer is the biggest, and the neighbours fall away by
- * a cosine-ish ramp over `BAR_WAVE_REACH` of them. Nothing is cached: the
- * factor is a function of the index and of one number, so a frame that does not
- * change the number does not change the picture */
-#define BAR_WAVE_REACH 2
-#define BAR_WAVE_LIFT 0.35
-static double bar_wave_scale(const struct wm *wm, int index) {
-	int under = wm->bar.under;
+/* How far from an icon's middle the swell reaches, as a factor of `icon_size`:
+ * one and a half icons is the one under the pointer and its two neighbours,
+ * which is a wave rather than a bar that changed height */
+#define BAR_WAVE_REACH 1.5
+
+/* How big one icon is drawn, as a factor of `icon_size`, when the swell is `amp`
+ * out. It is a function of where the pointer is along the plate, not of which
+ * icon it is on: a pointer in the gap between two icons is a pointer between
+ * them, and both grow — an index would have the whole plate snap back on the
+ * way from one icon to the next, which is the jump this was. The falloff is a
+ * square, so the swell leaves the icon's edge without a step, and `box` is the
+ * icon's resting place, because a grown icon's middle is not its middle any
+ * more. Nothing is cached: a frame that does not move the pointer does not
+ * change a picture */
+static double bar_wave_scale(const struct wm *wm, const struct wlr_box *box) {
 	double amp = wm->bar.wave;
-	if (under < 0 || amp <= 0.0) {
+	double grow = wm->config.bar_grow / 100.0;
+	if (amp <= 0.0 || grow <= 0.0) {
 		return 1.0;
 	}
-	int distance = index > under ? index - under : under - index;
-	if (distance > BAR_WAVE_REACH) {
+	double pointer = bar_vertical(wm) ? wm->pointer_y : wm->pointer_x;
+	double middle = bar_vertical(wm) ? box->y + box->height / 2.0
+			: box->x + box->width / 2.0;
+	double reach = BAR_WAVE_REACH * wm->config.icon_size;
+	double distance = pointer > middle ? pointer - middle : middle - pointer;
+	if (distance >= reach) {
 		return 1.0;
 	}
-	double fall = 1.0 - (double)distance / (BAR_WAVE_REACH + 1);
-	return 1.0 + BAR_WAVE_LIFT * amp * fall;
+	double fall = 1.0 - distance / reach;
+	return 1.0 + grow * amp * fall * fall;
 }
 
 static void bar_icons_place(struct wm *wm, struct output *output) {
@@ -221,7 +232,7 @@ static void bar_icons_place(struct wm *wm, struct output *output) {
 		// The swell grows the icon around its own middle, and the plate does not
 		// move: the icon is allowed out of it, which is what makes the wave
 		// read as a wave and not as a bar that changed height
-		double scale = bar_wave_scale(wm, i);
+		double scale = bar_wave_scale(wm, &box);
 		int size = (int)(box.width * scale + 0.5);
 		wlr_scene_buffer_set_dest_size(node, size, size);
 		wlr_scene_node_set_position(&node->node, box.x - (size - box.width) / 2,
@@ -262,28 +273,83 @@ void bar_output_remove(struct output *output) {
 	}
 }
 
-/* The plate grown by `bar_hover`: the box the bar answers for. Both questions
- * the bar asks — is the pointer on it, does a window cover it — are about this
- * one box, so a margin is a bar that is easier to summon and to push away, and
- * never a bar that appears from one place and hides at another. The plate stays
- * the drawn part */
-static void bar_zone_box(const struct wm *wm, const struct output *output,
+/* Px outside the drawn plate the pointer still counts as on it. Not
+ * `bar_hover`: that number is the strip that summons a bar that is away, and a
+ * bar that is out answers over its own pixels plus a hair, because a pointer a
+ * pixel off the plate is a plate that jumps away from under it */
+#define BAR_GRACE 2
+
+/* The strip that summons a bar that is away: `bar_hover` px of the screen's
+ * edge, the whole edge long. This is the whole of what the pointer can do to a
+ * hidden bar, and the reason the number is not added to the plate: a plate is
+ * `icon_size` plus padding thick, so a margin on top of it is a strip the height
+ * of a window's toolbar — 5 px of `bar_hover` would be 65 px of screen that a
+ * click cannot reach. The strip is the edge and not the plate's length, because
+ * the plate is as long as its icons and short; a place to put the pointer is the
+ * edge a person is already dragging it along */
+static void bar_summon_box(const struct wm *wm, const struct output *output,
 		struct wlr_box *out) {
-	bar_plate_box(wm, output, out);
+	*out = output->box;
 	int hover = wm->config.bar_hover;
 	if (hover <= 0) {
+		// Nothing: a bar with no strip is summoned by nothing but its own
+		// `bar_place` line and a window going away
+		out->width = 0;
+		out->height = 0;
 		return;
 	}
-	out->x -= hover;
-	out->y -= hover;
-	out->width += 2 * hover;
-	out->height += 2 * hover;
+	struct wlr_box screen = output->box;
+	switch (wm->config.bar_position) {
+	case BAR_POSITION_BOTTOM:
+		out->y = screen.y + screen.height - hover;
+		out->height = hover;
+		break;
+	case BAR_POSITION_TOP:
+		out->y = screen.y;
+		out->height = hover;
+		break;
+	case BAR_POSITION_LEFT:
+		out->x = screen.x;
+		out->width = hover;
+		break;
+	case BAR_POSITION_RIGHT:
+		out->x = screen.x + screen.width - hover;
+		out->width = hover;
+		break;
+	}
 }
 
-/* The pointer is in the strip the bar stands in, on any screen: that is what
- * brings it out, and what keeps a window from pushing it away while a person is
- * reaching for an icon. The zone is the plate's resting box, so a bar that is
- * slid out is summoned from where it will be, not from where it is */
+/* The box a bar that is out answers for: the plate and `BAR_GRACE` of slack. */
+static void bar_live_box(const struct wm *wm, const struct output *output,
+		struct wlr_box *out) {
+	bar_plate_box(wm, output, out);
+	out->x -= BAR_GRACE;
+	out->y -= BAR_GRACE;
+	out->width += 2 * BAR_GRACE;
+	out->height += 2 * BAR_GRACE;
+}
+
+/* Whether the pointer is where a bar's own box is, given a bar that is out */
+static bool bar_plate_under(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->bar_tree == NULL) {
+			continue;
+		}
+		struct wlr_box box;
+		bar_live_box(wm, output, &box);
+		if (wlr_box_contains_point(&box, wm->pointer_x, wm->pointer_y)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* The pointer is where a bar that is out can be reached, or in the strip of a
+ * bar that is away: that is what brings it out, and what keeps a window from
+ * pushing it away while a person is reaching for an icon. A bar that is away
+ * answers only over the strip, so the plate's own height is not a zone that
+ * eats the bottom of every window */
 static bool bar_pointer_on(struct wm *wm) {
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
@@ -291,7 +357,11 @@ static bool bar_pointer_on(struct wm *wm) {
 			continue;
 		}
 		struct wlr_box zone;
-		bar_zone_box(wm, output, &zone);
+		if (wm->bar.progress >= 1.0) {
+			bar_live_box(wm, output, &zone);
+		} else {
+			bar_summon_box(wm, output, &zone);
+		}
 		if (wlr_box_contains_point(&zone, wm->pointer_x, wm->pointer_y)) {
 			return true;
 		}
@@ -319,9 +389,13 @@ static bool client_covers(const struct client *client,
 	return wlr_box_intersection(&overlap, &frame, zone);
 }
 
-/* A window that covers the bar's strip: the bar goes away rather than drawing
- * over what a person is reading. Only when the pointer is not on the bar — the
- * two rules in that order are the whole of what "auto-hide" is here */
+/* A window that covers the plate: the bar goes away rather than drawing over
+ * what a person is reading. The plate and not the strip — a window that reaches
+ * the screen's edge is a window under the bar, and one that stops a pixel above
+ * it is not — and not the plate's grace either: the slack is for the pointer,
+ * which is one pixel wide, not for a window that has an edge to itself. Only
+ * when the pointer is not on the bar — the two rules in that order are the whole
+ * of what "auto-hide" is here */
 static bool bar_window_on(struct wm *wm) {
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
@@ -333,9 +407,9 @@ static bool bar_window_on(struct wm *wm) {
 			if (output->bar_tree == NULL) {
 				continue;
 			}
-			struct wlr_box zone;
-			bar_zone_box(wm, output, &zone);
-			if (client_covers(client, &zone)) {
+			struct wlr_box plate;
+			bar_plate_box(wm, output, &plate);
+			if (client_covers(client, &plate)) {
 				return true;
 			}
 		}
@@ -440,7 +514,10 @@ bool bar_update(struct wm *wm) {
 		wm->bar.wave_from = wm->bar.wave;
 		wm->bar.wave_since = animation_now(wm);
 	}
-	double wave_target = under >= 0 ? 1.0 : 0.0;
+	// The swell is the pointer on the plate, not the pointer on an icon: it is
+	// the position along the plate that says how big each icon is, and the
+	// pointer is on the plate everywhere between two icons as well
+	double wave_target = bar_plate_under(wm) ? 1.0 : 0.0;
 	double wave = wave_target;
 	if (duration > 0 && wm->bar.wave != wave_target) {
 		double t = (double)(animation_now(wm) - wm->bar.wave_since) / duration;
@@ -452,8 +529,16 @@ bool bar_update(struct wm *wm) {
 		double curve = 1 - (1 - t) * (1 - t) * (1 - t);
 		wave = wm->bar.wave_from + (wave_target - wm->bar.wave_from) * curve;
 	}
-	if (wave != wm->bar.wave) {
+	// The scale follows the pointer, so a pointer that moved is icons to place
+	// even when the ramp has nowhere to go: no node is built for it, and the
+	// frame is already being drawn because the cursor moved
+	bool moved = !wm->bar.placed || wm->pointer_x != wm->bar.placed_x
+			|| wm->pointer_y != wm->bar.placed_y;
+	if (wave != wm->bar.wave || moved) {
 		wm->bar.wave = wave;
+		wm->bar.placed = true;
+		wm->bar.placed_x = wm->pointer_x;
+		wm->bar.placed_y = wm->pointer_y;
 		struct output *output;
 		wl_list_for_each(output, &wm->outputs, link) {
 			bar_icons_place(wm, output);
@@ -646,7 +731,10 @@ void bar_start(struct wm *wm) {
 	// The old bar goes first: a reload can change the list, the size or the
 	// edge, and every one of those is the nodes
 	bar_finish(wm);
-	if (wm->config.bar.count == 0) {
+	// No names and no place are the same answer: nothing to draw. A file with
+	// no `bar_place` line has no bar — not a bar that is away, with a strip
+	// that answers the pointer and nothing on the screen it belongs to
+	if (wm->config.bar.count == 0 || !wm->config.bar_shown) {
 		return;
 	}
 	int line = config_key_line(&wm->config, "bar");
@@ -710,12 +798,14 @@ void bar_start(struct wm *wm) {
 	wm->bar.target = target;
 	wm->bar.from = target;
 	wm->bar.since = animation_now(wm);
-	// No wave until the pointer says which icon it is on, and the ramp starts
-	// from where it is: a reload is not a swell
+	// No wave until the pointer says it is on the plate, and the ramp starts
+	// from where it is: a reload is not a swell. The icons are placed again on
+	// the next frame, for the pointer the swell is read from
 	wm->bar.under = -1;
 	wm->bar.wave = 0.0;
 	wm->bar.wave_from = 0.0;
 	wm->bar.wave_since = animation_now(wm);
+	wm->bar.placed = false;
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
 		bar_output_add(wm, output);
@@ -740,14 +830,18 @@ bool bar_click(struct wm *wm, double x, double y) {
 		if (output->wlr_output != wlr_output || output->bar_tree == NULL) {
 			continue;
 		}
-		struct wlr_box zone;
-		bar_zone_box(wm, output, &zone);
-		if (!wlr_box_contains_point(&zone, x, y)) {
-			return false;
-		}
 		for (int i = 0; i < wm->bar.count; i++) {
 			struct wlr_box icon;
 			bar_icon_box(wm, output, i, &icon);
+			// The swelling icon is drawn outside the plate, so the box a
+			// press has to hit is the icon as it is drawn, not the icon at
+			// rest: the picture and the target are the same picture
+			double scale = bar_wave_scale(wm, &icon);
+			int size = (int)(icon.width * scale + 0.5);
+			icon.x -= (size - icon.width) / 2;
+			icon.y -= (size - icon.height) / 2;
+			icon.width = size;
+			icon.height = size;
 			if (!wlr_box_contains_point(&icon, x, y)) {
 				continue;
 			}
@@ -761,8 +855,12 @@ bool bar_click(struct wm *wm, double x, double y) {
 			return true;
 		}
 		// The plate between two icons is the bar's too: the press stops here
-		// rather than falling through to a window under it
-		return true;
+		// rather than falling through to a window under it. Outside it the
+		// press is the window's — this is the height of strip a bar used to
+		// take from every window's bottom edge
+		struct wlr_box plate;
+		bar_plate_box(wm, output, &plate);
+		return wlr_box_contains_point(&plate, x, y);
 	}
 	return false;
 }

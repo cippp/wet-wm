@@ -745,12 +745,18 @@ struct wm {
 		// target changed, and `since` the clock at that moment
 		double progress, target, from;
 		int64_t since;
-		// The wave: which icon the pointer is on (-1 for none) and how far the
+		// The wave: which icon the pointer is on (-1 for none), and how far the
 		// swell has come, 0..1. `wave_from` and `wave_since` are the ramp the
-		// slide has, on the same clock, so the two move together
+		// slide has, on the same clock, so the two move together. The swell
+		// itself is read from where the pointer is along the plate — the icon
+		// under it is only what a press would hit — so the last position the
+		// icons were placed for is kept here: a pointer that moved is icons
+		// that move, whatever `under` says
 		int under;
 		double wave, wave_from;
 		int64_t wave_since;
+		double placed_x, placed_y;
+		bool placed;
 	} bar;
 	// The WM's own message on screen: a plate of ours with the text in it, above
 	// everything, for `notify_timeout` ms. One at a time

@@ -410,6 +410,15 @@ struct config {
 	// stops at. 0 is the plate's own box, which is what the bar had before the
 	// margin existed
 	int bar_hover;
+	// Whether the bar is drawn at all. `bar_place` is the line that says where
+	// it stands, and a file with no such line has no bar: no plate, no icons,
+	// no strip that answers the pointer. A bar that is only away is a screen
+	// with a strip nobody asked for — `bar_place = off` says the same thing,
+	// and the two keys this one replaced still turn it on
+	bool bar_shown;
+	// How much bigger than `icon_size` an icon is drawn when the pointer is
+	// right on it, in percent: 0 is a bar whose icons do not move
+	int bar_grow;
 	// The shadow's colour, and the colour it takes when its window has the
 	// focus: 0xRRGGBB, like every other colour in the file
 	uint32_t shadow_color;

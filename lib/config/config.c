@@ -79,6 +79,12 @@ enum key_type {
 	KEY_BAR_LIST,
 	// `bottom`, `top`, `left` or `right`: the edge the bar is drawn on
 	KEY_BAR_EDGE,
+	// `bar_place`: the edge, the px of screen edge that summon it, and how much
+	// an icon swells, in one line. `off` is no bar at all
+	KEY_BAR_PLACE,
+	// The margin the bar used to have, on its own: it still sets the field and
+	// still says the bar is there, and `bar_place` is the line that reads it
+	KEY_BAR_HOVER,
 	// `extents` or `geometry`: what the ring around a window goes around
 	KEY_FRAME,
 	// `mix` or `sweep`: how the ring's colour moves to the window that has the
@@ -249,9 +255,15 @@ static const struct key keys[] = {
 			"bar = <name> [<name> ...]", false, true },
 	{ "icon_size", KEY_INT, offsetof(struct config, icon_size), 0, 8, 96, 24, 0,
 			"icon_size = <px 8..96>", false, true },
+	{ "bar_place", KEY_BAR_PLACE, 0, 0, 0, 64, BAR_POSITION_BOTTOM, 60,
+			"bar_place = <bottom|top|left|right|off> [<px 0..64> [<% 0..200>]]",
+			false, true },
+	// The two keys `bar_place` replaced. They still work — a file that has one
+	// has a bar — and neither is written by the dump, so every value has one
+	// spelling when the config is read back
 	{ "bar_position", KEY_BAR_EDGE, offsetof(struct config, bar_position), 0, 0,
 			0, BAR_POSITION_BOTTOM, 0,
-			"bar_position = <bottom|top|left|right>", false, true },
+			"bar_position = <bottom|top|left|right>", false, false },
 	// The plate the icons are drawn on. Dark and nearly opaque, because a
 	// launcher sits over a window; the alpha is the way to a plate that is only
 	// a tint, and `00000020` is "the icons, and nothing around them"
@@ -260,8 +272,8 @@ static const struct key keys[] = {
 	// The margin around the plate that counts as the bar: the pointer in it is
 	// on the bar, the window over it is a window over the bar. The plate is the
 	// bar without it, so 0 is a bar a person has to hit exactly
-	{ "bar_hover", KEY_INT, offsetof(struct config, bar_hover), 0, 0, 64, 0, 0,
-			"bar_hover = <px 0..64 around the plate>", false, true },
+	{ "bar_hover", KEY_BAR_HOVER, offsetof(struct config, bar_hover), 0, 0, 64,
+			0, 0, "bar_hover = <px 0..64 around the plate>", false, false },
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
 			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
 			"cursor_theme = <name, a word>", false, true },
@@ -496,6 +508,17 @@ void config_defaults(struct config *config) {
 		case KEY_BAR_EDGE:
 			*(enum bar_position *)(base + key->offset) =
 				(enum bar_position)key->def_a;
+			break;
+		case KEY_BAR_PLACE:
+			// No bar until a line says where it stands. The numbers are the
+			// defaults a line that gives only the edge would get, so a dump of
+			// the result reads the same as the file that produced it
+			config->bar_shown = false;
+			config->bar_hover = 0;
+			config->bar_grow = (int)key->def_b;
+			break;
+		case KEY_BAR_HOVER:
+			*(int *)(base + key->offset) = (int)key->def_a;
 			break;
 		case KEY_FRAME:
 			*(enum frame_box *)(base + key->offset) =
@@ -1497,6 +1520,54 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum bar_position *)(base + key->offset) = position;
+		// A file that names an edge names a bar: this is the key before
+		// `bar_place`, and the last line wins like everywhere else
+		config->bar_shown = true;
+		return true;
+	}
+	case KEY_BAR_HOVER: {
+		int hover = 0;
+		if (!parse_int(value, (int)key->min, (int)key->max, &hover)) {
+			break;
+		}
+		*(int *)(base + key->offset) = hover;
+		config->bar_shown = true;
+		return true;
+	}
+	case KEY_BAR_PLACE: {
+		// The edge, then the two numbers if they are there: the strip that
+		// summons the bar while it is away, and how much an icon swells. `off`
+		// is a file that wants no bar, and names it rather than by omission
+		char edge[16] = "", hover_text[16] = "", grow_text[16] = "";
+		char extra[16] = "";
+		int fields = sscanf(value, "%15s %15s %15s %15s", edge, hover_text,
+				grow_text, extra);
+		if (fields < 1 || fields > 3) {
+			break;
+		}
+		if (strcmp(edge, "off") == 0 || strcmp(edge, "none") == 0
+				|| strcmp(edge, "0") == 0) {
+			config->bar_shown = false;
+			return true;
+		}
+		enum bar_position position;
+		if (!bar_position_from_name(edge, &position)) {
+			break;
+		}
+		int hover = 0;
+		int grow = (int)key->def_b;
+		if (fields >= 2 && !parse_int(hover_text, 0, (int)key->max, &hover)) {
+			break;
+		}
+		// 200% is an icon three times its rest: past that the swell is the
+		// plate and the pointers of two icons fighting
+		if (fields >= 3 && !parse_int(grow_text, 0, 200, &grow)) {
+			break;
+		}
+		config->bar_position = position;
+		config->bar_hover = hover;
+		config->bar_grow = grow;
+		config->bar_shown = true;
 		return true;
 	}
 	case KEY_FRAME: {
@@ -2214,9 +2285,20 @@ void config_dump(const struct config *config,
 					*(const enum new_window *)(base + key->offset)));
 			break;
 		case KEY_BAR_EDGE:
+		case KEY_BAR_HOVER:
+			// The two keys `bar_place` replaced: the loop does not reach them,
+			// and their values are written by `bar_place`'s own line
+			break;
+		case KEY_BAR_PLACE:
+			// No bar is no line to write back: a dump read again is the same
+			// compositor, and `bar_place = bottom 0 60` would turn one on
+			if (!config->bar_shown) {
+				break;
+			}
 			dump_origin(out, config, key);
-			fprintf(out, "%s = %s\n", key->name, bar_position_to_name(
-					*(const enum bar_position *)(base + key->offset)));
+			fprintf(out, "bar_place = %s %d %d\n",
+					bar_position_to_name(config->bar_position),
+					config->bar_hover, config->bar_grow);
 			break;
 		case KEY_BAR_LIST:
 			// No line is no bar, and an empty line is not a line to write

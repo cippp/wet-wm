@@ -71,8 +71,7 @@ def write_config(directory):
                    "icon_theme = hicolor\n"
                    "icon_size = %d\n"
                    "bar = %s\n"
-                   "bar_position = bottom\n"
-                   "bar_hover = %d\n"
+                   "bar_place = bottom %d\n"
                    # The screen that is not there: it is in the list, out of the
                    # layout, and a reload must not hang a bar on it
                    "monitor = HEADLESS-2 off\n" % (ICON, NAME, HOVER))
