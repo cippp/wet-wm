@@ -728,6 +728,17 @@ void workspace_switch(struct wm *wm, int index) {
 	int width = workspace_width(wm);
 
 	struct client *client;
+	// The windows coming back are stopped first: one that was still on its way
+	// out when the key came back is a window whose node is a screen to the side,
+	// and `arrange()` below reads that node to decide which screen a window is
+	// on — so a fast round trip would hand the window to the screen it was
+	// sliding towards. Stopping it puts it back in the box it is laid out in,
+	// which is where the slide below starts from anyway
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->anim.running && client->workspace == index) {
+			client_animation_stop(client);
+		}
+	}
 	wl_list_for_each(client, &wm->clients, link) {
 		// The windows of both workspaces stay in the scene: the ones that are
 		// leaving slide out of it, and are taken out when they are off screen
@@ -754,15 +765,23 @@ void workspace_switch(struct wm *wm, int index) {
 			continue;
 		}
 		struct wlr_box box = drawn_box(client);
+		// One screen's width per window. `workspace_width()` is the focused
+		// window's screen, and with two screens of different sizes it is the
+		// wrong number for every window on the other one: a 1920 px slide on a
+		// 1280 px screen is a window that leaves its own edge half a screen
+		// early and comes back from further out than the screen is wide
+		struct output *client_output = output_of_client(wm, client);
+		int distance = client_output != NULL
+				&& client_output->wlr_output != NULL
+				? client_output->wlr_output->width : width;
 		if (client->workspace == index) {
-			client_animation_stop(client);
 			box = drawn_box(client);
 			struct wlr_box side = box;
-			side.x += direction * width;
+			side.x += direction * distance;
 			client_animation_start(client, side, box);
 		} else if (client->workspace == from) {
 			struct wlr_box side = box;
-			side.x -= direction * width;
+			side.x -= direction * distance;
 			client_animation_leave(client, box, side);
 		}
 	}

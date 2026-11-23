@@ -241,6 +241,7 @@ if test_client != ''
 		'effects_release', 'layer_corners', 'border_gradient',
 		'smart_border', 'close_animation', 'slide', 'state_slide', 'frame_follow',
 		'animation_choice', 'focus_fade', 'focus_sweep', 'workspace_slide',
+		'slide_width',
 		'config_example',
 		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
 		'wallpaper_cache', 'blur_resample',
