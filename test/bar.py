@@ -457,6 +457,48 @@ def grows_up(compositor):
                    want=PLATE)
 
 
+def pop(compositor):
+    """The swell springs: the icon overshoots its size before it settles.
+
+    `bar_place = bottom 0 200` and `animations[bar] = 200`: the pointer lands on
+    the icon at t=6000 and at six tenths of the ramp the icon is 77 px tall
+    where it settles at 72 — the curve goes past 1 and comes back, which is the
+    pop. Read two rows above the settled top: picture at the peak, plate once
+    the clock is past the ramp. An ease-out without the overshoot is 69 px
+    there, so the row is plate and the pop is not there.
+
+    The clock is pinned after the bar has come out, and the pointer is off the
+    bar first: `settle` waits for the frames that are queued, not for the ones
+    the ramps keep asking for, so a pointer moved with the clock already pinned
+    starts its pop on the frame the new time arrives.
+    """
+    down = centre("bottom")[1]
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, down))
+    compositor.ok("animation_clock 5000")
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 3))
+    compositor.ok("animation_clock 6000")
+    compositor.ok("settle")
+    rest = HEIGHT - THICKNESS + PADDING
+    grown = rest + ICON - ICON * 3
+    row = grown - 2
+    fx.check_pixel(compositor.dump("-"), WIDTH // 2, row,
+                   "away from the bar the swell is nothing", want=(0, 0, 0))
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, down))
+    compositor.ok("settle")
+    compositor.ok("animation_clock %d" % (6000 + 120))
+    compositor.ok("settle")
+    mid = compositor.dump("-")
+    fx.check_pixel(mid, WIDTH // 2, row,
+                   "the icon springs past its size", want=PICTURE)
+    compositor.ok("animation_clock 7000")
+    compositor.ok("settle")
+    end = compositor.dump("-")
+    fx.check_pixel(end, WIDTH // 2, row,
+                   "and settles back into it", want=(0, 0, 0))
+    fx.check_pixel(end, WIDTH // 2, grown + 2,
+                   "the settled icon is the swell's own size", want=PICTURE)
+
+
 def plate_radius(compositor):
     """`radius`: the plate's corners are the windows', not square ones.
 
@@ -681,6 +723,10 @@ def main():
         if status != 0:
             return status
         status = run("bottom", grows_up, grow=100)
+        if status != 0:
+            return status
+        status = run("bottom", pop, grow=200, animations=200,
+                     extra="animations[bar] = 200\n")
         if status != 0:
             return status
         # `missing` has no `.desktop` in the data home: the other name is what

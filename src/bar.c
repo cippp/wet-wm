@@ -194,17 +194,48 @@ static void bar_slot_colour(const struct wm *wm, float out[4]) {
  * which is a wave rather than a bar that changed height */
 #define BAR_WAVE_REACH 1.5
 
-/* How big one icon is drawn, as a factor of `icon_size`, when the swell is `amp`
- * out. It is a function of where the pointer is along the plate, not of which
- * icon it is on: a pointer in the gap between two icons is a pointer between
- * them, and both grow — an index would have the whole plate snap back on the
- * way from one icon to the next, which is the jump this was. The falloff is a
- * square, so the swell leaves the icon's edge without a step, and `box` is the
- * icon's resting place, because a grown icon's middle is not its middle any
- * more. Nothing is cached: a frame that does not move the pointer does not
- * change a picture */
-static double bar_wave_scale(const struct wm *wm, const struct wlr_box *box) {
-	double amp = wm->bar.wave;
+/* How far one icon's swell has to go: 1 under the pointer, 0 at `BAR_WAVE_REACH`
+ * away, and squared so the swell leaves the icon's edge without a step. It is
+ * read from where the pointer is along the plate, not from which icon it is on —
+ * a pointer in the gap between two icons is a pointer between them, and both
+ * grow — and it is the box of the icon on the pointer's own output, because that
+ * is the bar the pointer is on. 0 is off the plate and off every bar */
+static double bar_wave_target(struct wm *wm, int index) {
+	struct wlr_output *wlr_output = wlr_output_layout_output_at(
+		wm->output_layout, wm->pointer_x, wm->pointer_y);
+	if (wlr_output == NULL) {
+		return 0.0;
+	}
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->wlr_output != wlr_output || output->bar_tree == NULL) {
+			continue;
+		}
+		struct wlr_box box;
+		bar_icon_box(wm, output, index, &box);
+		bool vertical = bar_vertical(wm);
+		double pointer = vertical ? wm->pointer_y : wm->pointer_x;
+		double middle = vertical ? box.y + box.height / 2.0
+				: box.x + box.width / 2.0;
+		double reach = BAR_WAVE_REACH * wm->config.icon_size;
+		double distance = pointer > middle ? pointer - middle : middle - pointer;
+		if (distance >= reach) {
+			return 0.0;
+		}
+		double fall = 1.0 - distance / reach;
+		return fall * fall;
+	}
+	return 0.0;
+}
+
+/* How big one icon is drawn, as a factor of `icon_size`, when its swell is `amp`
+ * out. `amp` is the icon's own ramp (`bar_update()`), and `box` is the icon's
+ * resting place, because a grown icon's middle is not its middle any more.
+ * Nothing is cached: a frame that does not move the pointer does not change a
+ * picture */
+static double bar_wave_scale(const struct wm *wm, int index,
+		const struct wlr_box *box) {
+	double amp = wm->bar.pop[index];
 	double grow = wm->config.bar_grow / 100.0;
 	if (amp <= 0.0 || grow <= 0.0) {
 		return 1.0;
@@ -229,9 +260,9 @@ static double bar_wave_scale(const struct wm *wm, const struct wlr_box *box) {
  * it grows out of the bar and into the screen (up for a bar at the bottom, down
  * for one at the top, inwards for one at a side) and a little to either side,
  * which is the sideways part of the wave. */
-static void bar_icon_drawn(const struct wm *wm, const struct wlr_box *box,
-		struct wlr_box *drawn) {
-	double scale = bar_wave_scale(wm, box);
+static void bar_icon_drawn(const struct wm *wm, int index,
+		const struct wlr_box *box, struct wlr_box *drawn) {
+	double scale = bar_wave_scale(wm, index, box);
 	int size = (int)(box->width * scale + 0.5);
 	int across = (size - box->width) / 2;
 	*drawn = (struct wlr_box){
@@ -270,7 +301,7 @@ static void bar_icons_place(struct wm *wm, struct output *output) {
 		// not move: the icon is allowed out of it, which is what makes the wave
 		// read as a wave and not as a bar that changed height
 		struct wlr_box drawn;
-		bar_icon_drawn(wm, &box, &drawn);
+		bar_icon_drawn(wm, i, &box, &drawn);
 		wlr_scene_buffer_set_dest_size(node, drawn.width, drawn.height);
 		wlr_scene_node_set_position(&node->node, drawn.x, drawn.y);
 	}
@@ -540,38 +571,64 @@ bool bar_update(struct wm *wm) {
 		}
 	}
 
-	// The wave, on the same frames and the same clock: which icon the pointer is
-	// on, and how far the swell has come. The icons are placed again only when
-	// the number moves, and placing them is two setters per buffer — no node is
-	// built or destroyed for a wave
+	// The wave, on the same frames and the same clock, one icon at a time: how
+	// far each icon's swell has come. The pointer landing on another icon — or
+	// coming onto the plate at all, in a gap as well — is the pop: every icon's
+	// ramp starts again from where it was, so the icon the pointer arrived on
+	// springs up a little past its size and settles back
+	bool on_plate = bar_plate_under(wm);
 	int under = bar_icon_under(wm);
-	if (under != wm->bar.under) {
+	if (under != wm->bar.under || on_plate != wm->bar.on_plate) {
 		wm->bar.under = under;
-		wm->bar.wave_from = wm->bar.wave;
-		wm->bar.wave_since = animation_now(wm);
-	}
-	// The swell is the pointer on the plate, not the pointer on an icon: it is
-	// the position along the plate that says how big each icon is, and the
-	// pointer is on the plate everywhere between two icons as well
-	double wave_target = bar_plate_under(wm) ? 1.0 : 0.0;
-	double wave = wave_target;
-	if (duration > 0 && wm->bar.wave != wave_target) {
-		double t = (double)(animation_now(wm) - wm->bar.wave_since) / duration;
-		if (t < 0) {
-			t = 0;
-		} else if (t > 1) {
-			t = 1;
+		wm->bar.on_plate = on_plate;
+		for (int i = 0; i < wm->bar.count; i++) {
+			wm->bar.pop_from[i] = wm->bar.pop[i];
 		}
-		double curve = 1 - (1 - t) * (1 - t) * (1 - t);
-		wave = wm->bar.wave_from + (wave_target - wm->bar.wave_from) * curve;
+		wm->bar.pop_since = animation_now(wm);
+	}
+	bool popping = false, changed = false;
+	for (int i = 0; i < wm->bar.count; i++) {
+		// The swell is the pointer on the plate, not the pointer on an icon:
+		// it is the position along the plate that says how big each icon is,
+		// and the pointer is on the plate everywhere between two icons too
+		double want = on_plate ? bar_wave_target(wm, i) : 0.0;
+		double amp = want;
+		if (duration > 0 && wm->bar.pop[i] != want) {
+			double t = (double)(animation_now(wm) - wm->bar.pop_since)
+					/ duration;
+			if (t < 0) {
+				t = 0;
+			} else if (t > 1) {
+				t = 1;
+			}
+			// Ease-out back: a little past the size and back. The clock's
+			// plain ease-out only slows down, and an icon that only slows
+			// down is an icon that moves, not one that springs out of the
+			// bar — the overshoot is the pop. The way out is the same
+			// curve, so an icon leaving shrinks away instead of falling
+			double back = t - 1.0;
+			double curve = 1.0 + 2.70158 * back * back * back
+					+ 1.70158 * back * back;
+			amp = wm->bar.pop_from[i]
+					+ (want - wm->bar.pop_from[i]) * curve;
+			if (amp < 0.0) {
+				amp = 0.0;
+			}
+		}
+		if (amp != wm->bar.pop[i]) {
+			wm->bar.pop[i] = amp;
+			changed = true;
+		}
+		if (amp != want) {
+			popping = true;
+		}
 	}
 	// The scale follows the pointer, so a pointer that moved is icons to place
 	// even when the ramp has nowhere to go: no node is built for it, and the
 	// frame is already being drawn because the cursor moved
 	bool moved = !wm->bar.placed || wm->pointer_x != wm->bar.placed_x
 			|| wm->pointer_y != wm->bar.placed_y;
-	if (wave != wm->bar.wave || moved) {
-		wm->bar.wave = wave;
+	if (changed || moved) {
 		wm->bar.placed = true;
 		wm->bar.placed_x = wm->pointer_x;
 		wm->bar.placed_y = wm->pointer_y;
@@ -580,7 +637,7 @@ bool bar_update(struct wm *wm) {
 			bar_icons_place(wm, output);
 		}
 	}
-	return wm->bar.progress != wm->bar.target || wm->bar.wave != wave_target;
+	return wm->bar.progress != wm->bar.target || popping;
 }
 
 void bar_raise(struct wm *wm) {
@@ -834,13 +891,16 @@ void bar_start(struct wm *wm) {
 	wm->bar.target = target;
 	wm->bar.from = target;
 	wm->bar.since = animation_now(wm);
-	// No wave until the pointer says it is on the plate, and the ramp starts
-	// from where it is: a reload is not a swell. The icons are placed again on
-	// the next frame, for the pointer the swell is read from
+	// No wave until the pointer says it is on the plate, and the ramps start
+	// from rest: a reload is not a swell. The icons are placed again on the next
+	// frame, for the pointer the swell is read from
 	wm->bar.under = -1;
-	wm->bar.wave = 0.0;
-	wm->bar.wave_from = 0.0;
-	wm->bar.wave_since = animation_now(wm);
+	wm->bar.on_plate = false;
+	for (int i = 0; i < BAR_ENTRIES; i++) {
+		wm->bar.pop[i] = 0.0;
+		wm->bar.pop_from[i] = 0.0;
+	}
+	wm->bar.pop_since = animation_now(wm);
 	wm->bar.placed = false;
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
@@ -873,7 +933,7 @@ bool bar_click(struct wm *wm, double x, double y) {
 			// press has to hit is the icon as it is drawn, not the icon at
 			// rest: the picture and the target are the same picture
 			struct wlr_box drawn;
-			bar_icon_drawn(wm, &icon, &drawn);
+			bar_icon_drawn(wm, i, &icon, &drawn);
 			if (!wlr_box_contains_point(&drawn, x, y)) {
 				continue;
 			}

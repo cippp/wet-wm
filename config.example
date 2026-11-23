@@ -234,7 +234,11 @@ icon_size = 24
 # moving from one icon to the next — and through the gap between them — grows and
 # shrinks them smoothly. The grown icon rises out of the bar, into the screen: it
 # is the plate's edge that stays put, not the icon's middle, so no half of it is
-# drawn where the screen has no pixels. 0 is a bar whose icons do not move.
+# drawn where the screen has no pixels. The icon the pointer lands on springs into
+# its size and a little past it before it settles, over `animations[bar]`, which is
+# `animations` unless the file gives the bar its own line — 0 there is a swell that
+# follows the pointer with no spring at all. 0 here is a bar whose icons do not
+# move.
 #
 # `bar_place = off` — or no line at all — is no bar: no plate, no icons, no strip.
 # It lies over the windows rather than taking space from them: the tiling is the

@@ -745,16 +745,21 @@ struct wm {
 		// target changed, and `since` the clock at that moment
 		double progress, target, from;
 		int64_t since;
-		// The wave: which icon the pointer is on (-1 for none), and how far the
-		// swell has come, 0..1. `wave_from` and `wave_since` are the ramp the
-		// slide has, on the same clock, so the two move together. The swell
-		// itself is read from where the pointer is along the plate — the icon
-		// under it is only what a press would hit — so the last position the
-		// icons were placed for is kept here: a pointer that moved is icons
-		// that move, whatever `under` says
+		// The wave: which icon the pointer is on (-1 for none), and how far each
+		// icon's swell has come, 0..1 — one number per icon, because the pop is
+		// the icon the pointer landed on springing up, and its neighbours are
+		// on their own way down. `pop_from` is where each icon was when the ramp
+		// started, `pop_since` when it did: the same clock as the slide, so the
+		// two move together. `on_plate` is the state `under` cannot tell apart
+		// from the gap between two icons — a pointer that comes onto the plate
+		// in a gap still starts the swell. The swell itself is read from where
+		// the pointer is along the plate, so the last position the icons were
+		// placed for is kept too: a pointer that moved is icons that move,
+		// whatever `under` says
 		int under;
-		double wave, wave_from;
-		int64_t wave_since;
+		bool on_plate;
+		double pop[BAR_ENTRIES], pop_from[BAR_ENTRIES];
+		int64_t pop_since;
 		double placed_x, placed_y;
 		bool placed;
 	} bar;
