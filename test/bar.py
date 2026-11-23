@@ -499,6 +499,26 @@ def pop(compositor):
                    "the settled icon is the swell's own size", want=PICTURE)
 
 
+def five_icon_wave(compositor):
+    """On a five-name bar the swell is one icon, not a zoom on all of them.
+
+    `bar_place = bottom 0 100`, pointer on the middle of five: the icons are two
+    icons apart, and the reach is one and a half, so the two beside the middle one
+    are outside it — their padding row, one px above the resting icon, is plate.
+    With a reach of three (the wide wave this used to be) they would be a third of
+    the swell and that row would be picture.
+    """
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, centre("bottom")[1]))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    fx.check_pixel(frame, WIDTH // 2, HEIGHT - THICKNESS - 15,
+                   "the icon under the pointer, out of the plate", want=PICTURE)
+    row = HEIGHT - THICKNESS + 2
+    for x in (WIDTH // 2 - ICON - 2 * PADDING, WIDTH // 2 + ICON + 2 * PADDING):
+        fx.check_pixel(frame, x, row, "the icon one along stays at rest",
+                       want=PLATE)
+
+
 def plate_radius(compositor):
     """`radius`: the plate's corners are the windows', not square ones.
 
@@ -720,6 +740,10 @@ def main():
         if status != 0:
             return status
         status = run("bottom", wave, names=[NAME, SECOND], grow=60)
+        if status != 0:
+            return status
+        status = run("bottom", five_icon_wave, grow=100,
+                     names=[NAME, SECOND, NAME, SECOND, NAME])
         if status != 0:
             return status
         status = run("bottom", grows_up, grow=100)
