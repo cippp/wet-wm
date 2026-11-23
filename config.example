@@ -232,7 +232,9 @@ icon_size = 24
 # drawn when the pointer is right on it, in percent, 0..200, default 60. It is
 # read from where the pointer is along the plate, not from the icon under it, so
 # moving from one icon to the next — and through the gap between them — grows and
-# shrinks them smoothly. 0 is a bar whose icons do not move.
+# shrinks them smoothly. The grown icon rises out of the bar, into the screen: it
+# is the plate's edge that stays put, not the icon's middle, so no half of it is
+# drawn where the screen has no pixels. 0 is a bar whose icons do not move.
 #
 # `bar_place = off` — or no line at all — is no bar: no plate, no icons, no strip.
 # It lies over the windows rather than taking space from them: the tiling is the

@@ -221,6 +221,43 @@ static double bar_wave_scale(const struct wm *wm, const struct wlr_box *box) {
 	return 1.0 + grow * amp * fall * fall;
 }
 
+/* The box an icon is drawn in: its resting box grown by the swell, and anchored
+ * at the plate's outer edge instead of grown around its own middle. The bar is a
+ * shelf, and an icon that grows both ways leaves it on both sides — the half
+ * outside the screen is not drawn at all, so the swell reads as an icon that
+ * hangs off the plate rather than one that rises out of it. Anchored at the edge
+ * it grows out of the bar and into the screen (up for a bar at the bottom, down
+ * for one at the top, inwards for one at a side) and a little to either side,
+ * which is the sideways part of the wave. */
+static void bar_icon_drawn(const struct wm *wm, const struct wlr_box *box,
+		struct wlr_box *drawn) {
+	double scale = bar_wave_scale(wm, box);
+	int size = (int)(box->width * scale + 0.5);
+	int across = (size - box->width) / 2;
+	*drawn = (struct wlr_box){
+		.x = box->x,
+		.y = box->y,
+		.width = size,
+		.height = size,
+	};
+	switch (wm->config.bar_position) {
+	case BAR_POSITION_BOTTOM:
+		drawn->x = box->x - across;
+		drawn->y = box->y + box->height - size;
+		break;
+	case BAR_POSITION_TOP:
+		drawn->x = box->x - across;
+		break;
+	case BAR_POSITION_LEFT:
+		drawn->y = box->y - across;
+		break;
+	case BAR_POSITION_RIGHT:
+		drawn->x = box->x + box->width - size;
+		drawn->y = box->y - across;
+		break;
+	}
+}
+
 static void bar_icons_place(struct wm *wm, struct output *output) {
 	for (int i = 0; i < wm->bar.count; i++) {
 		struct wlr_scene_buffer *node = output->bar_icon[i];
@@ -229,14 +266,13 @@ static void bar_icons_place(struct wm *wm, struct output *output) {
 		}
 		struct wlr_box box;
 		bar_icon_box(wm, output, i, &box);
-		// The swell grows the icon around its own middle, and the plate does not
-		// move: the icon is allowed out of it, which is what makes the wave
+		// The swell grows the icon out of the plate's edge, and the plate does
+		// not move: the icon is allowed out of it, which is what makes the wave
 		// read as a wave and not as a bar that changed height
-		double scale = bar_wave_scale(wm, &box);
-		int size = (int)(box.width * scale + 0.5);
-		wlr_scene_buffer_set_dest_size(node, size, size);
-		wlr_scene_node_set_position(&node->node, box.x - (size - box.width) / 2,
-			box.y - (size - box.height) / 2);
+		struct wlr_box drawn;
+		bar_icon_drawn(wm, &box, &drawn);
+		wlr_scene_buffer_set_dest_size(node, drawn.width, drawn.height);
+		wlr_scene_node_set_position(&node->node, drawn.x, drawn.y);
 	}
 	for (int i = 0; i < wm->bar.count; i++) {
 		struct wlr_scene_rect *slot = output->bar_slot[i];
@@ -836,13 +872,9 @@ bool bar_click(struct wm *wm, double x, double y) {
 			// The swelling icon is drawn outside the plate, so the box a
 			// press has to hit is the icon as it is drawn, not the icon at
 			// rest: the picture and the target are the same picture
-			double scale = bar_wave_scale(wm, &icon);
-			int size = (int)(icon.width * scale + 0.5);
-			icon.x -= (size - icon.width) / 2;
-			icon.y -= (size - icon.height) / 2;
-			icon.width = size;
-			icon.height = size;
-			if (!wlr_box_contains_point(&icon, x, y)) {
+			struct wlr_box drawn;
+			bar_icon_drawn(wm, &icon, &drawn);
+			if (!wlr_box_contains_point(&drawn, x, y)) {
 				continue;
 			}
 			char command[DESKTOP_EXEC_MAX];

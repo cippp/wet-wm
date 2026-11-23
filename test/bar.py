@@ -436,6 +436,27 @@ def swell_in_the_gap(compositor):
                    want=PLATE)
 
 
+def grows_up(compositor):
+    """The swell grows out of the bar, not around the icon's middle.
+
+    `bar_place = bottom 0 100`: the icon under the pointer is twice its rest, so
+    48 px of picture in a 24 px slot. Anchored at the plate's edge it is 549 to
+    597 — 21 px of it above the plate's top at 570, and the plate's own bottom
+    rows still plate. Around its middle it would be 561 to 609: eight px above
+    the plate, and picture where the plate's last rows are, the part below the
+    screen being the part that is not drawn at all.
+    """
+    compositor.ok("pointer_motion %d %d" % centre("bottom"))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    above = HEIGHT - THICKNESS - 15
+    fx.check_pixel(frame, WIDTH // 2, above,
+                   "the grown icon reaches above the plate", want=PICTURE)
+    fx.check_pixel(frame, WIDTH // 2, HEIGHT - 1,
+                   "and it does not grow down over the plate's edge",
+                   want=PLATE)
+
+
 def plate_radius(compositor):
     """`radius`: the plate's corners are the windows', not square ones.
 
@@ -657,6 +678,9 @@ def main():
         if status != 0:
             return status
         status = run("bottom", wave, names=[NAME, SECOND], grow=60)
+        if status != 0:
+            return status
+        status = run("bottom", grows_up, grow=100)
         if status != 0:
             return status
         # `missing` has no `.desktop` in the data home: the other name is what
