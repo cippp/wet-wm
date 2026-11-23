@@ -72,6 +72,14 @@ def client_line(compositor):
     return lines[0]
 
 
+def client_boxes(compositor):
+    """Every window's `geom`, by id."""
+    with open(os.path.join(compositor.runtime, "wet", "state")) as file:
+        lines = [line for line in file.read().splitlines()
+                 if line.startswith("client ")]
+    return {int(line.split()[1]): box(line) for line in lines}
+
+
 def box(line):
     fields = line.split()
     at = fields.index("geom")
@@ -173,6 +181,40 @@ def main():
                % (returned,))
         drawn(compositor, WIDTH // 2, HEIGHT // 2,
               "the fullscreen window after the round trip")
+
+        # The same record read for every window at once: out of fullscreen, and
+        # with a tiled window beside the float, a workspace that is not on
+        # screen leaves every box where it was. This is the file a person reads
+        # to find a window, and a screen's width of offset in it is a window
+        # that cannot be found
+        compositor.ok("animation_clock %d" % 5000)
+        compositor.ok("key ctrl+shift+e")
+        walk(compositor, 5000 + DURATION)
+        compositor.ok("spawn_client %s --size %dx%d --color 00ff00"
+                      % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("wait_mapped 2")
+        walk(compositor, 5000 + 2 * DURATION)
+        here = client_boxes(compositor)
+        expect(len(here) == 2, "the state has %d windows: %r"
+               % (len(here), here))
+        expect(len(set(here.values())) == 2,
+               "the two windows are in the same box: %r" % (here,))
+
+        compositor.ok("animation_clock %d" % 6000)
+        compositor.ok("workspace 2")
+        walk(compositor, 6000 + DURATION // 2)
+        walk(compositor, 6000 + DURATION)
+        hidden = client_boxes(compositor)
+        expect(hidden == here,
+               "off screen the windows are %r, not where they were (%r)"
+               % (hidden, here))
+
+        compositor.ok("workspace 1")
+        walk(compositor, 6000 + DURATION + DURATION // 2)
+        walk(compositor, 6000 + 2 * DURATION)
+        expect(client_boxes(compositor) == here,
+               "back on screen the windows are %r, not where they were (%r)"
+               % (client_boxes(compositor), here))
 
     print("workspace_return: a float and a fullscreen window come back to their "
           "own box after a workspace round trip")
