@@ -268,6 +268,19 @@ void client_animation_stop(struct client *client) {
 		client->anim.leaving = false;
 		wlr_scene_node_set_enabled(&client->group->node, false);
 		damage_box(client, last);
+		// ...and the corner it slid to is a picture of a screen going away,
+		// not where the window is. The node goes back to the box it slid from,
+		// because that box is what the rest of the compositor reads while the
+		// window is off screen: `drawn_box()` is where the next switch starts
+		// its slide, what a configure is measured against, and what `state`
+		// prints. A window the layout places gets a box again on the next
+		// arrange and this would not matter, but a float, a maximized one, a
+		// fullscreen one and every window of a floating layout are placed by
+		// nobody — for them the slide would be the last word on where they
+		// are, so they would come back a screen to the side of where they were,
+		// off the screen, with the slide itself as the thing that moved them
+		wlr_scene_node_set_position(&client->group->node,
+			client->anim.from.x, client->anim.from.y);
 		return;
 	}
 	wlr_scene_node_set_position(&client->group->node, client->anim.to.x,
