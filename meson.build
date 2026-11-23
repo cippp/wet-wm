@@ -253,7 +253,8 @@ if test_client != ''
 		'default_binds', 'shadow_options', 'send_follow', 'new_window',
 		'float_close', 'cursor_surface', 'state_maximize',
 		'input', 'monitor_description', 'monitor_position', 'placement',
-		'titlebar', 'bar', 'opacity', 'theater', 'fullscreen_chrome',
+		'titlebar', 'bar', 'bar_off_output', 'opacity', 'theater',
+		'fullscreen_chrome',
 		'float_box', 'subsurface_radius', 'drag_tiling']
 		test(
 			scenario,

@@ -486,6 +486,18 @@ void bar_finish(struct wm *wm) {
 }
 
 bool bar_output_add(struct wm *wm, struct output *output) {
+	// A bar belongs to a screen that draws. `monitor <name> off` keeps the
+	// output in the list — the cable is still there and `monitor on` has to
+	// find it — but takes it out of the layout and out of the scene, and a bar
+	// built for it is a tree nothing places: its box stays 0x0, so its plate is
+	// nothing at the origin of the layout, while its icons and its hit zone sit
+	// in the corner of the screen that *is* on. The zone answers the pointer
+	// from there, so the corner summons the real bar. `output_attach()` is the
+	// caller that adds one as a screen comes on, and it does it after the scene
+	// output exists, so a screen with no scene output is a screen not drawing
+	if (output->scene_output == NULL) {
+		return false;
+	}
 	if (wm->bar.count == 0 || output->bar_tree != NULL) {
 		return false;
 	}
