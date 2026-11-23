@@ -51,12 +51,19 @@ BLUE = (0, 0, 255)
 # window is drawn at no strength at all: black is the window not being there
 BLACK = (0, 0, 0)
 
+# The backdrop is named, and named black, because the check at the first frame
+# of a fade reads the place the window is not drawn in. The default backdrop is
+# the green test colour, and a frame the compositor has not committed yet is
+# black: the same pixel would then say "the window is not drawn" or "nothing was
+# drawn at all" depending on which of the two arrived first, which is a race
+# under a loaded machine and not a property of the fade
 BASE = """\
 layout = tile
 gaps = 0
 border = 0
 titlebar = none
 placement = center
+background = #000000
 animations = %d
 """
 
