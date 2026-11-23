@@ -60,6 +60,10 @@ bool bar_update(struct wm *wm);
  * the scene draws in insertion order, so every restack has to say this again. */
 void bar_raise(struct wm *wm);
 
+/* The window with the focus changed: send a band of light across the plate, over
+ * `bar_focus_sweep` ms. Nothing when that is 0 or there is no bar. */
+void bar_focus_sweep(struct wm *wm);
+
 /* A left press at layout coordinates: true when it was on a bar, which means it
  * was on an icon and the program is starting. */
 bool bar_click(struct wm *wm, double x, double y);

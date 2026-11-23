@@ -126,6 +126,9 @@ struct output {
 	// the config names no bar, which is the whole of what "no bar" is
 	struct wlr_scene_tree *bar_tree;
 	struct wlr_scene_rect *bar_plate;
+	// The band of light a focus change sends across the plate: one rect, above
+	// the icons, moved while `bar_focus_sweep` runs and disabled between
+	struct wlr_scene_rect *bar_sweep;
 	struct wlr_scene_buffer *bar_icon[BAR_ENTRIES];
 	// A square under a name whose picture the theme does not have: the place
 	// to press, drawn where the icon would be. NULL for a name with a picture
@@ -760,6 +763,12 @@ struct wm {
 		bool on_plate;
 		double pop[BAR_ENTRIES], pop_from[BAR_ENTRIES];
 		int64_t pop_since;
+		// The sweep a focus change starts: how far the band has gone, 0..1, when
+		// it started, and whether one is running at all. Nothing is built for
+		// it — one rect per output is moved and then put away
+		double sweep;
+		int64_t sweep_since;
+		bool sweeping;
 		double placed_x, placed_y;
 		bool placed;
 	} bar;

@@ -245,6 +245,12 @@ icon_size = 24
 # whole output either way.
 # bar_place = bottom 5 60
 
+# A band of light across the plate when the window with the focus changes, in ms,
+# default 0 (off). The band is a third of the plate long and travels from one end
+# of the plate to the other: the bar answering the focus without colouring
+# anything. `animations[focus]` is the ring's business, not the sweep's.
+# bar_focus_sweep = 180
+
 # dwl's smart border, 1 or 0, default the file's 1. The only tiled window on an
 # output is the desktop, so it is drawn without the ring, without the corner
 # radius and without the shadow — and it is given the space the ring would have

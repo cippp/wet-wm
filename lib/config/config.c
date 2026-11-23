@@ -274,6 +274,13 @@ static const struct key keys[] = {
 	// bar without it, so 0 is a bar a person has to hit exactly
 	{ "bar_hover", KEY_BAR_HOVER, offsetof(struct config, bar_hover), 0, 0, 64,
 			0, 0, "bar_hover = <px 0..64 around the plate>", false, false },
+	// The bar answering the focus: one band of light across the plate, from one
+	// end to the other, when the window with the focus changes. It is a scene
+	// rect of the bar's own, so it costs no node and no layout — the plate and
+	// the icons are where they were. 0 is a bar that says nothing about the
+	// focus, which is what it said before this line existed
+	{ "bar_focus_sweep", KEY_INT, offsetof(struct config, bar_focus_sweep), 0, 0,
+			1000, 0, 0, "bar_focus_sweep = <ms 0..1000>", false, true },
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
 			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
 			"cursor_theme = <name, a word>", false, true },

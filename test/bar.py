@@ -519,6 +519,41 @@ def five_icon_wave(compositor):
                        want=PLATE)
 
 
+def focus_sweep(compositor):
+    """`bar_focus_sweep`: a band of light crosses the plate when the focus moves.
+
+    `bar_place = bottom 0 100` and `bar_focus_sweep = 200`, with the pointer in
+    the summon strip so the bar is over the window: the focus goes to no window at
+    t=3000, and at half of the sweep the band is a third of the plate long and in
+    the middle of it — the plate's row above the icon is lit there and plate at
+    its left end, and dark again once the clock is past the sweep.
+    """
+    compositor.ok("spawn_client %s --size 300x200 --color 0000ff" % CLIENT)
+    compositor.ok("wait_mapped 1")
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - 2))
+    compositor.ok("settle")
+    row = HEIGHT - THICKNESS + 1
+    fx.check_pixel(compositor.dump("-"), WIDTH // 2, row,
+                   "the plate starts out dark", want=PLATE)
+    compositor.ok("animation_clock 3000")
+    compositor.ok("focus 0")
+    compositor.ok("settle")
+    compositor.ok("animation_clock %d" % (3000 + 100))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    lit = pixel(frame, WIDTH // 2, row)
+    if lit == PLATE:
+        raise fx.ScenarioError("the sweep left the plate dark at its middle: %s"
+                               % (lit,))
+    fx.check_pixel(frame, WIDTH // 2 - 12, row,
+                   "and the band is a third of the plate, not the plate",
+                   want=PLATE)
+    compositor.ok("animation_clock 3300")
+    compositor.ok("settle")
+    fx.check_pixel(compositor.dump("-"), WIDTH // 2, row,
+                   "and the plate is dark again when it is over", want=PLATE)
+
+
 def plate_radius(compositor):
     """`radius`: the plate's corners are the windows', not square ones.
 
@@ -740,6 +775,10 @@ def main():
         if status != 0:
             return status
         status = run("bottom", wave, names=[NAME, SECOND], grow=60)
+        if status != 0:
+            return status
+        status = run("bottom", focus_sweep, hover=HOVER,
+                     extra="bar_focus_sweep = 200\n")
         if status != 0:
             return status
         status = run("bottom", five_icon_wave, grow=100,

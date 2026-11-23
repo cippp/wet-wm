@@ -196,6 +196,8 @@ static void test_every_key(void) {
 		/* Where the bar stands, the strip that summons it, and how much an
 		 * icon swells under the pointer */
 		"bar_place = left 5 45\n"
+		/* The bar answering the focus, in ms */
+		"bar_focus_sweep = 150\n"
 		/* A plate a picture shows through */
 		"bar_color = #1d202180\n"
 		"icon_theme = Papirus\n"
@@ -287,6 +289,8 @@ static void test_every_key(void) {
 	CHECK("bar_place: the edge, the strip and the swell", config.bar_shown
 			&& config.bar_position == BAR_POSITION_LEFT
 			&& config.bar_hover == 5 && config.bar_grow == 45);
+	CHECK("bar_focus_sweep, the band's duration",
+			config.bar_focus_sweep == 150);
 	CHECK("bar_color, alpha and all", config.bar_color == 0x801d2021);
 	CHECK("notify_sound_command, arguments and all",
 			strcmp(config.notify_sound_command, "pw-play -v 0.5") == 0);
@@ -332,6 +336,7 @@ static void test_every_key(void) {
 			&& !plain.bar_shown && plain.bar_hover == 0
 			&& plain.bar_grow == 60);
 	CHECK("the default plate", plain.bar_color == 0xff1d2021);
+	CHECK("no sweep until a line asks for one", plain.bar_focus_sweep == 0);
 	CHECK("exec", config.autostart_count == 1
 			&& strcmp(config.autostart[0], "foot") == 0);
 	CHECK("monitor off", monitor_names_has(&config.monitors_off, "eDP-1"));
@@ -712,6 +717,7 @@ static void test_dump_round_trip(void) {
 		"bar = firefox  kitty gimp\n"
 		"icon_size = 30\n"
 		"bar_place = top 5 45\n"
+		"bar_focus_sweep = 150\n"
 		"bar_color = #1d202180\n"
 		/* The one value here that is prose: a pattern takes a family with a
 		 * space in it, which is why the key is the rest of the line */
@@ -769,6 +775,8 @@ static void test_dump_round_trip(void) {
 			&& strstr(dumped, "bar_hover") == NULL);
 	CHECK("a translucent bar plate is dumped with its alpha", dumped != NULL
 			&& strstr(dumped, "bar_color = #1d202180\n") != NULL);
+	CHECK("bar_focus_sweep is dumped with its ms", dumped != NULL
+			&& strstr(dumped, "bar_focus_sweep = 150\n") != NULL);
 
 	struct config again;
 	err[0] = '\0';

@@ -33,7 +33,13 @@ void wm_set_focus(struct wm *wm, int id) {
 	}
 	// A window on another workspace cannot take the focus: nothing of it is on
 	// screen, and the keyboard would be typing into a surface nobody can see
+	int before = wm->focused;
 	wm->focused = focused != NULL ? id : 0;
+	// The bar says it too, when the file asked for it: one band of light across
+	// the plate, from one end to the other, whichever way the focus moved
+	if (wm->focused != before) {
+		bar_focus_sweep(wm);
+	}
 	// A window that takes the focus takes the keyboard with it, from a layer
 	// surface that had it (dwl's focusclient does the same on the way in)
 	wm->focus_layer = NULL;

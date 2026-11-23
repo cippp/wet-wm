@@ -419,6 +419,9 @@ struct config {
 	// How much bigger than `icon_size` an icon is drawn when the pointer is
 	// right on it, in percent: 0 is a bar whose icons do not move
 	int bar_grow;
+	// A band of light across the plate when the focus moves, in ms: 0 is a bar
+	// that does not answer the focus at all, which is what it did before
+	int bar_focus_sweep;
 	// The shadow's colour, and the colour it takes when its window has the
 	// focus: 0xRRGGBB, like every other colour in the file
 	uint32_t shadow_color;

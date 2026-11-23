@@ -15,6 +15,11 @@
 #include "desktop/desktop.h"
 #include "icon/icon.h"
 
+// The sweep is drawn with the icons (`bar_icons_place()`) and started from the
+// focus (`bar_focus_sweep()`), and both are below the two it needs
+static void bar_sweep_apply(struct wm *wm, struct output *output);
+static void bar_frame_request(struct wm *wm);
+
 /* The icon's pixels as a buffer the scene can sample, in the layout `lib/icon`
  * writes: premultiplied ARGB8888 with the rows packed. One per name, locked by
  * every output's node, so one decoding feeds the whole session. */
@@ -305,6 +310,9 @@ static void bar_icons_place(struct wm *wm, struct output *output) {
 		wlr_scene_buffer_set_dest_size(node, drawn.width, drawn.height);
 		wlr_scene_node_set_position(&node->node, drawn.x, drawn.y);
 	}
+	// The sweep is above the icons: it is a light falling on the bar, not a
+	// thing behind it
+	bar_sweep_apply(wm, output);
 	for (int i = 0; i < wm->bar.count; i++) {
 		struct wlr_scene_rect *slot = output->bar_slot[i];
 		if (slot == NULL) {
@@ -334,6 +342,7 @@ void bar_output_remove(struct output *output) {
 		output->bar_tree = NULL;
 	}
 	output->bar_plate = NULL;
+	output->bar_sweep = NULL;
 	for (int i = 0; i < BAR_ENTRIES; i++) {
 		output->bar_icon[i] = NULL;
 		output->bar_slot[i] = NULL;
@@ -637,7 +646,26 @@ bool bar_update(struct wm *wm) {
 			bar_icons_place(wm, output);
 		}
 	}
-	return wm->bar.progress != wm->bar.target || popping;
+	// The sweep a focus change started: the band crosses the plate once, on the
+	// same clock as everything else, and its rect is put away at the end. A
+	// sweep that is over asks for no frame, so a bar nobody is touching draws
+	// nothing for it
+	bool sweeping = wm->bar.sweeping;
+	if (sweeping) {
+		int ms = wm->config.bar_focus_sweep;
+		double t = (double)(animation_now(wm) - wm->bar.sweep_since) / ms;
+		if (t >= 1.0) {
+			wm->bar.sweeping = false;
+			sweeping = false;
+		} else {
+			wm->bar.sweep = t < 0.0 ? 0.0 : t;
+		}
+		struct output *output;
+		wl_list_for_each(output, &wm->outputs, link) {
+			bar_sweep_apply(wm, output);
+		}
+	}
+	return wm->bar.progress != wm->bar.target || popping || sweeping;
 }
 
 void bar_raise(struct wm *wm) {
@@ -661,6 +689,58 @@ void bar_finish(struct wm *wm) {
 		}
 	}
 	wm->bar.count = 0;
+}
+
+/* The band of light a focus change sends across the plate. One rect per output,
+ * disabled between sweeps, moved along the plate's own axis and put away at the
+ * end: no node is built for it, and a bar at rest has one disabled node more
+ * than it had before the sweep existed. The band is a third of the plate long
+ * and travels from one end of the plate to the other, and no further: a scene
+ * rect is not clipped to the plate, so a band that started off it would light
+ * the window above the bar for the first frames */
+#define BAR_SWEEP_SHARE 3
+static void bar_sweep_apply(struct wm *wm, struct output *output) {
+	if (output->bar_sweep == NULL) {
+		return;
+	}
+	bool on = wm->bar.sweeping && wm->config.bar_focus_sweep > 0;
+	wlr_scene_node_set_enabled(&output->bar_sweep->node, on);
+	if (!on) {
+		return;
+	}
+	struct wlr_box plate;
+	bar_plate_box(wm, output, &plate);
+	bool vertical = bar_vertical(wm);
+	int along = vertical ? plate.height : plate.width;
+	int across = vertical ? plate.width : plate.height;
+	int band = along / BAR_SWEEP_SHARE;
+	if (band < 1) {
+		band = 1;
+	}
+	int travel = along - band;
+	if (travel < 0) {
+		travel = 0;
+	}
+	int offset = (int)(wm->bar.sweep * travel + 0.5);
+	if (vertical) {
+		wlr_scene_rect_set_size(output->bar_sweep, across, band);
+		wlr_scene_node_set_position(&output->bar_sweep->node, plate.x,
+				plate.y + offset);
+	} else {
+		wlr_scene_rect_set_size(output->bar_sweep, band, across);
+		wlr_scene_node_set_position(&output->bar_sweep->node,
+				plate.x + offset, plate.y);
+	}
+}
+
+void bar_focus_sweep(struct wm *wm) {
+	if (wm->bar.count == 0 || wm->config.bar_focus_sweep <= 0) {
+		return;
+	}
+	wm->bar.sweeping = true;
+	wm->bar.sweep = 0.0;
+	wm->bar.sweep_since = animation_now(wm);
+	bar_frame_request(wm);
 }
 
 bool bar_output_add(struct wm *wm, struct output *output) {
@@ -723,6 +803,15 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 			return false;
 		}
 	}
+	// Last, so it is above the plate and the icons, and disabled: the light is
+	// a sweep the focus starts, and a bar nobody has moved the focus on is dark
+	const float light[4] = { 1.0f, 1.0f, 1.0f, 0.30f };
+	output->bar_sweep = wlr_scene_rect_create(tree, 0, 0, light);
+	if (output->bar_sweep == NULL) {
+		bar_output_remove(output);
+		return false;
+	}
+	wlr_scene_node_set_enabled(&output->bar_sweep->node, false);
 	bar_output_place(wm, output);
 	bar_offset_apply(wm, output);
 	bar_raise(wm);
@@ -901,6 +990,11 @@ void bar_start(struct wm *wm) {
 		wm->bar.pop_from[i] = 0.0;
 	}
 	wm->bar.pop_since = animation_now(wm);
+	// A reload is not a focus change either: no band, and a sweep that was
+	// under way is gone with the nodes it was drawn on
+	wm->bar.sweeping = false;
+	wm->bar.sweep = 0.0;
+	wm->bar.sweep_since = animation_now(wm);
 	wm->bar.placed = false;
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
