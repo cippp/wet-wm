@@ -1348,6 +1348,58 @@ void cmd_dump_partial(struct control *control, int argc, char **argv,
 }
 
 /*
+ * peek <output|-> <path>
+ *
+ * Writes the buffer the output last committed, and nothing else: no frame is
+ * built, nothing is damaged, nothing is scheduled. `dump` damages the whole
+ * output before its capture, so a capture taken after one has erased the state
+ * it was meant to measure; this one cannot, and it is the only way to look at
+ * the pixels the panel would scan out right now.
+ *
+ * The buffer is a dmabuf the GPU may still be reading, so the pixels are read
+ * through a texture, the same path `dump` uses.
+ */
+void cmd_peek(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 3) {
+		control_reply_err(control, argv[0], "usage: %s <output|-> <path>",
+			argv[0]);
+		return;
+	}
+	if (wl_list_empty(&wm->outputs)) {
+		control_reply_err(control, argv[0], "no output");
+		return;
+	}
+
+	struct output *match = strcmp(argv[1], "-") == 0 ? first_output(wm)
+		: output_by_name(wm, argv[1]);
+	if (match == NULL) {
+		control_reply_err(control, argv[0], "no output %s", argv[1]);
+		return;
+	}
+
+	struct wlr_buffer *buffer =
+		wlr_output_get_current_buffer(match->wlr_output);
+	if (buffer == NULL) {
+		control_reply_err(control, argv[0], "%s has committed no frame",
+			argv[1]);
+		return;
+	}
+
+	// The whole buffer: a peek is not cropped by a damage region, it is the
+	// picture the panel has
+	struct wlr_box box = { .width = buffer->width, .height = buffer->height };
+	if (!write_capture(match->wlr_output->renderer, buffer, box, argv[2])) {
+		control_reply_err(control, argv[0], "readback failed");
+		return;
+	}
+
+	control_reply(control, "%d %d\n", buffer->width, buffer->height);
+	control_reply_ok(control, argv[0]);
+}
+
+/*
  * set_effects [blur <passes> <radius>] [shadow <sigma>] [radius <pixels>]
  *
  * No arguments reports the current values. Every value is applied to the

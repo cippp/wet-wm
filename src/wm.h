@@ -1564,6 +1564,7 @@ void cmd_dump(struct control *control, int argc, char **argv, void *data);
 void cmd_shoot(struct control *control, int argc, char **argv, void *data);
 void cmd_dump_partial(struct control *control, int argc, char **argv,
 		void *data);
+void cmd_peek(struct control *control, int argc, char **argv, void *data);
 void cmd_set_effects(struct control *control, int argc, char **argv,
 		void *data);
 

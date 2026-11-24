@@ -653,6 +653,9 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "dump", cmd_dump, &wm);
 	// The frame it captures keeps the natural damage: the companion of `dump`
 	control_add_command(wm.control, "dump_partial", cmd_dump_partial, &wm);
+	// The buffer the output last committed, read without a frame: what is on
+	// the panel now, which neither capture above can show without erasing it
+	control_add_command(wm.control, "peek", cmd_peek, &wm);
 	// The screenshot keys as a command: the same capture, cropped for a window
 	// and written where the caller says
 	control_add_command(wm.control, "shoot", cmd_shoot, &wm);
