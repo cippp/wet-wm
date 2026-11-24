@@ -345,6 +345,11 @@ static void start_drag(struct wm *wm, struct client *client, struct wlr_box geo,
 			.y = client->group->node.y, .width = client->snap_box.width,
 			.height = client->snap_box.height };
 	}
+	// The press is what makes the window a float, and the decorations say what it
+	// is: the bar `titlebar = float` gives a floating window is built here, the
+	// way the float key builds it. Waiting for a resize instead is waiting for a
+	// drag that may not resize anything, and the window is dragged bare
+	client_apply_effects(client);
 	wm->grabbed = client;
 	wm->grab_geo = geo;
 	wm->grab_x = (int)wm->pointer_x;
