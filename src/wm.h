@@ -562,7 +562,9 @@ struct capture {
 	struct wm *wm;
 	struct wlr_ext_foreign_toplevel_list_v1 *list;
 	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1 *toplevels;
+	struct wlr_ext_output_image_capture_source_manager_v1 *outputs;
 	struct wl_listener capture_request;
+	struct wl_listener output_capture_request;
 };
 
 struct system_bell {

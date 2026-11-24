@@ -67,6 +67,9 @@ void wm_fini(struct wm *wm) {
 	if (wm->capture.toplevels != NULL) {
 		wl_list_remove(&wm->capture.capture_request.link);
 	}
+	if (wm->capture.outputs != NULL) {
+		wl_list_remove(&wm->capture.output_capture_request.link);
+	}
 	output_management_fini(wm);
 	// The bus first: its fd is this event loop's, and the loop goes with it
 	notify_bus_fini(wm);

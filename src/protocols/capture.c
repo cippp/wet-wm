@@ -117,6 +117,25 @@ static void handle_capture_request(struct wl_listener *listener, void *data) {
 		request, NULL);
 }
 
+/* A program asked for a source for an output: the source is the output's own
+ * buffer, which is the picture the compositor drew — the effects included, since
+ * the scene renders into it — and the pointer on top when the program asks for
+ * it. This is the answer wlroots gave by itself before
+ * `ext_image_capture_source_v1`'s `capture_request`, and the one any compositor
+ * gets by accepting the raw output source: a scene-graph source would be the
+ * other answer, and it is a thing to choose when there is a reason to */
+static void handle_output_capture_request(struct wl_listener *listener,
+		void *data) {
+	struct capture *capture = wl_container_of(listener, capture,
+		output_capture_request);
+	struct wlr_ext_output_image_capture_source_manager_v1_request_event *request =
+		data;
+	struct wlr_ext_image_capture_source_v1 *source =
+		wlr_ext_image_capture_source_v1_create_with_raw_output(request->output);
+	wlr_ext_output_image_capture_source_manager_v1_request_accept(request,
+		source);
+}
+
 bool capture_init(struct wm *wm) {
 	wm->capture.wm = wm;
 
@@ -127,11 +146,17 @@ bool capture_init(struct wm *wm) {
 	// The two sources: an output, for a screenshot of a screen, and a window,
 	// for a screenshot of a window. Neither is much without the other; the
 	// manager they feed is the one above
-	if (wlr_ext_output_image_capture_source_manager_v1_create(wm->display,
-			1) == NULL) {
+	wm->capture.outputs = wlr_ext_output_image_capture_source_manager_v1_create(
+		wm->display, 1);
+	if (wm->capture.outputs == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot create the output capture source");
 		return false;
 	}
+	// The request has to be answered in place, and with the source the
+	// compositor chose: nothing is created for the client until this says so
+	wm->capture.output_capture_request.notify = handle_output_capture_request;
+	wl_signal_add(&wm->capture.outputs->events.capture_request,
+		&wm->capture.output_capture_request);
 	wm->capture.toplevels =
 		wlr_ext_foreign_toplevel_image_capture_source_manager_v1_create(
 			wm->display, 1);
