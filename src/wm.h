@@ -605,6 +605,9 @@ struct wm {
 	// The theme and the size the manager above was made for, straight from the
 	// file: `cursor_theme` empty is the system's theme
 	char cursor_theme[CURSOR_THEME];
+	// Whether the image on the pointer is one a client set (`set_cursor`), and
+	// so an image that has to be taken back when the pointer leaves it
+	bool cursor_client_image;
 	int cursor_size;
 	// Key autorepeat, from the file: the delay in ms before the first repeat and
 	// the rate in Hz after it, which is what every keyboard is given

@@ -47,6 +47,8 @@ smart_border = 0
 """
 
 ACCEPTED = "wet: cursor image from the focused client"
+# The theme's arrow, put back when the pointer leaves a client's image
+THEME = "wet: cursor image: the theme's again"
 # The Xwayland seat client asks to hide the pointer at startup (": hidden"),
 # which is refused as well; what this scenario sends is a surface
 REFUSED = "wet: cursor image from a client with no pointer focus: a surface"
@@ -139,10 +141,35 @@ def main():
         expect(count(compositor, ACCEPTED) > before,
                "the window did not take its own image back on the enter")
 
-        # The other half of the protocol: no surface is a hidden pointer
+        # The other half of the protocol: no surface is a hidden pointer, and it
+        # stays hidden while the pointer is over the client that asked
         before = count(compositor, "hidden")
         compositor.client_command("cursor off")
         wait_more(compositor, "hidden", before, "hidden")
+        expect(count(compositor, THEME) == 0,
+               "the theme's image came back over the client that hid it")
+
+        # ...and it is not the desktop's to hide. An empty workspace is a place
+        # no client answers for: the pointer leaves the surface that asked, and
+        # the theme's arrow is what has to be on it — without this the pointer is
+        # not drawn there at all, and nothing on an empty desktop asks for it
+        # back (the symptom: no pointer after switching to a workspace with no
+        # windows, behind a client that hid it)
+        compositor.ok("workspace 2")
+        compositor.ok("settle")
+        wait_more(compositor, THEME, 0, "theme")
+        expect(count(compositor, THEME) == 1,
+               "the theme's image is not back on an empty workspace: %s"
+               % "\n".join(log_lines(compositor)[-5:]))
+
+        # Once: a moved pointer over the empty desktop is the same answer, not a
+        # new one, so the image is not rebuilt on every motion
+        compositor.ok("pointer_motion 300 200")
+        compositor.ok("pointer_motion 320 220")
+        compositor.ok("settle")
+        expect(count(compositor, THEME) == 1,
+               "the theme's image was set again with no client to take it "
+               "from: %d times" % count(compositor, THEME))
 
     print("cursor_surface: the image a client draws is the pointer, and only "
           "while it has it")

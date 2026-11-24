@@ -88,6 +88,33 @@ void seat_set_focus_keyboard(struct wm *wm, struct client *client) {
 	seat_focus_surface(wm, client != NULL ? client_surface(client) : NULL);
 }
 
+/* The theme's arrow back on the pointer, when the image on it is one a client
+ * set. A client is allowed to hide the pointer — a game draws its own crosshair
+ * and asks for no system one — but it is not the desktop's to hide: the pointer
+ * is what a person uses to find the screen, and it has to be drawn again the
+ * moment it leaves the surface that asked. Without this, moving to a workspace
+ * with no windows behind a client that hid the pointer leaves a pointer that is
+ * not drawn at all, and nothing there asks for it back: the empty desktop has no
+ * surface to enter, so the image a client set is the last one the pointer ever
+ * got. The answer is the theme's `default`, the same one the resize band
+ * returns to */
+static void cursor_restore(struct wm *wm) {
+	if (!wm->cursor_client_image || wm->pointer_edges != 0) {
+		// Not a client's image to take back, or a shape of ours that is the
+		// answer where the pointer is
+		return;
+	}
+	wm->cursor_client_image = false;
+	wlr_log(WLR_DEBUG, "wet: cursor image: the theme's again, with no "
+		"client under the pointer");
+	// The fixture has no cursor to draw on (`cursor_shape.c` says the same about
+	// the theme), but the answer is the one a session gives
+	if (wm->cursor != NULL && wm->cursor_mgr != NULL) {
+		wlr_xcursor_manager_load(wm->cursor_mgr, 1);
+		wlr_cursor_set_xcursor(wm->cursor, wm->cursor_mgr, "default");
+	}
+}
+
 void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 		uint32_t time_msec) {
 	wm->pointer_x = lx;
@@ -119,6 +146,7 @@ void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 	titlebar_hover_update(wm, lx, ly);
 
 	if (surface == NULL) {
+		cursor_restore(wm);
 		wlr_seat_pointer_clear_focus(wm->seat);
 		return;
 	}
@@ -442,6 +470,7 @@ static void pointer_edges_update(struct wm *wm, double lx, double ly) {
 	}
 	wlr_xcursor_manager_load(wm->cursor_mgr, 1);
 	wlr_cursor_set_xcursor(wm->cursor, wm->cursor_mgr, name);
+	wm->cursor_client_image = false;
 }
 
 /* A button press or release from any source. The one rule here is click to
@@ -791,6 +820,14 @@ void workspace_switch(struct wm *wm, int index) {
 			client_animation_leave(client, box, side);
 		}
 	}
+
+	// The windows under the pointer are not the ones that were there: the
+	// pointer's answer belongs to the workspace that just came on, and a slide
+	// is not a motion. An empty workspace is the case that shows it — nothing
+	// there answers for the pointer, so an image a client set on the workspace
+	// before it is an image left on a screen with no client at all, and nothing
+	// on this one asks for it back (`cursor_restore()`)
+	process_cursor_motion_at(wm, wm->pointer_x, wm->pointer_y, 0);
 }
 
 /* Super+Shift+<n>: send the focused window there. It leaves this workspace
@@ -1335,6 +1372,10 @@ static void handle_request_set_cursor(struct wl_listener *listener, void *data) 
 		event->surface != NULL ? "a surface" : "hidden");
 	// The fixture has no cursor to draw on (cursor_shape.c says the same about
 	// the theme), but the answer is the same one a session gives
+	// Both answers are the client's image: a surface, or none at all. Hiding it
+	// lasts while the pointer is over the client that asked, and
+	// `cursor_restore()` puts the theme's back when the pointer leaves
+	wm->cursor_client_image = true;
 	if (wm->cursor != NULL) {
 		wlr_cursor_set_surface(wm->cursor, event->surface, event->hotspot_x,
 			event->hotspot_y);
