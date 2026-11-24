@@ -374,6 +374,25 @@ def summon_strip(compositor):
     fx.check_pixel(frame, *centre("bottom"),
                    "past the plate's grace the bar goes away",
                    want=(0, 0, 255))
+    # The edge beside the plate's length is not the strip: the plate is the bar,
+    # and a strip as long as the edge answers there and then does not — the bar
+    # comes out, the plate is not under the pointer, and it is out again, which
+    # is a bar that jumps for as long as the pointer is held beside it
+    # The plate is one icon plus its two paddings, so this is a strip's worth
+    # outside it, still on the edge. No `settle`: a motion is a frame, and that
+    # frame is the one the bar has to get right. A strip as long as the edge
+    # answers here and then does not — the bar comes out on the frame the
+    # motion asks for and is away on the next — so the frame after a motion is
+    # the jump a person sees, and there is no after-the-fact state to read
+    beside = WIDTH // 2 - THICKNESS
+    for step in range(3):
+        compositor.ok("pointer_motion %d %d" % (beside + step, HEIGHT - 3))
+        frame = compositor.dump("-")
+        fx.check_pixel(frame, *centre("bottom"),
+                       "the strip is as long as the plate, not as the edge",
+                       want=(0, 0, 255))
+        fx.check_pixel(frame, beside + step, HEIGHT - 3,
+                       "and the edge there is the window's", want=(0, 0, 255))
 
 
 def no_strip(compositor):

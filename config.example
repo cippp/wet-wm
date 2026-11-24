@@ -217,12 +217,14 @@ icon_size = 24
 # Where the bar is drawn, in one line: the edge, then two numbers. The edge is
 # `bottom` (the default), `top`, `left` or `right` — the icons are centred along
 # it. The first number is `bar_hover`, the strip that summons a bar that is away:
-# px of the screen's edge, 0..64, default 0. It is that many px and no more — the
-# plate is `icon_size` plus padding thick, so a margin added to it would be a
-# strip the height of a window's toolbar, and a click near a page's bottom edge
-# (a chat box, a player's controls) would be the bar's instead. So 5 is five px
-# along the edge and 0 is a bar the pointer cannot summon: it is out while
-# nothing covers it. The bar is out while nothing covers it either way; a window
+# px of the screen's edge, 0..64, default 0, and as long as the plate. It is that
+# many px and no more — the plate is `icon_size` plus padding thick, so a margin
+# added to it would be a strip the height of a window's toolbar, and a click near
+# a page's bottom edge (a chat box, a player's controls) would be the bar's
+# instead. It runs along the plate and not along the edge, so that a pointer sets
+# the bar down where it stands: an edge that answers all the way is a bar that
+# comes out beside itself and goes again. So 5 is five px along the plate and 0
+# is a bar the pointer cannot summon: it is out while nothing covers it. The bar is out while nothing covers it either way; a window
 # that lands on the plate pushes it out of the screen, and it comes back when the
 # window goes. The pointer on the bar wins over the window — a bar that slid away
 # from under a cursor reaching for an icon would be a bar that is hard to use —

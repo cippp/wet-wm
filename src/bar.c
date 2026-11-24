@@ -356,16 +356,21 @@ void bar_output_remove(struct output *output) {
 #define BAR_GRACE 2
 
 /* The strip that summons a bar that is away: `bar_hover` px of the screen's
- * edge, the whole edge long. This is the whole of what the pointer can do to a
+ * edge, as long as the plate. This is the whole of what the pointer can do to a
  * hidden bar, and the reason the number is not added to the plate: a plate is
  * `icon_size` plus padding thick, so a margin on top of it is a strip the height
  * of a window's toolbar — 5 px of `bar_hover` would be 65 px of screen that a
- * click cannot reach. The strip is the edge and not the plate's length, because
- * the plate is as long as its icons and short; a place to put the pointer is the
- * edge a person is already dragging it along */
+ * click cannot reach.
+ * The strip runs along the plate and not along the edge, because the two boxes
+ * that carry the bar have to meet: a bar that is out answers over its plate, so
+ * a strip longer than the plate is a place where the pointer summons the bar and
+ * then stands outside it — the bar goes, the strip brings it back, and a pointer
+ * held beside the plate is a bar that jumps for as long as it is held there */
 static void bar_summon_box(const struct wm *wm, const struct output *output,
 		struct wlr_box *out) {
-	*out = output->box;
+	struct wlr_box plate;
+	bar_plate_box(wm, output, &plate);
+	*out = plate;
 	int hover = wm->config.bar_hover;
 	if (hover <= 0) {
 		// Nothing: a bar with no strip is summoned by nothing but its own
