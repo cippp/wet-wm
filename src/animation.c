@@ -281,6 +281,7 @@ void client_animation_stop(struct client *client) {
 		// off the screen, with the slide itself as the thing that moved them
 		wlr_scene_node_set_position(&client->group->node,
 			client->anim.from.x, client->anim.from.y);
+		runtime_state_changed(client->wm);
 		return;
 	}
 	wlr_scene_node_set_position(&client->group->node, client->anim.to.x,
@@ -291,6 +292,11 @@ void client_animation_stop(struct client *client) {
 	client_apply_effects(client);
 	damage_box(client, last);
 	damage_box(client, client->anim.to);
+	// The box `state` prints is this one. While the slide was running it was the
+	// box the window was leaving, which is the truth about what is drawn and not
+	// about where the window is: a `state` read after a switch would keep saying
+	// every window of the new workspace still sat where the old one had it
+	runtime_state_changed(client->wm);
 }
 
 /* Moves every sliding window to the current clock, and answers whether any is

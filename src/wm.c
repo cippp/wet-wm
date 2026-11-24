@@ -815,7 +815,13 @@ void workspace_switch(struct wm *wm, int index) {
 				&& client_output->wlr_output != NULL
 				? client_output->wlr_output->width : width;
 		if (client->workspace == index) {
-			box = drawn_box(client);
+			// The box the layout just gave it, which is where the slide the
+			// arrange started is heading: the node is back where the window came
+			// from, and for a window sent over from another workspace that box
+			// means nothing here — reading it would slide the window to the box
+			// it had on the workspace it left, which is the whole tile of a
+			// workspace it was alone on
+			box = client->anim.running ? client->anim.to : drawn_box(client);
 			struct wlr_box side = box;
 			side.x += direction * distance;
 			client_animation_start(client, side, box);
@@ -2385,20 +2391,19 @@ void arrange(struct wm *wm) {
 	runtime_changed(wm);
 	// Which windows are floating, and which workspace they are on, decides the
 	// stack and not the box, so it is settled before the boxes are handed out
-	restack(wm);
-	if (workspace->layout == LAYOUT_FLOAT) {
-		// Float keeps the boxes the windows have, so there is nothing to place —
-		// but they are all floating now, and a window told it is tiled would go
-		// on filling whatever box it was given instead of rounding itself
-		struct client *client;
-		wl_list_for_each(client, &wm->clients, link) {
-			client_set_tiled(client, false);
+	restack(wm);		if (workspace->layout == LAYOUT_FLOAT) {
+			// Float keeps the boxes the windows have, so there is nothing to place —
+			// but they are all floating now, and a window told it is tiled would go
+			// on filling whatever box it was given instead of rounding itself
+			struct client *client;
+			wl_list_for_each(client, &wm->clients, link) {
+				client_set_tiled(client, false);
+			}
+			// Every window is floating now, so a window that was undecorated as the
+			// only tiled one has a frame again
+			effects_refresh_frames(wm);
+			return;
 		}
-		// Every window is floating now, so a window that was undecorated as the
-		// only tiled one has a frame again
-		effects_refresh_frames(wm);
-		return;
-	}
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (output->off) {
@@ -2414,4 +2419,9 @@ void arrange(struct wm *wm) {
 	// The boxes are handed out; the frames that were drawn for another set of
 	// windows are not
 	effects_refresh_frames(wm);
+	// ...and the state is written again, because the one at the top of this
+	// function was written before a single box was handed out: a switch reads as
+	// every window of the new workspace still in the box it had on the old one,
+	// which is the one thing `state` is asked to say and the one it had wrong
+	runtime_state_changed(wm);
 }

@@ -251,7 +251,7 @@ if test_client != ''
 		'frame_geometry', 'shoot', 'peek', 'background_effect_partial', 'monitor_mode', 'popup_unconstrain', 'popup_submenu',
 		'layer_input', 'popup_panel', 'text_input_focus',
 		'layer_notification', 'notify_dbus', 'maximize_early', 'float_ontop',
-		'default_binds', 'shadow_options', 'send_follow', 'new_window',
+		'default_binds', 'shadow_options', 'send_follow', 'send_tile', 'new_window',
 		'float_close', 'cursor_surface', 'state_maximize',
 		'input', 'monitor_description', 'monitor_position', 'placement',
 		'titlebar', 'bar', 'bar_off_output', 'opacity', 'theater',
