@@ -804,7 +804,6 @@ void workspace_switch(struct wm *wm, int index) {
 		if (!client->mapped) {
 			continue;
 		}
-		struct wlr_box box = drawn_box(client);
 		// One screen's width per window. `workspace_width()` is the focused
 		// window's screen, and with two screens of different sizes it is the
 		// wrong number for every window on the other one: a 1920 px slide on a
@@ -821,11 +820,15 @@ void workspace_switch(struct wm *wm, int index) {
 			// means nothing here — reading it would slide the window to the box
 			// it had on the workspace it left, which is the whole tile of a
 			// workspace it was alone on
-			box = client->anim.running ? client->anim.to : drawn_box(client);
+			struct wlr_box box = client->anim.running
+				? client->anim.to : drawn_box(client);
 			struct wlr_box side = box;
 			side.x += direction * distance;
 			client_animation_start(client, side, box);
 		} else if (client->workspace == from) {
+			// This one is leaving, so nothing arranged it and the node is where
+			// it is drawn: the box it slides out from is the box it has
+			struct wlr_box box = drawn_box(client);
 			struct wlr_box side = box;
 			side.x -= direction * distance;
 			client_animation_leave(client, box, side);
@@ -1659,7 +1662,18 @@ static void place_box(struct wm *wm, struct client *client, int width,
 /* The box a window is drawn in, as the setters leave it: where the group's node
  * is and the size the client was last configured to — the same box `state`
  * prints as `geom`. What the client draws may be smaller than that, which is
- * the difference client_frame_box() exists for. */
+ * the difference client_frame_box() exists for.
+ *
+ * A box being drawn and a box being given are two different questions, and this
+ * answers the first: a window in the middle of a slide has its node at the box
+ * it is leaving, so the answer here is where it is on this frame and not where
+ * it will be. A caller that wants the box the window is going to wants
+ * `client->anim.to` while a slide runs (`workspace_switch()` did not, and slid
+ * a window sent over from another workspace to the box it had there). The
+ * setters write the node, so reading this after one gives the new box even
+ * mid-slide: that is why the two `client_animation_start()` calls in
+ * `float_box_apply()` and the one in `client_ask_box()` read it as a target
+ * after moving the window and as a start before. */
 static struct wlr_box drawn_box(struct client *client) {
 	struct wlr_surface *surface = client_surface(client);
 	return (struct wlr_box){
