@@ -248,7 +248,7 @@ if test_client != ''
 		'background_gradient', 'background_fit', 'config_dump',
 		'runtime_files', 'ls', 'settings_watch', 'runtime_owner',
 		'border_unfocused',
-		'frame_geometry', 'shoot', 'peek', 'monitor_mode', 'popup_unconstrain', 'popup_submenu',
+		'frame_geometry', 'shoot', 'peek', 'background_effect_partial', 'monitor_mode', 'popup_unconstrain', 'popup_submenu',
 		'layer_input', 'popup_panel', 'text_input_focus',
 		'layer_notification', 'notify_dbus', 'maximize_early', 'float_ontop',
 		'default_binds', 'shadow_options', 'send_follow', 'new_window',
