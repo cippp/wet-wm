@@ -450,7 +450,8 @@ mod = super
 # The defaults: Super+Escape quit, Super+q close, Super+Tab swap, Super+f float,
 # Super+Shift+f fullscreen, Super+Shift+m maximize, Super+h/Super+l setmfact -/+5,
 # Super+i/Super+d incnmaster +/1, Super+Return zoom, Super+t/Super+m/Super+space
-# layout tile/monocle/float, Super+1..9 workspace n, Super+Shift+1..9 send n,
+# layout tile/monocle/float (`grid` and `deck` are the other two names, for a
+# `bind` line or the channel), Super+1..9 workspace n, Super+Shift+1..9 send n,
 # Super+Print a screenshot of the screen and Super+Shift+Print one of the
 # focused window (see `shot_dir` below). A line replaces the binding on the same
 # modifiers and key, and a reload starts from the defaults again.
