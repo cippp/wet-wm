@@ -228,6 +228,8 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 static void handle_client_set_title(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, set_title);
 	if (client->rules_pending) {
+		// The title that clears the wait ends it inside rules_apply(), once the
+		// rules have said what it means
 		rules_apply(client->wm, client);
 	}
 	// A bar's entry says the window's name, on every page the browser goes to
@@ -326,6 +328,23 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		.height = mapped_surface->current.height,
 	};
 	client->mapped = true;
+	// A window whose rules ask about a title it has not given yet is not in the
+	// layout: it is drawn where a float would be, and the layout takes it when
+	// the rules can answer. Taking it in here and out again when the title names
+	// the rule is the flick — two boxes a frame apart, with the wallpaper
+	// showing between them (see rules_await_title())
+	if (!client->floating && rules_await_title(client->wm, client)) {
+		client->rules_wait = true;
+		rules_wait_start(client->wm, client);
+		float_box_apply(client->wm, client);
+		// No slide: the window has not been drawn yet, so it appears where it is
+		// placed instead of travelling there from the corner its buffer has
+		client_animation_stop(client);
+		// The box it is drawn in is the box it keeps: a title that floats it
+		// later leaves it there instead of placing the frame again around a
+		// titlebar that has appeared in the meantime
+		float_box_remember(client);
+	}
 	// A window a bar can see, from the moment it is on screen
 	foreign_toplevel_add(client);
 	// The scene turns the surface's node on when it maps, and this window may not
@@ -334,7 +353,7 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	// on, which is the one thing a workspace is supposed to prevent
 	wlr_scene_node_set_enabled(&client->group->node,
 		client_visible(client->wm, client));
-	if (client->wm->wm_mode && !client->placed) {
+	if (client->wm->wm_mode && !client->placed && !client->rules_wait) {
 		client->placed = true;
 		place_client(client->wm, client);
 	}

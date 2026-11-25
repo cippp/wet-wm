@@ -962,6 +962,138 @@ void rules_apply(struct wm *wm, struct client *client) {
 		client_apply_effects(client);
 		effects_refresh_frames(wm);
 	}
+	// The name the window was holding the layout off for has arrived: the rules
+	// have just answered about it, so the layout may take the window now
+	if (client->rules_wait && title[0] != '\0') {
+		rules_wait_end(wm, client);
+	}
+}
+
+/* How long a window may hold the layout off while its name is on the way. A
+ * client that says what it is called with its first buffer — which is what a
+ * toolkit that knows its title at map does — never waits at all; the wait is for
+ * the ones that name themselves a moment later, which is what a browser's
+ * developer tools do. The gap in the recording is a tenth of a second, and half
+ * a second is long enough for the ones that are slower and short enough that a
+ * client which never says anything does not float for long. */
+#define RULES_TITLE_WAIT_MS 500
+
+static int rules_wait_tick(void *data);
+
+static int64_t monotonic_ms(void) {
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+/* Whether the rules can still answer differently once the title arrives: a rule
+ * that names this window's app_id — or every window — and asks about a title,
+ * and a window that has not said what it is called yet. The layout is the rules'
+ * answer, so a window in this state is not in it: it is placed where a float
+ * would be and the layout takes it when the rules can speak (rules_wait_end()).
+ * Taking it in at map and out again on the title is what the flick was — two
+ * boxes a frame apart, with the wallpaper showing between them, because the
+ * client needs a configure and a buffer to follow from the first to the second. */
+bool rules_await_title(struct wm *wm, struct client *client) {
+	const char *app_id = client_app_id(client);
+	const char *title = client_title(client);
+
+	// It has said something already, matched or not: the rules had their chance
+	// at that name, and a later rename is not the answer to wait for
+	if (!client->rules_pending || title[0] != '\0') {
+		return false;
+	}
+	for (int i = 0; i < wm->rules_count; i++) {
+		const struct rule *rule = &wm->rules[i];
+		if (rule->title[0] == '\0') {
+			continue;
+		}
+		if (rule->app_id[0] != '\0'
+				&& strstr(app_id, rule->app_id) == NULL) {
+			continue;
+		}
+		return true;
+	}
+	return false;
+}
+
+/* The timer the waiting windows share, armed for the earliest of their deadlines:
+ * each wait is its own (a window that maps later waits just as long), and one
+ * timer is enough for a session that opens one window at a time. */
+static void rules_wait_rearm(struct wm *wm) {
+	int64_t now = monotonic_ms();
+	int64_t next = -1;
+	struct client *client;
+
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client->rules_wait) {
+			continue;
+		}
+		if (next < 0 || client->rules_wait_until < next) {
+			next = client->rules_wait_until;
+		}
+	}
+	if (wm->rules_timer == NULL) {
+		return;
+	}
+	if (next < 0) {
+		// 0 is "no tick": nothing is waiting
+		wl_event_source_timer_update(wm->rules_timer, 0);
+		return;
+	}
+	int delay = (int)(next - now);
+	wl_event_source_timer_update(wm->rules_timer, delay < 0 ? 0 : delay);
+}
+
+static int rules_wait_tick(void *data) {
+	struct wm *wm = data;
+	int64_t now = monotonic_ms();
+	struct client *client;
+
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->rules_wait && now >= client->rules_wait_until) {
+			rules_wait_end(wm, client);
+		}
+	}
+	rules_wait_rearm(wm);
+	return 0;
+}
+
+void rules_wait_start(struct wm *wm, struct client *client) {
+	client->rules_wait_until = monotonic_ms() + RULES_TITLE_WAIT_MS;
+	if (wm->rules_timer == NULL) {
+		struct wl_event_loop *loop = wl_display_get_event_loop(wm->display);
+		wm->rules_timer = wl_event_loop_add_timer(loop, rules_wait_tick, wm);
+		if (wm->rules_timer == NULL) {
+			// The wait still ends with the title; a client that never gives
+			// one stays where it was drawn, which is a float
+			wlr_log(WLR_ERROR, "wet: client %d waits for a title, and there "
+				"is no timer to end the wait", client->id);
+			return;
+		}
+	}
+	rules_wait_rearm(wm);
+}
+
+/* The wait is over: the title arrived, or the window took too long to give one.
+ * The rules have answered by now (rules_apply() runs at map and again on every
+ * name), so the window goes where they say: a float stays in the box
+ * float_box_apply() put it in, and everything else takes its tile — one
+ * configure, which is the truth about the window, and not the two boxes of the
+ * flick. */
+void rules_wait_end(struct wm *wm, struct client *client) {
+	if (!client->rules_wait) {
+		return;
+	}
+	client->rules_wait = false;
+	// A client that never said what it is called has had the rules' one chance:
+	// the title it gives later is a rename, and a rename does not move a window
+	// (which is what rules_pending keeps after the first match)
+	client->rules_pending = false;
+	if (!client->floating) {
+		arrange(wm);
+	}
+	rules_wait_rearm(wm);
 }
 
 /* dwl's swap, and the walk it becomes when the key is pressed again: the first
@@ -1730,6 +1862,20 @@ void float_box_apply(struct wm *wm, struct client *client) {
 	client_animation_start(client, from, drawn_box(client));
 }
 
+/* The box the window is drawn in, kept as the float box it will come back to.
+ * For a window a float rule is only waiting to be sure about: the box it was
+ * drawn in at map is the box the rule keeps it in, and asking the placement
+ * again when the title arrives would place the frame around a titlebar that
+ * appeared in the meantime — the window would step down by the height of its
+ * bar on the frame that names it. */
+void float_box_remember(struct client *client) {
+	if (client->group == NULL || !client->mapped) {
+		return;
+	}
+	client->float_box = drawn_box(client);
+	client->float_box_set = true;
+}
+
 /* The box a floating window has, kept for the next time it leaves the layout.
  * Called from the two setters, so every way a float changes its box — a drag, a
  * resize, `place`, a snap, the fit inside the screen — leaves the same record
@@ -1989,7 +2135,10 @@ void arrange_monocle(struct wm *wm, struct output *output) {
 	}
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
+		// What is on screen, in the layout and placed: a window waiting for the
+		// title that its rules ask about is a float until it gives one
 		if (!client_visible(wm, client) || client->floating
+				|| client->rules_wait
 				|| client->state != WINDOW_NORMAL
 				|| output_of_client(wm, client) != output) {
 			continue;
@@ -2012,6 +2161,7 @@ void arrange_output(struct wm *wm, struct output *output) {
 	int count = 0;
 	wl_list_for_each(client, &wm->clients, link) {
 		if (client_visible(wm, client) && !client->floating
+				&& !client->rules_wait
 				&& client->state == WINDOW_NORMAL
 				&& output_of_client(wm, client) == output) {
 			count++;
@@ -2041,6 +2191,7 @@ void arrange_output(struct wm *wm, struct output *output) {
 		// What is on screen: a window on another workspace is in no column,
 		// and giving it a tile would shift every index after it
 		if (!client_visible(wm, client) || client->floating
+				|| client->rules_wait
 				|| client->state != WINDOW_NORMAL
 				|| output_of_client(wm, client) != output) {
 			continue;
@@ -2154,7 +2305,10 @@ static struct client *tiled_from(struct wm *wm, struct wl_list *start,
 	while (link != &wm->clients) {
 		struct client *client = wl_container_of(link, client, link);
 		link = link->next;
+		// A window waiting for the title its rules ask about is not in the
+		// layout, so it is in no tile — the master included
 		if (client_visible(wm, client) && !client->floating
+				&& !client->rules_wait
 				&& client->state == WINDOW_NORMAL
 				&& output_of_client(wm, client) == output) {
 			return client;
@@ -2183,7 +2337,7 @@ bool client_is_master(struct wm *wm, struct client *client) {
 void zoom(struct wm *wm) {
 	struct client *client = find_client(wm, wm->focused);
 	if (client == NULL || !client_visible(wm, client) || client->floating
-			|| client->state != WINDOW_NORMAL) {
+			|| client->rules_wait || client->state != WINDOW_NORMAL) {
 		return;
 	}
 	struct output *output = output_of_client(wm, client);

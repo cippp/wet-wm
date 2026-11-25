@@ -224,6 +224,15 @@ struct client {
 	// changes its title on every page, and re-applying them would drag a window
 	// the person moved back to where the rule wanted it
 	bool rules_pending;
+	// The rules ask about a title the window has not given yet, so the window
+	// is not in the layout: it is drawn where a float would be, and the layout
+	// takes it when the name arrives. Taking it in now and out again when the
+	// title names the rule is two boxes a frame apart — the flick, with the
+	// wallpaper showing between them (see rules_await_title())
+	bool rules_wait;
+	// When that wait ends on its own, on the monotonic clock: a client that
+	// never says what it is called has to reach the layout anyway
+	int64_t rules_wait_until;
 	// The size the client gave itself when it mapped, before the layout
 	// configured it: the tiled place takes it away, and a rule that only arrives
 	// with the title gives it back when it floats the window
@@ -707,6 +716,9 @@ struct wm {
 	// took it is what the rule is for, and the place comes free again when that
 	// window dies (client_destroy())
 	int rule_first[MAX_RULES];
+	// The one timer the clients waiting for a title share (rules_wait): armed
+	// for the earliest of their deadlines, made the first time one waits
+	struct wl_event_source *rules_timer;
 	// The WM's modifier held, from the keyboard's modifiers: a drag needs it, and
 	// the device path reads it from the same place a keybinding does
 	bool mod_held;
@@ -1642,6 +1654,13 @@ void workspace_move(struct wm *wm, struct client *client, int index);
 // The config's rules, applied to a window: at map, and once more if the title
 // that makes a rule match arrives after it
 void rules_apply(struct wm *wm, struct client *client);
+// Whether a rule that names this window's app_id is waiting for a title it has
+// not given: such a window is placed as a float and kept out of the layout
+bool rules_await_title(struct wm *wm, struct client *client);
+// The wait has an end: it is armed at map (rules_wait_start()) and ended by the
+// title, by the timer, or by nothing arriving at all (rules_wait_end())
+void rules_wait_start(struct wm *wm, struct client *client);
+void rules_wait_end(struct wm *wm, struct client *client);
 /* The settings of the workspace on screen, which are the ones the layout and the
  * layout keys read; `wm->workspace` is 1-based */
 struct workspace *current_workspace(struct wm *wm);
@@ -1680,6 +1699,8 @@ void handle_new_input(struct wl_listener *listener, void *data);
 bool wm_input_init(struct wm *wm);
 void place_client(struct wm *wm, struct client *client);
 void float_box_apply(struct wm *wm, struct client *client);
+// The box the window is drawn in, kept as the float box it comes back to
+void float_box_remember(struct client *client);
 void client_keep_float_box(struct client *client);
 /* Where a window's box starts, and its popups with it: the one place the group
  * is moved, so that a menu is never left where the window used to be */

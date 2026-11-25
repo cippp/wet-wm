@@ -22,11 +22,13 @@ What this scenario asserts, one property each:
 * rules apply in order and the last one that speaks wins: `browser * float` then
   `browser "Editor" tile` tiles an editor window and floats the other ones, and
   a first-line-wins implementation would fail on both halves;
-* a title that arrives after the window is on screen is a second chance: the
-  window opens untitled, on the workspace it was started on, and the title that
-  follows is what puts it where its rule says — a float included, which is
-  carried out on the window that is already drawn and not at the next switch of
-  workspace;
+* a title that arrives after the window is on screen is a second chance: a
+  window a rule asks a title about is not in the layout while it has not named
+  itself, and the title that follows is what puts it where its rule says — a
+  float included. The window is drawn where a float goes from its first frame,
+  so the layout never takes it in and gives it back: that is the flick, and the
+  `flick` section below reads the other windows' boxes to prove it does not
+  happen;
 * a rule may name the title bar: `titlebar none` on a window in a session whose
   file says `titlebar = all` opens it without one, and its content starts where
   the bar would have been;
@@ -121,6 +123,38 @@ def log_text(compositor):
         return log.read()
 
 
+def state_lines(compositor):
+    path = os.path.join(compositor.runtime, "wet", "state")
+    with open(path) as file:
+        return file.read().splitlines()
+
+
+def state_of(compositor, id):
+    """The window's record in `state`, as words: the fields gained over time, so
+    a check reads the words and not their positions."""
+    for line in state_lines(compositor):
+        if line.startswith("client %d " % id):
+            return line.split()
+    raise fx.ScenarioError("no client %d in the state: %s"
+                           % (id, state_lines(compositor)))
+
+
+def geom(compositor, id):
+    record = state_of(compositor, id)
+    index = record.index("geom")
+    return " ".join(record[index + 1:index + 3])
+
+
+def layout(compositor, id):
+    """`float` or `tile`, which the line says right after the output's name."""
+    return state_of(compositor, id)[6]
+
+
+def expect(condition, what):
+    if not condition:
+        raise fx.ScenarioError(what)
+
+
 def main():
     directory = tempfile.mkdtemp()
     os.environ["WET_CONFIG"] = write_config(directory, CONFIG)
@@ -202,14 +236,23 @@ def main():
               "the master column of the window the earlier rule floats")
         compositor.ok("signal_client 5 TERM")
 
-        # An untitled window: no title rule can match yet, so it opens where it
-        # was started — and the title that follows is what moves it
+        # An untitled window of an app a title rule speaks about: the rules
+        # cannot answer yet, so the window is not in the layout — it is drawn
+        # where a float goes, at the size the client asked for — and the title
+        # that follows is what puts it on 4
         compositor.spawn_client(
             "%s --size %dx%d --color ff00ff --app-id firefox --title ''"
             % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
         compositor.ok("wait_mapped 6")
-        pump(compositor, 100, HEIGHT // 2, MAGENTA,
-             "the untitled window, on the workspace it was started on")
+        expect(layout(compositor, 6) == "float",
+               "the untitled window took a tile: %r" % (state_of(compositor, 6),))
+        expect(geom(compositor, 6).endswith("%dx%d" % FLOAT_BOX),
+               "the untitled window is not at the size it asked for: %r"
+               % (geom(compositor, 6),))
+        # Nothing on the workspace took a tile, so the corner the master column
+        # would start in is the wallpaper
+        check(compositor.dump(), 100, HEIGHT // 2, BACKGROUND,
+              "the untitled window, kept out of the layout")
         compositor.client_channel_open()
         compositor.client_command("title Private Browsing — Mozilla Firefox")
         pump(compositor, 100, HEIGHT // 2, BACKGROUND,
@@ -233,9 +276,10 @@ def main():
         compositor.ok("signal_client 6 TERM")
 
     # The same second chance for a float, in a session of its own: the window
-    # maps untitled and takes the master column, and the title that matches its
-    # rule takes it out of the layout there and then — (350, 100) is inside the
-    # master column and outside the 300x200 the client asked for
+    # maps untitled and waits outside the layout, and the title that matches its
+    # rule leaves it in exactly the box it was drawn in — the first window's
+    # record answers that, and (350, 100) is inside the master column and outside
+    # the 300x200 the client asked for
     os.environ["WET_CONFIG"] = write_config(directory, CONFIG)
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok("settle")
@@ -243,14 +287,18 @@ def main():
             "%s --size %dx%d --color 0000ff --app-id editor --title ''"
             % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
         compositor.ok("wait_mapped 1")
-        pump(compositor, 350, 100, BLUE,
-             "the untitled window, in the master column")
+        expect(layout(compositor, 1) == "float",
+               "the untitled window took the master column")
+        before = geom(compositor, 1)
+        check(compositor.dump(), 350, 100, BACKGROUND,
+              "the untitled window, out of the layout")
         compositor.client_channel_open()
         compositor.client_command("title Developer Tools — inn")
-        pump(compositor, 350, 100, BACKGROUND,
-             "the window out of the layout, the moment its title arrived")
-        check(compositor.dump(), 150, 100, BLUE,
-              "the window in its own box once the rule floated it")
+        pump(compositor, 150, 100, BLUE,
+             "the window in its own box once the rule floated it")
+        expect(geom(compositor, 1) == before,
+               "the title moved a float that was already in its box: %s came "
+               "back as %s" % (before, geom(compositor, 1)))
 
     # A rule may name the title bar. The file gives every window one, and the
     # one window whose rule says `none` has its content where the bar was: the
@@ -330,6 +378,92 @@ rule = twowin * tiled_first
              "the window that took the tiled place the dead one left")
         compositor.ok("signal_client 2 TERM")
         compositor.ok("signal_client 3 TERM")
+
+    # The flick: a rule that asks about a title, on a window that maps without
+    # one, must not take the window through the layout. The new window would be
+    # the master for as long as its name is missing, so the two windows already
+    # there would shrink for it — and grow back when the title sent it floating.
+    # Their records are the proof: no box moves, for the whole of the wait
+    flick_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+rule = devtools "Tools" float
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, flick_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size %dx%d --color ffff00 --app-id other --title 'One'"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]))
+        compositor.ok("wait_mapped 1")
+        compositor.spawn_client(
+            "%s --size %dx%d --color 0000ff --app-id other --title 'Two'"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]))
+        compositor.ok("wait_mapped 2")
+        compositor.ok("settle")
+        boxes = {id: geom(compositor, id) for id in (1, 2)}
+        # The second window took the master column and the first the stack
+        check(compositor.dump(), 100, HEIGHT // 2, BLUE,
+              "the window that took the master column")
+        check(compositor.dump(), WIDTH - 100, HEIGHT // 2, YELLOW,
+              "the window in the stack")
+
+        compositor.spawn_client(
+            "%s --size %dx%d --color ff00ff --app-id devtools --title ''"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 3")
+        compositor.ok("settle")
+        # Waited for, and not taken in and out again: the two boxes are what
+        # they were before the third window existed
+        for id in (1, 2):
+            expect(geom(compositor, id) == boxes[id],
+                   "the window waiting for its title resized client %d: %s "
+                   "became %s" % (id, boxes[id], geom(compositor, id)))
+        expect(layout(compositor, 3) == "float",
+               "the window waiting for its title took a tile: %r"
+               % (state_of(compositor, 3),))
+        check(compositor.dump(), WIDTH - 100, HEIGHT // 2, YELLOW,
+              "the stack, with the third window out of the layout")
+
+        # The title arrives and the rule floats it — where it already is. A
+        # window that had gone into the layout would jump out of the master
+        # column here, and the two others would grow back into their boxes
+        parked = geom(compositor, 3)
+        compositor.client_channel_open()
+        compositor.client_command("title Tools — inn")
+        compositor.ok("settle")
+        expect(geom(compositor, 3) == parked,
+               "the title moved the window it floated: %s came back as %s"
+               % (parked, geom(compositor, 3)))
+        for id in (1, 2):
+            expect(geom(compositor, id) == boxes[id],
+                   "client %d resized when the title arrived: %s became %s"
+                   % (id, boxes[id], geom(compositor, id)))
+        check(compositor.dump(), WIDTH - 100, HEIGHT // 2, YELLOW,
+              "the stack, after the third window's title")
+
+    # A client that never says what it is called: the wait cannot last for ever,
+    # so the window joins the layout on its own — and the title it gave late (or
+    # never) is not a reason to move it afterwards
+    os.environ["WET_CONFIG"] = write_config(directory, flick_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size %dx%d --color ff00ff --app-id devtools --title ''"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 1")
+        expect(layout(compositor, 1) == "float",
+               "the untitled window took a tile before its name had a chance")
+        # The wait is half a second; a second is enough for it to end
+        time.sleep(1.0)
+        compositor.ok("settle")
+        expect(layout(compositor, 1) == "tile",
+               "a window that never gave a title stayed out of the layout: %r"
+               % (state_of(compositor, 1),))
+        check(compositor.dump(), 100, HEIGHT // 2, MAGENTA,
+              "the window that never gave a title, in the layout")
 
     # A rule that says neither what to match nor what to do: the file is refused,
     # defaults or not, and the refusal names the shape

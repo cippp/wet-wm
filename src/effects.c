@@ -500,8 +500,11 @@ void restack(struct wm *wm) {
 	for (int layer = 0; layer <= 2; layer++) {
 		struct client *client;
 		wl_list_for_each_reverse(client, &wm->focus_order, focus_link) {
+			// A window waiting for the title its rules ask about is drawn as a
+			// float, and stacks as one with `float_ontop`
 			int own = client->state == WINDOW_FULLSCREEN ? 2
-				: (client->floating && wm->float_ontop ? 1 : 0);
+				: ((client->floating || client->rules_wait)
+					&& wm->float_ontop ? 1 : 0);
 			if (own != layer || !client_visible(wm, client)) {
 				continue;
 			}

@@ -202,7 +202,9 @@ static void state_write(struct wm *wm) {
 		text_add(&text, "client %d workspace %d output %s %s %s %s "
 			"geom %d,%d %dx%d wanted %dx%d app_id %s title %s\n",
 			client->id, client->workspace, output,
-			client->floating ? "float" : "tile",
+			// A window waiting for the title its rules ask about is drawn where
+			// a float goes, so it is a float in the state as well
+			client->floating || client->rules_wait ? "float" : "tile",
 			wm->focused == client->id ? "focused" : "unfocused",
 			window_state_name(client->state),
 			(int)client->group->node.x, (int)client->group->node.y,
