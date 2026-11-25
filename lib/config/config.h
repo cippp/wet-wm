@@ -255,7 +255,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 69
+#define CONFIG_KEY_MAX 70
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -422,6 +422,11 @@ struct config {
 	// A band of light across the plate when the focus moves, in ms: 0 is a bar
 	// that does not answer the focus at all, which is what it did before
 	int bar_focus_sweep;
+	// The glow a press on an icon starts, in ms: the icon's own picture drawn a
+	// little bigger and fading out, which is what says the press was taken
+	// before the program has a window to show for it. 0 is a bar that answers a
+	// press with the program and nothing else, which is what it did before
+	int bar_glow;
 	// The shadow's colour, and the colour it takes when its window has the
 	// focus: 0xRRGGBB, like every other colour in the file
 	uint32_t shadow_color;

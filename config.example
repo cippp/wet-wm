@@ -247,6 +247,13 @@ icon_size = 24
 # whole output either way.
 # bar_place = bottom 5 60
 
+# The bar answering a press on an icon: the icon's own picture drawn under it a
+# little bigger and faded, gone in this many ms, default 0 (off). It is one node
+# per icon, disabled between presses — the program it starts takes a moment to
+# have a window, and this is what says the press was taken. 0 is a press that
+# starts the program and says nothing else.
+# bar_glow = 220
+
 # A band of light across the plate when the window with the focus changes, in ms,
 # default 0 (off). The band is a third of the plate long and travels from one end
 # of the plate to the other: the bar answering the focus without colouring

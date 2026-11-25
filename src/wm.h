@@ -130,6 +130,10 @@ struct output {
 	// the icons, moved while `bar_focus_sweep` runs and disabled between
 	struct wlr_scene_rect *bar_sweep;
 	struct wlr_scene_buffer *bar_icon[BAR_ENTRIES];
+	// The glow a press on that icon starts: the same picture, bigger and
+	// faded, below the icon so the halo shows around it. Disabled between
+	// presses, and NULL for a name with no picture
+	struct wlr_scene_buffer *bar_glow[BAR_ENTRIES];
 	// A square under a name whose picture the theme does not have: the place
 	// to press, drawn where the icon would be. NULL for a name with a picture
 	struct wlr_scene_rect *bar_slot[BAR_ENTRIES];
@@ -768,6 +772,14 @@ struct wm {
 		bool on_plate;
 		double pop[BAR_ENTRIES], pop_from[BAR_ENTRIES];
 		int64_t pop_since;
+		// The glow a press starts: how bright each icon's halo is (0..1), when
+		// the press came, and whether one is running at all — the clock is a
+		// number a test pins to 0, so it cannot be the flag. The amp is kept
+		// because the frame that ends a glow is the frame that puts the node
+		// away
+		double glow[BAR_ENTRIES];
+		int64_t glow_since[BAR_ENTRIES];
+		bool glow_on[BAR_ENTRIES];
 		// The sweep a focus change starts: how far the band has gone, 0..1, when
 		// it started, and whether one is running at all. Nothing is built for
 		// it — one rect per output is moved and then put away

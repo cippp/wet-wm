@@ -257,6 +257,36 @@ static double bar_wave_scale(const struct wm *wm, int index,
 	return 1.0 + grow * amp * fall * fall;
 }
 
+/* The glow a press starts: how big the picture is drawn at its brightest, as a
+ * factor of the icon, and how much of it shows. A halo of the icon's own shape
+ * around the icon, not a second icon on top of it — the colour is the
+ * program's, which is what makes it read as that icon lighting up */
+#define BAR_GLOW_GROW 0.9
+#define BAR_GLOW_ALPHA 0.55
+
+/* How far the glow of the press on this icon has come, 0 when there is none: 1
+ * on the press and down from there, squared so the bar is bright for the first
+ * frames and a rim at the end — a light going out is not a rectangle that
+ * shrinks evenly. Read from the clock every frame and kept in `bar.glow` by
+ * `bar_update()`, so the frame that ends a glow is a frame that puts the node
+ * away. A press on a bar with no `bar_glow` line is the program alone */
+static double bar_glow_amp(const struct wm *wm, int index) {
+	int ms = wm->config.bar_glow;
+	if (ms <= 0 || !wm->bar.glow_on[index]) {
+		return 0.0;
+	}
+	double t = (double)(animation_now((struct wm *)wm)
+			- wm->bar.glow_since[index]) / ms;
+	if (t >= 1.0) {
+		return 0.0;
+	}
+	if (t < 0.0) {
+		t = 0.0;
+	}
+	double remaining = 1.0 - t;
+	return remaining * remaining;
+}
+
 /* The box an icon is drawn in: its resting box grown by the swell, and anchored
  * at the plate's outer edge instead of grown around its own middle. The bar is a
  * shelf, and an icon that grows both ways leaves it on both sides — the half
@@ -309,6 +339,25 @@ static void bar_icons_place(struct wm *wm, struct output *output) {
 		bar_icon_drawn(wm, i, &box, &drawn);
 		wlr_scene_buffer_set_dest_size(node, drawn.width, drawn.height);
 		wlr_scene_node_set_position(&node->node, drawn.x, drawn.y);
+		// The halo goes around the icon as it is drawn, not around its resting
+		// box: a swelled icon with a glow at its rest size is a ring the icon
+		// has already grown out of
+		struct wlr_scene_buffer *glow = output->bar_glow[i];
+		if (glow == NULL) {
+			continue;
+		}
+		double amp = wm->bar.glow[i];
+		bool on = amp > 0.0;
+		wlr_scene_node_set_enabled(&glow->node, on);
+		if (!on) {
+			continue;
+		}
+		int size = (int)(box.width * (1.0 + BAR_GLOW_GROW * amp) + 0.5);
+		int around = (size - box.width) / 2;
+		wlr_scene_buffer_set_dest_size(glow, size, size);
+		wlr_scene_buffer_set_opacity(glow, (float)(BAR_GLOW_ALPHA * amp));
+		wlr_scene_node_set_position(&glow->node, drawn.x - around,
+				drawn.y - around);
 	}
 	// The sweep is above the icons: it is a light falling on the bar, not a
 	// thing behind it
@@ -345,6 +394,7 @@ void bar_output_remove(struct output *output) {
 	output->bar_sweep = NULL;
 	for (int i = 0; i < BAR_ENTRIES; i++) {
 		output->bar_icon[i] = NULL;
+		output->bar_glow[i] = NULL;
 		output->bar_slot[i] = NULL;
 	}
 }
@@ -601,6 +651,22 @@ bool bar_update(struct wm *wm) {
 		wm->bar.pop_since = animation_now(wm);
 	}
 	bool popping = false, changed = false;
+	// The glow a press started: one ramp per icon on the same clock, and the
+	// value is kept so the frame that ends it is a frame that draws — a halo
+	// left at its last brightness is a press that never stopped
+	bool glowing = false;
+	for (int i = 0; i < wm->bar.count; i++) {
+		double amp = bar_glow_amp(wm, i);
+		if (amp != wm->bar.glow[i]) {
+			wm->bar.glow[i] = amp;
+			changed = true;
+		}
+		if (amp > 0.0) {
+			glowing = true;
+		} else {
+			wm->bar.glow_on[i] = false;
+		}
+	}
 	for (int i = 0; i < wm->bar.count; i++) {
 		// The swell is the pointer on the plate, not the pointer on an icon:
 		// it is the position along the plate that says how big each icon is,
@@ -670,7 +736,7 @@ bool bar_update(struct wm *wm) {
 			bar_sweep_apply(wm, output);
 		}
 	}
-	return wm->bar.progress != wm->bar.target || popping || sweeping;
+	return wm->bar.progress != wm->bar.target || popping || sweeping || glowing;
 }
 
 void bar_raise(struct wm *wm) {
@@ -802,6 +868,15 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 			}
 			continue;
 		}
+		// Before the icon, so the halo is under it: the picture shows around
+		// the icon, which is what a glow is, and the icon stays whole
+		output->bar_glow[i] = wlr_scene_buffer_create(tree, wm->bar.image[i]);
+		if (output->bar_glow[i] == NULL) {
+			bar_output_remove(output);
+			return false;
+		}
+		wlr_scene_buffer_set_opacity(output->bar_glow[i], 0.0f);
+		wlr_scene_node_set_enabled(&output->bar_glow[i]->node, false);
 		output->bar_icon[i] = wlr_scene_buffer_create(tree, wm->bar.image[i]);
 		if (output->bar_icon[i] == NULL) {
 			bar_output_remove(output);
@@ -993,6 +1068,11 @@ void bar_start(struct wm *wm) {
 	for (int i = 0; i < BAR_ENTRIES; i++) {
 		wm->bar.pop[i] = 0.0;
 		wm->bar.pop_from[i] = 0.0;
+		// A reload is not a press either: no halo, and the nodes the old bar
+		// had are gone
+		wm->bar.glow[i] = 0.0;
+		wm->bar.glow_since[i] = 0;
+		wm->bar.glow_on[i] = false;
 	}
 	wm->bar.pop_since = animation_now(wm);
 	// A reload is not a focus change either: no band, and a sweep that was
@@ -1035,6 +1115,14 @@ bool bar_click(struct wm *wm, double x, double y) {
 			bar_icon_drawn(wm, i, &icon, &drawn);
 			if (!wlr_box_contains_point(&drawn, x, y)) {
 				continue;
+			}
+			// The press is answered here, before the program is asked for:
+			// what a person clicked on is what lights up, and a press on an
+			// entry whose command cannot be read is still a press
+			if (wm->config.bar_glow > 0) {
+				wm->bar.glow_on[i] = true;
+				wm->bar.glow_since[i] = animation_now(wm);
+				bar_frame_request(wm);
 			}
 			char command[DESKTOP_EXEC_MAX];
 			if (!desktop_command(&wm->bar.entry[i], command,

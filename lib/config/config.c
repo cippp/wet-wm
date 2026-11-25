@@ -281,6 +281,13 @@ static const struct key keys[] = {
 	// focus, which is what it said before this line existed
 	{ "bar_focus_sweep", KEY_INT, offsetof(struct config, bar_focus_sweep), 0, 0,
 			1000, 0, 0, "bar_focus_sweep = <ms 0..1000>", false, true },
+	// The bar answering a press: the icon's picture drawn over itself, bigger
+	// and fading, so the press is answered before the program has a window.
+	// One node per icon, disabled between presses, so a bar nobody presses
+	// draws nothing for it. 0 is a press that starts the program and says
+	// nothing else, which is what it did before this line existed
+	{ "bar_glow", KEY_INT, offsetof(struct config, bar_glow), 0, 0, 1000, 0, 0,
+			"bar_glow = <ms 0..1000>", false, true },
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
 			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
 			"cursor_theme = <name, a word>", false, true },
