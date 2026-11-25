@@ -1675,7 +1675,6 @@ bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, uint32_t mods);
 void set_mfact(struct wm *wm, int step);
 void inc_nmaster(struct wm *wm, int step);
 void zoom(struct wm *wm);
-void arrange_monocle(struct wm *wm, struct output *output);
 
 /* "tile", "float", "monocle": the layout a name means, for the config file, the
  * `layout` action and the channel's command alike */
@@ -1705,11 +1704,17 @@ void float_box_apply(struct wm *wm, struct client *client);
 // The box the window is drawn in, kept as the float box it comes back to
 void float_box_remember(struct client *client);
 void client_keep_float_box(struct client *client);
+// A window that leaves `float` joins the tiling order at its end, so the rest
+// keep the slots they had (see toggle_floating())
+void client_join_layout(struct wm *wm, struct client *client);
 /* Where a window's box starts, and its popups with it: the one place the group
  * is moved, so that a menu is never left where the window used to be */
 void client_set_position(struct client *client, int x, int y);
 struct output *output_of_client(struct wm *wm, struct client *client);
-void arrange_output(struct wm *wm, struct output *output);
+/* One window, given its tile: the configure and the node, for the layouts under
+ * src/layout/ — the one place a box becomes a window on screen */
+void client_place_tile(struct wm *wm, struct client *client,
+		struct wlr_box tile);
 
 /* control.c */
 void cmd_workspace(struct control *control, int argc, char **argv,

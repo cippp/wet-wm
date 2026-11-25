@@ -228,15 +228,18 @@ struct keybinding {
 #define MAX_RULES 16
 #define RULE_APP_ID 64
 #define RULE_TITLE 128
-/* How the windows are placed: dwl's three. A scenario starts in FLOAT, which is
- * what every other scenario and the fixture rely on — the size the client asked
- * for, one cascade step per window; TILE is arrange_output()'s master column and
- * stack; MONOCLE gives every window the whole area, so the one with the focus is
- * the one you see. */
+/* How the windows are placed. A scenario starts in FLOAT, which is what every
+ * other scenario and the fixture rely on — the size the client asked for, one
+ * cascade step per window; TILE is the master column and stack; MONOCLE gives
+ * every window the whole area, so the one with the focus is the one you see;
+ * GRID is equal cells, and DECK the master column beside a deck of cards (the
+ * arithmetic of all four is under src/layout/). */
 enum layout {
 	LAYOUT_FLOAT,
 	LAYOUT_TILE,
 	LAYOUT_MONOCLE,
+	LAYOUT_GRID,
+	LAYOUT_DECK,
 };
 /* How many settings the key table declares. Only the parallel `origin` array
  * below is sized by it: the table is the count, and a row is one setting. */

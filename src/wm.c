@@ -4,6 +4,7 @@
  * and the pointer and keyboard devices that feed them.
  */
 #include "wm.h"
+#include "layout/layout.h"
 #include "bar.h"
 #include "protocols/protocols.h"
 
@@ -1967,29 +1968,6 @@ struct output *output_of_client(struct wm *wm, struct client *client) {
 	return first_output(wm);
 }
 
-/* The box both layouts place in: the usable area once a layer surface has
- * reserved anything, the output's box before that (and on an output no panel
- * ever touched), with dwl's out_gaps taken out of the edges. An inset that
- * swallows the whole area leaves the windows where they are rather than giving
- * them a negative box, so the answer is an empty box and the caller stops. */
-static struct wlr_box layout_box(struct wm *wm, struct output *output) {
-	struct wlr_box box = output->usable;
-	if (box.width <= 0 || box.height <= 0) {
-		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
-	}
-	if (box.width <= 0 || box.height <= 0) {
-		return (struct wlr_box){0};
-	}
-	box.x += wm->out_gaps;
-	box.y += wm->out_gaps;
-	box.width -= 2 * wm->out_gaps;
-	box.height -= 2 * wm->out_gaps;
-	if (box.width <= 0 || box.height <= 0) {
-		return (struct wlr_box){0};
-	}
-	return box;
-}
-
 /* dwl's client_decorated(): whether a window is drawn with a frame at all. A
  * fullscreen window is the screen, and with `smart_border` a lone tiled window is
  * the desktop, so neither gets a frame, rounded corners or a shadow — an arc at
@@ -2060,30 +2038,6 @@ static struct wlr_box tile_buffer(struct wm *wm, struct client *client,
 	return tile;
 }
 
-/* One share of a column's height: the windows of a tile split what is left once
- * the gaps between them are taken out, and the few pixels the division leaves
- * over — fewer than there are windows — go to the first ones, so no two tiles
- * differ by more than a pixel and the last one ends on the box's edge. Dividing
- * the height left by the windows left instead (dwl's arithmetic, gap added after
- * each) counts the gap twice: 600px split in three rows of 8px gaps came out
- * 200/196/188, and the rows below were short by 12px.
- *
- * A box too small to hold the gaps gives every share one pixel rather than a
- * negative height: the tiles run past the box, which is what a window narrower
- * than its borders already does. */
-static int tile_share(int height, int gap, int count, int index) {
-	if (count <= 0) {
-		return height;
-	}
-	int available = height - gap * (count - 1);
-	if (available < count) {
-		available = count;
-	}
-	int each = available / count;
-	int extra = available % count;
-	return each + (index < extra ? 1 : 0);
-}
-
 /* The one place a window is given a box: where its node goes, the size in the
  * configure, and the record of what was asked. The record is what keeps the
  * frame where the layout put it when the client answers with something smaller
@@ -2104,8 +2058,12 @@ static void client_ask_box(struct client *client, struct wlr_box box) {
  * asked for the arrangement would wait for one that never comes. The size to
  * compare against is the one last configured, not the one the client drew: a
  * client that rounds itself to its own grid (foot) draws smaller than its box,
- * so compared against the drawing every arrange would look like a resize. */
-static void place(struct wm *wm, struct client *client, struct wlr_box tile) {
+ * so compared against the drawing every arrange would look like a resize.
+ *
+ * The layouts under src/layout/ are the callers: they decide the boxes, and this
+ * is the one place a box turns into a configure and a node. */
+void client_place_tile(struct wm *wm, struct client *client,
+		struct wlr_box tile) {
 	struct wlr_box buffer = tile_buffer(wm, client, tile);
 	bool resized = buffer.width != client->configured_width
 		|| buffer.height != client->configured_height;
@@ -2124,102 +2082,6 @@ static void place(struct wm *wm, struct client *client, struct wlr_box tile) {
 			+ (wm->arranging_client == client->id ? 1 : 0);
 		client->arrange_pending = true;
 		wm->arrange_pending++;
-	}
-}
-
-/* dwl's monocle(): every window on the output takes the whole area, one over the
- * other, so the window with the focus is the one you see. Same box as the tiled
- * layout — out_gaps and the border included — so switching between the two does
- * not move the edges of the screen. */
-void arrange_monocle(struct wm *wm, struct output *output) {
-	struct wlr_box box = layout_box(wm, output);
-	if (box.width <= 0 || box.height <= 0) {
-		return;
-	}
-	struct client *client;
-	wl_list_for_each(client, &wm->clients, link) {
-		// What is on screen, in the layout and placed: a window waiting for the
-		// title that its rules ask about is a float until it gives one
-		if (!client_visible(wm, client) || client->floating
-				|| client->rules_wait
-				|| client->state != WINDOW_NORMAL
-				|| output_of_client(wm, client) != output) {
-			continue;
-		}
-		place(wm, client, box);
-	}
-}
-
-/* One output's windows, dwl's tile(): the master column on the left at `mfact`,
- * `nmaster` windows in it, the rest stacked in equal rows on the right, and the
- * last row takes the remainder so the stack ends at the output's edge. The box is
- * the output's usable area, so the space a panel reserved is not used. */
-void arrange_output(struct wm *wm, struct output *output) {
-	struct wlr_box box = layout_box(wm, output);
-	if (box.width <= 0 || box.height <= 0) {
-		return;
-	}
-
-	struct client *client;
-	int count = 0;
-	wl_list_for_each(client, &wm->clients, link) {
-		if (client_visible(wm, client) && !client->floating
-				&& !client->rules_wait
-				&& client->state == WINDOW_NORMAL
-				&& output_of_client(wm, client) == output) {
-			count++;
-		}
-	}
-	if (count == 0) {
-		return;
-	}
-
-	// The list is newest first, so the window that just arrived is the master,
-	// and the gap between two tiles is dwl's `gaps` (none when there is nothing
-	// to put a gap against). dwl's `nmaster` and `mfact`: the column holds that
-	// many windows, and its width is `mfact` of the output's — only when there
-	// is a stack to give the rest to, which is dwl's rule as well
-	struct workspace *workspace = current_workspace(wm);
-	int masters = workspace->nmaster;
-	if (masters > count) {
-		masters = count;
-	}
-	int gap = count > 1 ? wm->gaps : 0;
-	int master_width = masters == 0 ? 0
-		: (count > masters ? (int)(box.width * workspace->mfact) : box.width);
-	int master_y = 0;
-	int stacked_y = 0;
-	int index = 0;
-	wl_list_for_each(client, &wm->clients, link) {
-		// What is on screen: a window on another workspace is in no column,
-		// and giving it a tile would shift every index after it
-		if (!client_visible(wm, client) || client->floating
-				|| client->rules_wait
-				|| client->state != WINDOW_NORMAL
-				|| output_of_client(wm, client) != output) {
-			continue;
-		}
-		struct wlr_box tile = {
-			.x = box.x, .y = box.y,
-			.width = box.width, .height = box.height,
-		};
-		if (index < masters) {
-			tile.height = tile_share(box.height, gap, masters, index);
-			tile.y = box.y + master_y;
-			// Only the column that has a stack beside it leaves the gap
-			tile.width = count > masters ? master_width - gap : box.width;
-			master_y += tile.height + gap;
-		} else {
-			int rows = count - masters;
-			int row = index - masters;
-			tile.x = box.x + master_width;
-			tile.width = box.width - master_width;
-			tile.height = tile_share(box.height, gap, rows, row);
-			tile.y = box.y + stacked_y;
-			stacked_y += tile.height + gap;
-		}
-		place(wm, client, tile);
-		index++;
 	}
 }
 
@@ -2242,6 +2104,11 @@ void toggle_floating(struct wm *wm) {
 	if (!client->floating) {
 		// Back in the layout: the layout gives the geometry, not the snap
 		client->snapped = false;
+		// ...and at the end of the tiling order, so the windows that stayed
+		// there keep the slots they had instead of making room in the middle
+		// (a window floated out of the master column came back to it and moved
+		// every tile twice)
+		client_join_layout(wm, client);
 		// arrange() puts it back in its tile, and says so in that configure
 	} else {
 		// Out of the layout, so nothing is adjacent to it any more: a client
@@ -2300,7 +2167,7 @@ void inc_nmaster(struct wm *wm, int step) {
 }
 
 /* The first window the layout would put in the master column, from `start` on:
- * the predicate arrange_output() places by, so zoom moves a window to where the
+ * the predicate layout_tile() places by, so zoom moves a window to where the
  * layout already looks. */
 static struct client *tiled_from(struct wm *wm, struct wl_list *start,
 		struct output *output) {
@@ -2581,11 +2448,7 @@ void arrange(struct wm *wm) {
 			// Nothing is drawn there, so no window belongs on it
 			continue;
 		}
-		if (workspace->layout == LAYOUT_MONOCLE) {
-			arrange_monocle(wm, output);
-		} else {
-			arrange_output(wm, output);
-		}
+		layout_apply(workspace->layout, wm, output);
 	}
 	// The boxes are handed out; the frames that were drawn for another set of
 	// windows are not

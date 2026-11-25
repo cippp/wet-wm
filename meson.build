@@ -119,6 +119,11 @@ layer_shell_server_header = custom_target(
 sources = files(
 	'src/main.c',
 	'src/wm.c',
+	'src/layout/layout.c',
+	'src/layout/tile.c',
+	'src/layout/monocle.c',
+	'src/layout/grid.c',
+	'src/layout/deck.c',
 	'src/client.c',
 	'src/popup.c',
 	'src/layer.c',
@@ -256,7 +261,7 @@ if test_client != ''
 		'input', 'monitor_description', 'monitor_position', 'placement',
 		'titlebar', 'bar', 'bar_glow', 'bar_off_output', 'opacity', 'theater',
 		'fullscreen_chrome', 'workspace_return',
-		'float_box', 'float_mix', 'subsurface_radius', 'drag_tiling', 'drag_bar']
+		'float_box', 'float_mix', 'tile_from_float', 'grid', 'deck', 'subsurface_radius', 'drag_tiling', 'drag_bar']
 		test(
 			scenario,
 			python3,

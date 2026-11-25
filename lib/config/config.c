@@ -212,7 +212,8 @@ static const struct key keys[] = {
 	// follows it (see -1 in config_defaults), and `layout 2 = monocle` gives
 	// one workspace its own
 	{ "layout", KEY_LAYOUT, offsetof(struct config, layout), 0, 0, 0,
-			LAYOUT_FLOAT, 0, "layout = <tile|float|monocle>", true, true },
+			LAYOUT_FLOAT, 0, "layout = <tile|float|monocle|grid|deck>", true,
+			true },
 	// Where a window that maps joins the tiling order: at the head of the list,
 	// which is the master column (what this WM has always done), after the master
 	// column, or at the end
@@ -836,14 +837,17 @@ static bool action_parse(const char *text, struct keybinding *binding,
 	return false;
 }
 
-/* "tile", "float", "monocle": the layout a name means. One copy, because the
- * config file, the `layout` action and the channel's command all name it — and a
- * table rather than a chain of comparisons because the warning about a replaced
- * `layout` binding needs the name that goes with the number. */
+/* "tile", "float", "monocle", "grid", "deck": the layout a name means. One
+ * copy, because the config file, the `layout` action and the channel's command
+ * all name it — and a table rather than a chain of comparisons because the
+ * warning about a replaced `layout` binding needs the name that goes with the
+ * number. A name missing here is a line the parser refuses as a whole. */
 static const char *layout_names[] = {
 	[LAYOUT_TILE] = "tile",
 	[LAYOUT_FLOAT] = "float",
 	[LAYOUT_MONOCLE] = "monocle",
+	[LAYOUT_GRID] = "grid",
+	[LAYOUT_DECK] = "deck",
 };
 
 bool layout_from_name(const char *name, enum layout *layout) {
