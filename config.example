@@ -40,6 +40,15 @@ out_gaps = 0
 # How near an edge a dragged window has to be released to take that half (or,
 # near two edges, that quarter). 0 is off, and the default.
 snap = 0
+# Every screen showing the same desktop (clone mode): the screens are placed on
+# the first one's box instead of beside it, so the desktop is one screen wide and
+# both panels draw it. The extra screens have no bar, backdrop or cached blur of
+# their own — those are the first screen's, and drawing them twice would be the
+# same pixels twice. A screen with no line keeps the layout it describes: 0 is
+# the default for a file that exists. A session started with no config file at
+# all starts mirrored (1), because two panels with nothing on one of them is not
+# what a person who just plugged a cable in asked for.
+mirror = 0
 
 # How long the compositor's own message stays on screen, in milliseconds: a
 # config that does not parse says which line, in a plate at the top of the

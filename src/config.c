@@ -71,6 +71,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// across the copy
 	char previous_font[sizeof(wm->config.font)];
 	snprintf(previous_font, sizeof(previous_font), "%s", wm->config.font);
+	bool previous_mirror = wm->config.mirror;
 	wm->config = *config;
 	// The gap and the border are part of the box a window is given, so a change
 	// in either is a change of the layout; the rest is a change of what is drawn
@@ -263,6 +264,11 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// that changes the box already places the screen, so this is for a line that
 	// moved one to another place at the same size
 	monitors_place_apply(wm);
+	// Mirroring is a place for every screen and a bar for some of them: a file
+	// that turns it on or off moves the screens before the windows follow
+	if (config->mirror != previous_mirror) {
+		outputs_mirror_apply(wm);
+	}
 	// The cache is a node per output, not a value the renderer reads, so turning
 	// it on or off is a change to what exists; leaving it alone is not
 	if (config->blur_cache != wm->blur_cache) {

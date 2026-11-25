@@ -258,7 +258,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 70
+#define CONFIG_KEY_MAX 72
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -302,6 +302,10 @@ struct rule {
 };
 
 struct config {
+	// Every screen shows the same desktop (clone mode): the screens are placed
+	// on top of the first one instead of beside it. On by default only when no
+	// config source was found, so a file keeps the desktop it describes
+	bool mirror;
 	int gaps;
 	int out_gaps;
 	int snap;

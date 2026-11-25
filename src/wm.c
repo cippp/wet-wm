@@ -1945,6 +1945,16 @@ void client_set_position(struct client *client, int x, int y) {
 	foreign_toplevel_sync_output(client);
 }
 
+struct output *primary_output(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each_reverse(output, &wm->outputs, link) {
+		if (!output->off) {
+			return output;
+		}
+	}
+	return NULL;
+}
+
 /* The output a window belongs to: the one its top-left corner is on, which is
  * where the layout put it. The corner and not the middle of the box, because the
  * box can be one configure behind the position: a window that is being told it
@@ -1965,7 +1975,10 @@ struct output *output_of_client(struct wm *wm, struct client *client) {
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (output->wlr_output == wlr_output) {
-			return output;
+			// Two screens on the same box answer with one: the one that draws
+			// the desktop, so a window has a single output in `state` and in
+			// everything that asks this
+			return output->mirror ? primary_output(wm) : output;
 		}
 	}
 	// Nothing on the layout: the first output that is drawing, because an

@@ -1377,10 +1377,15 @@ void output_effects_resized(struct wm *wm, struct output *output) {
 			output->background_tree, &box);
 	}
 
-	if (output->blur_cache == NULL) {
+	if (output->blur_cache != NULL) {
+		wlr_scene_node_destroy(&output->blur_cache->node);
+		output->blur_cache = NULL;
+	}
+	// A screen that is a whole desktop again gets the cache it had when it was
+	// the one drawing, and a screen that became a mirror keeps none
+	if (!wm->blur_cache) {
 		return;
 	}
-	wlr_scene_node_destroy(&output->blur_cache->node);
 	output->blur_cache = wlr_scene_optimized_blur_create(&wm->scene->tree,
 		box.width, box.height);
 	if (output->blur_cache == NULL) {

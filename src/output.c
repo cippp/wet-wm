@@ -531,6 +531,9 @@ static void layout_place_outputs(struct wm *wm) {
 
 	struct output *output;
 	int x = 0;
+	// The first screen's box, which every mirror is placed on
+	struct wlr_box first = {0};
+	bool have_first = false;
 	// The list is newest first, so the walk goes backwards and the first screen
 	// ends up leftmost
 	wl_list_for_each_reverse(output, &wm->outputs, link) {
@@ -538,18 +541,35 @@ static void layout_place_outputs(struct wm *wm) {
 			continue;
 		}
 		struct wlr_box box;
-		// A screen a client placed keeps that place, and the order carries on
-		// from its right edge: `--pos` is the one thing the protocol can say
-		// that this model did not have
-		wlr_output_layout_add(wm->output_layout, output->wlr_output,
-			output->placed ? output->placed_x : x,
-			output->placed ? output->placed_y : 0);
+		output->mirror = false;
+		if (wm->config.mirror && have_first) {
+			// Clone mode: the screen draws the first one's box, so what is on
+			// one is on the other and the desktop is still one box wide
+			output->mirror = true;
+			wlr_output_layout_add(wm->output_layout, output->wlr_output,
+				first.x, first.y);
+		} else {
+			// A screen a client placed keeps that place, and the order carries
+			// on from its right edge: `--pos` is the one thing the protocol can
+			// say that this model did not have
+			wlr_output_layout_add(wm->output_layout, output->wlr_output,
+				output->placed ? output->placed_x : x,
+				output->placed ? output->placed_y : 0);
+		}
 		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
 		// The box is the WM's record of the place, and the arrange that follows
 		// hands out tiles from it: a screen that moved and kept the old box has
 		// its windows laid out where it used to be
 		output->box = box;
-		x = box.x + box.width;
+		// The order carries on from the right edge of the last screen that has a
+		// box of its own; a mirror is on the first one's box and ends nothing
+		if (!output->mirror) {
+			x = box.x + box.width;
+		}
+		if (!have_first) {
+			first = box;
+			have_first = true;
+		}
 	}
 
 	// The places are new: the windows go with the screens they are on.
@@ -584,6 +604,27 @@ static void outputs_places_refresh(struct wm *wm) {
 		if (output->off) {
 			continue;
 		}
+		if (output->mirror) {
+			// The pixels are the first screen's: a second bar, backdrop or
+			// cache here would be the same picture drawn twice, and the bar
+			// underneath would never see a click
+			if (output->bar_tree != NULL) {
+				bar_output_remove(output);
+			}
+			if (output->background != NULL) {
+				wlr_scene_node_destroy(output->background);
+				output->background = NULL;
+			}
+			if (output->blur_cache != NULL) {
+				wlr_scene_node_destroy(&output->blur_cache->node);
+				output->blur_cache = NULL;
+			}
+			continue;
+		}
+		// A screen that stopped being a mirror is a whole desktop again
+		if (output->bar_tree == NULL) {
+			bar_output_add(wm, output);
+		}
 		arrange_layers(wm, output->wlr_output);
 		output_effects_resized(wm, output);
 		bar_output_place(wm, output);
@@ -616,6 +657,12 @@ static bool output_attach(struct wm *wm, struct output *output) {
 		output->scene_output);
 
 	wlr_output_layout_get_box(wm->output_layout, wlr_output, &output->box);
+	if (output->mirror) {
+		// It draws the first screen's box: the backdrop, the cached blur and
+		// the bar are that screen's, and outputs_places_refresh() takes away
+		// whatever this one had when it became a mirror
+		return true;
+	}
 	// A connector that comes back has no mode yet, so its box is 0x0: there is no
 	// backdrop to draw into one, and the frame that sets the mode calls this
 	// again through output_place(). A node made here would be one the next frame
@@ -800,6 +847,17 @@ static void output_enable(struct wm *wm, struct output *output) {
 	if (rule != NULL && rule->placed && output->scene_output != NULL) {
 		output_place(wm, output);
 	}
+}
+
+/* `mirror` changed in the config: the screens are placed again — on top of the
+ * first one, or beside it — and each of them gets or loses the backdrop, the
+ * cached blur and the bar that go with being the one that draws. The windows
+ * follow their box with the rest of the layout, which `arrange()` hands out from
+ * the new places */
+void outputs_mirror_apply(struct wm *wm) {
+	layout_place_outputs(wm);
+	outputs_places_refresh(wm);
+	arrange(wm);
 }
 
 bool output_set_off(struct wm *wm, struct output *output, bool off) {

@@ -827,6 +827,11 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 	if (output->scene_output == NULL) {
 		return false;
 	}
+	// A mirror shows the first screen's bar: a second one here would draw the
+	// same icons over the same plate and never see a click
+	if (output->mirror) {
+		return false;
+	}
 	if (wm->bar.count == 0 || output->bar_tree != NULL) {
 		return false;
 	}
