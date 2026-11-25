@@ -13,6 +13,7 @@
 static int outputs_active(struct wm *wm);
 static void outputs_revive(struct wm *wm);
 static void layout_place_outputs(struct wm *wm);
+static void outputs_places_refresh(struct wm *wm);
 
 /* Takes the reading out of a slot and gives the slot back. The duration is only
  * there once the GPU has finished that frame; waiting for it here, inside the
@@ -259,11 +260,10 @@ static void output_place(struct wm *wm, struct output *output) {
 	wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
 		&output->box);
 
-	// The usable area was the old box minus whatever a panel reserved: the next
-	// arrange_layers() takes the new one
-	arrange_layers(wm, output->wlr_output);
-	output_effects_resized(wm, output);
-	bar_output_place(wm, output);
+	// The usable area was the old box minus whatever a panel reserved, and the
+	// output that grew pushed the ones after it: the places are made again for
+	// every screen that is drawing
+	outputs_places_refresh(wm);
 	arrange(wm);
 }
 
@@ -498,7 +498,37 @@ void monitor_off_name_set(struct wm *wm, const char *name, bool off) {
  * screen it came back beside to x=1440. Placed here, no output is ever moved by
  * the layout behind the WM's back, and a panel that was switched off comes back in
  * its own place because it is still where it belongs in the order. */
+/* A window, the screen it is on and the box that screen had before it moved. */
+struct window_place {
+	struct client *client;
+	struct output *output;
+	struct wlr_box box;
+};
+
 static void layout_place_outputs(struct wm *wm) {
+	// A window's output is the screen under its corner, so a window left where
+	// it is while its screen moves changes screens instead: a panel coming back
+	// at 0,0 pushes the one that was drawing to the right and takes every
+	// window of it. Each window is remembered with the box its screen had, and
+	// moved by the difference once the places are new.
+	struct wl_array places;
+	wl_array_init(&places);
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->group == NULL || !client->mapped) {
+			continue;
+		}
+		struct output *on = output_of_client(wm, client);
+		if (on == NULL || on->off) {
+			continue;
+		}
+		struct window_place *place = wl_array_add(&places, sizeof(*place));
+		place->client = client;
+		place->output = on;
+		wlr_output_layout_get_box(wm->output_layout, on->wlr_output,
+			&place->box);
+	}
+
 	struct output *output;
 	int x = 0;
 	// The list is newest first, so the walk goes backwards and the first screen
@@ -515,7 +545,48 @@ static void layout_place_outputs(struct wm *wm) {
 			output->placed ? output->placed_x : x,
 			output->placed ? output->placed_y : 0);
 		wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+		// The box is the WM's record of the place, and the arrange that follows
+		// hands out tiles from it: a screen that moved and kept the old box has
+		// its windows laid out where it used to be
+		output->box = box;
 		x = box.x + box.width;
+	}
+
+	// The places are new: the windows go with the screens they are on.
+	// `client_set_position()` is the one place the scene moves a window, so the
+	// popups, X11 and the box a float keeps follow; the arrange that comes after
+	// hands the tiled ones their tiles again.
+	struct window_place *place;
+	wl_array_for_each(place, &places) {
+		struct wlr_box now;
+		wlr_output_layout_get_box(wm->output_layout,
+			place->output->wlr_output, &now);
+		int dx = now.x - place->box.x;
+		int dy = now.y - place->box.y;
+		if (dx == 0 && dy == 0) {
+			continue;
+		}
+		client_set_position(place->client,
+			place->client->group->node.x + dx,
+			place->client->group->node.y + dy);
+	}
+	wl_array_release(&places);
+}
+
+/* The places are new — a screen came back, one went away, another grew — and
+ * everything that was cut to a screen's old box is made again for the new one:
+ * the area its panels leave (the layouts hand out tiles from it), the backdrop
+ * and the bar. Without this a screen that moved keeps laying its windows out
+ * where it used to be, which on the screen that stayed was off the screen. */
+static void outputs_places_refresh(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->off) {
+			continue;
+		}
+		arrange_layers(wm, output->wlr_output);
+		output_effects_resized(wm, output);
+		bar_output_place(wm, output);
 	}
 }
 
@@ -758,6 +829,9 @@ bool output_set_off(struct wm *wm, struct output *output, bool off) {
 		}
 		wlr_output_state_finish(&state);
 
+		// The gap the dark one left is closed: the screens that are left have a
+		// new place, and the tiles below are handed out from it
+		outputs_places_refresh(wm);
 		// Its windows are somebody else's now: `output_of_client` no longer
 		// finds this output in the layout, and an arrange puts them back
 		arrange(wm);
@@ -772,7 +846,7 @@ bool output_set_off(struct wm *wm, struct output *output, bool off) {
 		return false;
 	}
 	output_enable(wm, output);
-	arrange_layers(wm, output->wlr_output);
+	outputs_places_refresh(wm);
 	arrange(wm);
 	return true;
 }
@@ -994,7 +1068,7 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	// An output that appears while the session runs is not a special case: the
 	// area its panels left, whatever was sized from its box, and the windows it
 	// takes are the same work the first one got at startup
-	arrange_layers(wm, wlr_output);
+	outputs_places_refresh(wm);
 	arrange(wm);
 
 	// A panel that stayed on only because it was the only screen goes dark now

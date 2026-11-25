@@ -248,7 +248,7 @@ if test_client != ''
 		'animation_choice', 'focus_fade', 'focus_sweep', 'workspace_slide',
 		'slide_width',
 		'config_example',
-		'multi_output', 'monitor_off', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
+		'multi_output', 'monitor_off', 'monitor_follow', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
 		'wallpaper_cache', 'blur_resample',
 		'background_gradient', 'background_fit', 'config_dump',
 		'runtime_files', 'ls', 'settings_watch', 'runtime_owner',
