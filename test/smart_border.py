@@ -160,12 +160,16 @@ def main():
         check(floated, left - 12, (top + bottom) // 2, MAGENTA,
               "the screen the floating window is over")
 
-        # ...and back in the tiling: two windows, two frames
+        # ...and back in the tiling: two windows, two frames. The window that
+        # comes back joins at the end of the order (test/tile_from_float.py),
+        # so the one that stayed is the master and the returned one is the
+        # stack — with the focus it had while it floated
         compositor.ok("key f")
-        again = pump(compositor, WIDTH - 2, HEIGHT // 2, UNFOCUSED,
+        again = pump(compositor, WIDTH - 2, HEIGHT // 2, FOCUSED,
                      "the stack's border when the window comes back",
                      tolerance=2)
-        check(again, 4, HEIGHT // 2, FOCUSED, "the master's border")
+        check(again, 4, HEIGHT // 2, UNFOCUSED, "the master's border",
+              tolerance=2)
 
         # Monocle, and one of the two windows closes: the box the layout gives
         # the one that is left is the whole area either way, so this is the

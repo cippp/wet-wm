@@ -288,6 +288,22 @@ static void client_attach(struct wm *wm, struct client *client) {
 	wl_list_insert(&wm->clients, &client->link);
 }
 
+/* A window that joins the layout from `float`, after `new_window` has already
+ * decided where a window that maps goes: it goes to the end of the tiling order,
+ * so the windows that were in the layout keep the slots they had — the master
+ * included. Without this the list would put it back where it was before it
+ * floated, and a window floated out of the master column came back to it and
+ * moved everything twice. `client_is_master()` and `zoom()` read the same list,
+ * so both agree once the link has moved. */
+void client_join_layout(struct wm *wm, struct client *client) {
+	// Already the tail: removing and inserting again is the same list
+	if (client->link.next == &wm->clients) {
+		return;
+	}
+	wl_list_remove(&client->link);
+	wl_list_insert(wm->clients.prev, &client->link);
+}
+
 void handle_client_map(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, map);
 	// A window that maps belongs to the workspace on screen: there is no other
