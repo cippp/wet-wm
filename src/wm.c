@@ -726,8 +726,6 @@ struct workspace *current_workspace(struct wm *wm) {
  * window that has the focus, and the first one when there is none — a switch with
  * the pointer between two screens has one answer, and it is the one being looked
  * at */
-static struct wlr_box drawn_box(struct client *client);
-
 static int workspace_width(struct wm *wm) {
 	struct client *focused = find_client(wm, wm->focused);
 	struct output *output = focused != NULL ? output_of_client(wm, focused)
@@ -1805,16 +1803,21 @@ static void place_box(struct wm *wm, struct client *client, int width,
  * setters write the node, so reading this after one gives the new box even
  * mid-slide: that is why the two `client_animation_start()` calls in
  * `float_box_apply()` and the one in `client_ask_box()` read it as a target
- * after moving the window and as a start before. */
-static struct wlr_box drawn_box(struct client *client) {
+ * after moving the window and as a start before.
+ *
+ * A window nobody configured — one placed at the size it asked for, which is
+ * every window that maps on a floating workspace — keeps its size in the
+ * surface, and that is the size this answers: the configure is only one of the
+ * two ways a window gets one. */
+struct wlr_box drawn_box(struct client *client) {
 	struct wlr_surface *surface = client_surface(client);
 	return (struct wlr_box){
 		.x = client->group->node.x,
 		.y = client->group->node.y,
 		.width = client->configured_width > 0 ? client->configured_width
-			: surface->current.width,
+			: (surface != NULL ? surface->current.width : 0),
 		.height = client->configured_height > 0 ? client->configured_height
-			: surface->current.height,
+			: (surface != NULL ? surface->current.height : 0),
 	};
 }
 

@@ -196,9 +196,13 @@ static void state_write(struct wm *wm) {
 		const char *output = screen != NULL
 			? screen->wlr_output->name : "-";
 		// The box the window's surface has — the group's node, which is the
-		// surface's corner, and what the last configure gave it — and the size
-		// it asked for when it mapped: the two numbers a person needs to see
-		// whether the layout stretched a window or the window kept its own
+		// surface's corner, and what the last configure gave it, or what the
+		// surface itself has when nothing configured it (a window placed at
+		// the size it asked for, which is every window on a floating
+		// workspace) — and the size it asked for when it mapped: the two
+		// numbers a person needs to see whether the layout stretched a window
+		// or the window kept its own
+		struct wlr_box box = drawn_box(client);
 		text_add(&text, "client %d workspace %d output %s %s %s %s "
 			"geom %d,%d %dx%d wanted %dx%d app_id %s title %s\n",
 			client->id, client->workspace, output,
@@ -207,8 +211,7 @@ static void state_write(struct wm *wm) {
 			client->floating || client->rules_wait ? "float" : "tile",
 			wm->focused == client->id ? "focused" : "unfocused",
 			window_state_name(client->state),
-			(int)client->group->node.x, (int)client->group->node.y,
-			client->configured_width, client->configured_height,
+			box.x, box.y, box.width, box.height,
 			client->wanted.width, client->wanted.height,
 			app_id[0] != '\0' ? app_id : "-",
 			title[0] != '\0' ? title : "-");

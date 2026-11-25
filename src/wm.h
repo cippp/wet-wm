@@ -1698,6 +1698,9 @@ void keyboard_create(struct wm *wm, struct wlr_input_device *device);
 void handle_new_input(struct wl_listener *listener, void *data);
 bool wm_input_init(struct wm *wm);
 void place_client(struct wm *wm, struct client *client);
+// The box the window is drawn in now: where its node is and the size it has,
+// the configure's or the surface's when nothing configured it
+struct wlr_box drawn_box(struct client *client);
 void float_box_apply(struct wm *wm, struct client *client);
 // The box the window is drawn in, kept as the float box it comes back to
 void float_box_remember(struct client *client);
