@@ -183,12 +183,17 @@ struct client *grabbable_at(struct wm *wm, double lx, double ly,
 	return client;
 }
 
+static struct output *place_output(struct wm *wm, struct client *client);
+
 /* The box the edge nearest the pointer gives: the half of the usable area on
  * that side, or the quarter when the pointer is near two edges. False when it is
  * near none, which is the drag that snaps nowhere. */
 static bool snap_target(struct wm *wm, struct client *client,
 		struct wlr_box *box) {
-	struct output *output = output_of_client(wm, client);
+	// The screen the pointer is on, not the one the window's corner is still
+	// on: a drag that goes to the other screen is a drag near an edge of *that*
+	// one, and the window must not snap back to the screen it came from
+	struct output *output = place_output(wm, client);
 	if (output == NULL || wm->snap <= 0) {
 		return false;
 	}
@@ -224,7 +229,7 @@ static bool snap_target(struct wm *wm, struct client *client,
  * place_client() does it for a window that is placed rather than dragged. */
 static void snap_box_into_output(struct wm *wm, struct client *client,
 		struct wlr_box *box) {
-	struct output *output = output_of_client(wm, client);
+	struct output *output = place_output(wm, client);
 	if (output == NULL) {
 		return;
 	}
