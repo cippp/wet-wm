@@ -9,13 +9,13 @@ the frames have to come out *identical*, not merely similar.
 The scene: a screen, a window, a second screen. Both screens report `0,0`, both
 frames are the same picture, and a second window is in both of them. Then the
 second screen is switched off and on: the desktop is still there, and the screens
-are on top of each other again. The last part starts with no config file at all,
-where mirroring is the default — a person who just runs the compositor with two
-screens plugged in gets a clone, not an empty second panel.
+are on top of each other again. The last part starts with no config file at all:
+`mirror` is 0 unless a line asks for it, so two screens are two desktops even on
+the first start — a clone is a line somebody wrote, not what a fresh session does.
 
 What it catches: a mirror placed beside the desktop instead of on it (the second
-frame is backdrop), and the default without a file flipped (`0,0` missing, the
-second screen beside the first).
+frame is backdrop), and the default flipped the other way (`0,0` on the second
+screen, so the two frames of a fresh session are the same picture).
 """
 
 import os
@@ -81,6 +81,14 @@ def clients(compositor):
         out.append({"output": fields[5],
                     "geom": (fields[at + 1], fields[at + 2])})
     return out
+
+
+def red_pixels(image):
+    """How much of a capture is the red the window is painted in."""
+    pixels = image["pixels"]
+    return sum(1 for i in range(0, len(pixels), 3)
+               if pixels[i] > 200 and pixels[i + 1] < 60
+               and pixels[i + 2] < 60)
 
 
 def two_screens(compositor):
@@ -172,24 +180,31 @@ def main():
                "`reload` did not put the screens side by side again: %s"
                % output_line(compositor, second))
 
-    # No config file anywhere: a clone is what a person gets
+    # No config file anywhere: the default is a clone off, the screens beside
+    # each other — a fresh session is the desktop a second panel extends
     missing = os.path.join(directory, "there-is-no-config-here")
     os.environ["WET_CONFIG"] = missing
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         first, second = two_screens(compositor)
-        for name in (first, second):
-            expect("at 0,0" in output_line(compositor, name),
-                   "with no config file %s is not mirrored: %s"
-                   % (name, output_line(compositor, name)))
+        expect("at 0,0" in output_line(compositor, first),
+               "with no config file %s is not at the origin: %s"
+               % (first, output_line(compositor, first)))
+        expect("at %d,0" % WIDTH in output_line(compositor, second),
+               "with no config file %s is mirrored: %s"
+               % (second, output_line(compositor, second)))
         compositor.spawn_client("%s --size 300x200 --color ff0000 --title one"
                                 % CLIENT)
         compositor.ok("wait_mapped 1")
         compositor.ok("settle")
-        fx.check_equal(compositor.dump(first), compositor.dump(second),
-                       "the default desktop on two screens")
+        expect(red_pixels(compositor.dump(first)) > 0,
+               "the window is not on the first screen of a session with no"
+               " config file")
+        expect(red_pixels(compositor.dump(second)) == 0,
+               "the window is on the second screen of a session with no config"
+               " file, so the screens are a clone")
 
-    print("mirror: every screen draws the first one's box, with or without a "
-          "config file")
+    print("mirror: every screen draws the first one's box when a line asks "
+          "for it, and the screens extend when none does")
     return 0
 
 

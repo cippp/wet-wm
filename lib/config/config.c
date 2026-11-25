@@ -204,11 +204,15 @@ static const struct key keys[] = {
 	// a title bar there is something else to drag it by. -1 is `border`'s width
 	{ "float_border", KEY_INT, offsetof(struct config, float_border), 0, -1, 64,
 			-1, 0, "float_border = <px 0..64, -1 for border>", false, true },
+	// Clone mode: off, because two screens beside each other is what a second
+	// panel is for, and a desktop that changes shape because the file is not
+	// there yet would be a surprise at the first start. `mirror = 1` is the
+	// line that asks for it
+	{ "mirror", KEY_BOOL, offsetof(struct config, mirror), 0, 0,
+			1, 0, 0, "mirror = <0|1>", false, true },
 	// dwl's default, and the reason the option exists: the only tiled window
 	// on an output is the desktop, and a frame around the desktop is a frame
 	// around the screen. `smart_border = 0` keeps the border there
-	{ "mirror", KEY_BOOL, offsetof(struct config, mirror), 0, 0,
-			1, 1, 0, "mirror = <0|1>", false, true },
 	{ "smart_border", KEY_BOOL, offsetof(struct config, smart_border), 0, 0,
 			1, 1, 0, "smart_border = <0|1>", false, true },
 	// The layout the file starts in; a workspace without a line of its own
@@ -2130,20 +2134,15 @@ bool config_parse_location(const struct config_location *location,
 	}
 	if (location->inline_text) {
 		// `WET_CONFIG` on one line: a `;` ends an entry, which is the whole
-		// difference from the file form. A source's word is the desktop it
-		// describes, so mirroring is off unless the source asks for it
-		config->mirror = false;
+		// difference from the file form
 		struct parse_state state = { .config = config, .warnings = warnings };
 		return conf_parse_text(location->text, true, config_entry_apply,
 				&state, err, errlen);
 	}
-	// A file that is not there is the defaults, and the defaults are a session
-	// with no config: every screen shows the same desktop, which is what a person
-	// starting the compositor with no file anywhere expects of two screens
+	// A file that is not there is the defaults, not an error
 	if (access(location->text, R_OK) != 0) {
 		return true;
 	}
-	config->mirror = false;
 	return config_parse(location->text, config, err, errlen, warnings);
 }
 
