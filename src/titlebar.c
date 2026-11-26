@@ -223,8 +223,8 @@ static void titlebar_sweep_build(struct client *client) {
 	}
 	// White at 30%, in the colours the scene rects take: premultiplied, as
 	// `color_rgba()` hands them over, or the band is a white slab rather than a
-	// light over the bar
-	const float light[4] = { 0.30f, 0.30f, 0.30f, 0.30f };
+	// light over the bar. The same colour the launcher's sweep uses
+	const float light[4] = SWEEP_BAND_COLOUR;
 	client->titlebar_sweep = wlr_scene_rect_create(client->group, 0, 0, light);
 	if (client->titlebar_sweep != NULL) {
 		wlr_scene_node_set_enabled(&client->titlebar_sweep->node, false);

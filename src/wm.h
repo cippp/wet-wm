@@ -1342,6 +1342,11 @@ void client_titlebar_sweep(struct client *client);
 // Every band that is still moving, on the animation clock: the caller keeps
 // drawing frames while this says true
 bool titlebar_sweep_update(struct wm *wm);
+// The colour a sweep's band is drawn with, in the form the scene rects take:
+// white at 30%, premultiplied. A plain `{ 1, 1, 1, 0.30 }` is not a light over
+// the plate, it is a white slab on top of it, because the scene blends what it
+// is given as premultiplied already
+#define SWEEP_BAND_COLOUR { 0.30f, 0.30f, 0.30f, 0.30f }
 enum titlebar_part titlebar_at(struct wm *wm, double lx, double ly,
 		struct client **client);
 struct client *client_group_at(struct wm *wm, struct wlr_scene_node *node);

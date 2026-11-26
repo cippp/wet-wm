@@ -885,7 +885,7 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 	}
 	// Last, so it is above the plate and the icons, and disabled: the light is
 	// a sweep the focus starts, and a bar nobody has moved the focus on is dark
-	const float light[4] = { 1.0f, 1.0f, 1.0f, 0.30f };
+	const float light[4] = SWEEP_BAND_COLOUR;
 	output->bar_sweep = wlr_scene_rect_create(tree, 0, 0, light);
 	if (output->bar_sweep == NULL) {
 		bar_output_remove(output);

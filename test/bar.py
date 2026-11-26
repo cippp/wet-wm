@@ -545,7 +545,10 @@ def focus_sweep(compositor):
     the summon strip so the bar is over the window: the focus goes to no window at
     t=3000, and at half of the sweep the band is a third of the plate long and in
     the middle of it — the plate's row above the icon is lit there and plate at
-    its left end, and dark again once the clock is past the sweep.
+    its left end, and dark again once the clock is past the sweep. The light is
+    a white at 30%, premultiplied, so the lit plate is the plate lifted towards
+    white by that much and not white: the band is a light, and the colour it is
+    drawn with is the same one a window's bar uses.
     """
     compositor.ok("spawn_client %s --size 300x200 --color 0000ff" % CLIENT)
     compositor.ok("wait_mapped 1")
@@ -564,6 +567,10 @@ def focus_sweep(compositor):
     if lit == PLATE:
         raise fx.ScenarioError("the sweep left the plate dark at its middle: %s"
                                % (lit,))
+    fx.check_pixel(frame, WIDTH // 2, row, "the band is white at 30%",
+                   want=(int(0.7 * PLATE[0] + 0.3 * 255),
+                         int(0.7 * PLATE[1] + 0.3 * 255),
+                         int(0.7 * PLATE[2] + 0.3 * 255)))
     fx.check_pixel(frame, WIDTH // 2 - 12, row,
                    "and the band is a third of the plate, not the plate",
                    want=PLATE)
