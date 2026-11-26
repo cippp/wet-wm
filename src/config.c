@@ -21,6 +21,7 @@
 
 #include "wm.h"
 #include "bar.h"
+#include "modules.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -310,6 +311,8 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// The launcher bar: the names are files, so they are resolved here and not
 	// in the parse, and a list that changed is a new bar on every screen
 	bar_start(wm);
+	// ...and the clocks of its modules, after the bar they draw on exists
+	modules_start(wm);
 	// The names, the bindings, the rules and the effects: `settings` says all of
 	// it, and a reload is exactly when a person looks
 	runtime_changed(wm);

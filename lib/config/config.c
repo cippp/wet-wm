@@ -78,6 +78,9 @@ enum key_type {
 	// files, and resolving them is the WM's job at startup — the parse only
 	// splits the line
 	KEY_BAR_LIST,
+	// `module`: a name, an interval in ms and the command the bar runs on that
+	// clock — the command is the rest of the line, because it is a shell line
+	KEY_MODULE,
 	// `bottom`, `top`, `left` or `right`: the edge the bar is drawn on
 	KEY_BAR_EDGE,
 	// `bar_place`: the edge, the px of screen edge that summon it, and how much
@@ -297,6 +300,12 @@ static const struct key keys[] = {
 	// nothing else, which is what it did before this line existed
 	{ "bar_glow", KEY_INT, offsetof(struct config, bar_glow), 0, 0, 1000, 0, 0,
 			"bar_glow = <ms 0..1000>", false, true },
+	// The bar's modules: a command run on a clock, its last line of output
+	// drawn in a slot of the bar. The line is a shell line and not a program
+	// plus arguments — a module that needs a pipeline is the same kind of line
+	// a binding is — and the interval is the slot's own clock
+	{ "module", KEY_MODULE, offsetof(struct config, module), 0, 0, 0, 0, 0,
+			"module = <name> <ms 100..600000> <command>", false, true },
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
 			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
 			"cursor_theme = <name, a word>", false, true },
@@ -591,6 +600,7 @@ void config_defaults(struct config *config) {
 		case KEY_RADIUS:
 		case KEY_ANIMATIONS:
 		case KEY_BAR_LIST:
+		case KEY_MODULE:
 		case KEY_BIND:
 		case KEY_EXEC:
 		case KEY_MONITOR:
@@ -1545,6 +1555,72 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		list->count = count;
 		return true;
 	}
+	case KEY_MODULE: {
+		struct bar_module_list *list =
+			(struct bar_module_list *)(base + key->offset);
+		// Three parts, and the third is the rest of the line: a name and an
+		// interval are words, the command is not. A line with nothing after
+		// the `=` is the list cleared, which is how a file that inherited
+		// modules from an include has none
+		const char *word = value;
+		while (*word == ' ' || *word == '\t') {
+			word++;
+		}
+		if (*word == '\0') {
+			list->count = 0;
+			return true;
+		}
+		const char *end = word;
+		while (*end != '\0' && *end != ' ' && *end != '\t') {
+			end++;
+		}
+		size_t length = (size_t)(end - word);
+		if (length >= BAR_MODULE_NAME_MAX) {
+			snprintf(err, errlen, "a module name is at most %d characters",
+					BAR_MODULE_NAME_MAX - 1);
+			return false;
+		}
+		if (list->count >= BAR_MODULES) {
+			snprintf(err, errlen, "the bar holds at most %d modules",
+					BAR_MODULES);
+			return false;
+		}
+		char name[BAR_MODULE_NAME_MAX];
+		memcpy(name, word, length);
+		name[length] = '\0';
+		const char *number = end;
+		while (*number == ' ' || *number == '\t') {
+			number++;
+		}
+		char *after = NULL;
+		long interval = strtol(number, &after, 10);
+		if (after == number || interval < BAR_MODULE_MS_MIN
+				|| interval > BAR_MODULE_MS_MAX) {
+			snprintf(err, errlen, "module %s: the interval is ms %d..%d",
+					name, BAR_MODULE_MS_MIN, BAR_MODULE_MS_MAX);
+			return false;
+		}
+		const char *command = after;
+		while (*command == ' ' || *command == '\t') {
+			command++;
+		}
+		if (*command == '\0') {
+			snprintf(err, errlen, "module %s: no command after the interval",
+					name);
+			return false;
+		}
+		if (strlen(command) >= BAR_MODULE_COMMAND_MAX) {
+			snprintf(err, errlen, "module %s: the command is at most %d characters",
+					name, BAR_MODULE_COMMAND_MAX - 1);
+			return false;
+		}
+		struct bar_module *module = &list->entry[list->count];
+		snprintf(module->name, sizeof(module->name), "%s", name);
+		module->interval = (int)interval;
+		snprintf(module->command, sizeof(module->command), "%s", command);
+		list->count++;
+		return true;
+	}
 	case KEY_BAR_EDGE: {
 		enum bar_position position;
 		if (!bar_position_from_name(value, &position)) {
@@ -2346,6 +2422,18 @@ void config_dump(const struct config *config,
 				fprintf(out, " %s", config->bar.name[b]);
 			}
 			fprintf(out, "\n");
+			break;
+		case KEY_MODULE:
+			if (config->module.count == 0) {
+				break;
+			}
+			dump_origin(out, config, key);
+			for (int m = 0; m < config->module.count; m++) {
+				fprintf(out, "module = %s %d %s\n",
+					config->module.entry[m].name,
+					config->module.entry[m].interval,
+					config->module.entry[m].command);
+			}
 			break;
 		case KEY_FRAME:
 			dump_origin(out, config, key);

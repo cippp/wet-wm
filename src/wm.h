@@ -95,6 +95,7 @@
 #define PERF_TIMERS 4
 
 struct wm;
+struct modules;
 struct layer_surface;
 
 struct perf_timer {
@@ -137,6 +138,9 @@ struct output {
 	// A square under a name whose picture the theme does not have: the place
 	// to press, drawn where the icon would be. NULL for a name with a picture
 	struct wlr_scene_rect *bar_slot[BAR_ENTRIES];
+	// One line of text per module, after the icons. NULL while a module has
+	// nothing to show, which is a slot that draws nothing
+	struct wlr_scene_buffer *bar_module[BAR_MODULES];
 
 	// Switched off by `monitor <name> off` or by the config: out of the layout
 	// and out of the scene, so nothing is drawn on it and the pointer cannot
@@ -618,6 +622,9 @@ struct wm {
 	struct output_management output_management;
 	struct system_bell system_bell;
 	struct control *control;
+	// The bar's command modules: their timers, their children and the lines
+	// they last printed. NULL when the config names none
+	struct modules *modules;
 
 	// A session: a compositor with input and outputs of its own, not the fixture a
 	// scenario drives. The tests leave all of this NULL and off, so nothing here
@@ -811,6 +818,10 @@ struct wm {
 		double sweep;
 		int64_t sweep_since;
 		bool sweeping;
+		// The module slots' pictures, one per module, shared by every output:
+		// the same line drawn once and sampled by each screen's node. NULL is
+		// a slot with nothing to show
+		struct wlr_buffer *module_image[BAR_MODULES];
 		double placed_x, placed_y;
 		bool placed;
 	} bar;

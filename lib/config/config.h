@@ -103,6 +103,30 @@ struct bar_list {
 	char name[BAR_ENTRIES][BAR_NAME_MAX];
 };
 
+/* The bar's modules: commands it runs on a clock, the last line of each printed
+ * in its own slot. A module is a name (the slot's, for the log and the dump), an
+ * interval in ms, and the rest of the line as the command — `/bin/sh -c` takes
+ * it, so a pipeline or a flag is the same line a shell would run */
+#define BAR_MODULES 8
+#define BAR_MODULE_NAME_MAX 32
+#define BAR_MODULE_COMMAND_MAX 256
+/* The shortest and longest interval a line can ask for: 100 ms is the fastest a
+ * bar can ask a command and still be a bar, and ten minutes is long enough for
+ * anything a person would want on screen */
+#define BAR_MODULE_MS_MIN 100
+#define BAR_MODULE_MS_MAX 600000
+
+struct bar_module {
+	char name[BAR_MODULE_NAME_MAX];
+	int interval;
+	char command[BAR_MODULE_COMMAND_MAX];
+};
+
+struct bar_module_list {
+	int count;
+	struct bar_module entry[BAR_MODULES];
+};
+
 /* What the ring around a window goes around, and the two answers are two
  * different clients' shapes. `extents` is everything the client paints: a window
  * that draws its own title bar in subsurfaces above its buffer (foot, and every
@@ -258,7 +282,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 72
+#define CONFIG_KEY_MAX 73
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -409,6 +433,10 @@ struct config {
 	// icons, no work), the size of a resting icon in px, and the edge it is
 	// drawn on. The names are resolved through `lib/desktop` when the WM starts
 	struct bar_list bar;
+	// The commands the bar runs on a clock, in the slots after the icons.
+	// Nothing here is drawn on a bar at a left or right edge: a line of text
+	// does not fit across a plate `icon_size` thick
+	struct bar_module_list module;
 	int icon_size;
 	enum bar_position bar_position;
 	// The plate's colour, `#RRGGBBAA`. A launcher sits over a window, so it is

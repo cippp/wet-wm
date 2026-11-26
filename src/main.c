@@ -5,6 +5,7 @@
  */
 #include "wm.h"
 
+#include "modules.h"
 #include "protocols/protocols.h"
 
 /* Destroys whatever exists, in the order wlroots wants: no listener may be left
@@ -76,6 +77,8 @@ void wm_fini(struct wm *wm) {
 	// Before the scene goes, which is what its tree and its timer belong to
 	notify_fini(wm);
 	sound_fini(wm);
+	// The bar's clocks and the children they started go before the loop does
+	modules_finish(wm);
 	control_destroy(wm->control);
 	if (wm->cursor_mgr != NULL) {
 		wlr_xcursor_manager_destroy(wm->cursor_mgr);
