@@ -186,6 +186,15 @@ titlebar = float
 # titlebar_close_color = #c05050
 # titlebar_max_color = #4f9d5a
 
+# A band of light across the bar when its window arrives and when it takes the
+# focus, in ms, default 0 (off). White at 30%, a third of the bar long, running
+# from one end of it to the other: the bar's answer to a focus, and the answer an
+# appearance needs — a bar has no height to animate, and one that grew into place
+# would be a configure of the client on every frame, with the text and the
+# buttons floating over the window while it did. It is the launcher's
+# `bar_focus_sweep` over a window's bar, and 0 builds no node at all.
+# titlebar_sweep = 180
+
 # The launcher bar: a strip at one edge of the screen with an icon per name, and
 # a click on an icon starts it. A name is a `.desktop` file the desktop installs
 # — `firefox` is `firefox.desktop` under `applications/` in the XDG data

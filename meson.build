@@ -259,7 +259,8 @@ if test_client != ''
 		'default_binds', 'shadow_options', 'send_follow', 'send_tile', 'new_window',
 		'float_close', 'cursor_surface', 'state_maximize',
 		'input', 'monitor_description', 'monitor_position', 'placement',
-		'titlebar', 'bar', 'bar_glow', 'bar_off_output', 'opacity', 'theater',
+		'titlebar', 'titlebar_sweep', 'bar', 'bar_glow', 'bar_off_output',
+		'opacity', 'theater',
 		'fullscreen_chrome', 'workspace_return',
 		'float_box', 'float_mix', 'tile_from_float', 'grid', 'deck', 'subsurface_radius', 'drag_tiling', 'drag_bar', 'drag_snap_output', 'pointer_screen',
 		'sloppy_focus']

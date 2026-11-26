@@ -184,6 +184,13 @@ void client_clear_effects(struct client *client) {
 		wlr_scene_node_destroy(&client->titlebar_text_node->node);
 		client->titlebar_text_node = NULL;
 	}
+	// The sweep's node goes with the bar it was made for. The sweep itself is
+	// not the node's: a window that is moved or resized while its bar is lit
+	// keeps the light running, on the bar it is rebuilt with
+	if (client->titlebar_sweep != NULL) {
+		wlr_scene_node_destroy(&client->titlebar_sweep->node);
+		client->titlebar_sweep = NULL;
+	}
 	client->titlebar_title_width = 0;
 	if (client->blur != NULL) {
 		wlr_scene_node_destroy(&client->blur->node);

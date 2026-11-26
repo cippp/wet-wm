@@ -14,6 +14,9 @@
 
 #include "text.h"
 
+static void titlebar_sweep_build(struct client *client);
+static void titlebar_sweep_place(struct client *client);
+
 /* The air above and below the line, and the inset of the buttons from the bar's
  * edges. The bar's height is the font's line plus twice this, unless the file
  * names a height of its own */
@@ -203,6 +206,102 @@ static void titlebar_place_buttons(struct client *client, struct wlr_box box) {
 
 /* Called with the rest of the decorations, once the window's box is known: the
  * nodes are the bar's whole self, so a resize is the bar rebuilt */
+
+/* The band of light a bar answers the focus with: one rect in the window's own
+ * group, disabled between sweeps, moved along the bar and put away at the end.
+ * It is the title bar's version of `bar_focus_sweep` — the bar of a window that
+ * arrives or takes the keyboard says so with light rather than with a height,
+ * which above a window would be a layout change on every frame. The band is a
+ * third of the bar long and travels from one end of it to the other, and no
+ * further: a scene rect is not clipped to the bar, so a band that started off it
+ * would light the frame beside it for the first frames */
+#define TITLEBAR_SWEEP_SHARE 3
+
+static void titlebar_sweep_build(struct client *client) {
+	if (client->wm->config.titlebar_sweep <= 0) {
+		return;
+	}
+	// White at 30%, in the colours the scene rects take: premultiplied, as
+	// `color_rgba()` hands them over, or the band is a white slab rather than a
+	// light over the bar
+	const float light[4] = { 0.30f, 0.30f, 0.30f, 0.30f };
+	client->titlebar_sweep = wlr_scene_rect_create(client->group, 0, 0, light);
+	if (client->titlebar_sweep != NULL) {
+		wlr_scene_node_set_enabled(&client->titlebar_sweep->node, false);
+	}
+}
+
+static void titlebar_sweep_place(struct client *client) {
+	struct wlr_scene_rect *band = client->titlebar_sweep;
+	if (band == NULL) {
+		return;
+	}
+	int height = client_titlebar(client);
+	bool on = client->titlebar_sweep_running && height > 0
+		&& client->wm->config.titlebar_sweep > 0;
+	wlr_scene_node_set_enabled(&band->node, on);
+	if (!on) {
+		return;
+	}
+	struct wlr_box box = titlebar_box(client, height);
+	int width = box.width / TITLEBAR_SWEEP_SHARE;
+	if (width < 1) {
+		width = 1;
+	}
+	int travel = box.width - width;
+	if (travel < 0) {
+		travel = 0;
+	}
+	int offset = (int)(client->titlebar_sweep_progress * travel + 0.5);
+	wlr_scene_rect_set_size(band, width, box.height);
+	wlr_scene_node_set_position(&band->node, box.x + offset, box.y);
+}
+
+/* The window arrived, or it took the focus: the band runs. A clock that does not
+ * move is the scenario's, and the frames there are named ones */
+void client_titlebar_sweep(struct client *client) {
+	struct wm *wm = client->wm;
+	if (wm->config.titlebar_sweep <= 0 || client->titlebar_sweep == NULL
+			|| client_titlebar(client) <= 0) {
+		return;
+	}
+	client->titlebar_sweep_running = true;
+	client->titlebar_sweep_start_ms = animation_now(wm);
+	client->titlebar_sweep_progress = 0.0f;
+	// Placing the band is also what damages the frame it appears in
+	titlebar_sweep_place(client);
+}
+
+bool titlebar_sweep_update(struct wm *wm) {
+	const int64_t now = animation_now(wm);
+	bool running = false;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client->titlebar_sweep_running) {
+			continue;
+		}
+		int ms = wm->config.titlebar_sweep;
+		float progress = 1.0f;
+		if (ms > 0) {
+			progress = (float)(now - client->titlebar_sweep_start_ms)
+				/ (float)ms;
+		}
+		if (progress < 0.0f) {
+			progress = 0.0f;
+		}
+		if (progress >= 1.0f) {
+			client->titlebar_sweep_running = false;
+			client->titlebar_sweep_progress = 1.0f;
+			titlebar_sweep_place(client);
+			continue;
+		}
+		client->titlebar_sweep_progress = progress;
+		titlebar_sweep_place(client);
+		running = true;
+	}
+	return running;
+}
+
 void client_titlebar_build(struct client *client) {
 	int height = client_titlebar(client);
 	struct wm *wm = client->wm;
@@ -264,6 +363,10 @@ void client_titlebar_build(struct client *client) {
 	if (client->titlebar_text_node != NULL) {
 		wlr_scene_node_raise_to_top(&client->titlebar_text_node->node);
 	}
+	// ...and the sweep above all of it: the light falls on the bar, it does not
+	// come from under the letters
+	titlebar_sweep_build(client);
+	titlebar_sweep_place(client);
 }
 
 /* The bar's box changed and nothing else about it did, which during a slide is
@@ -309,6 +412,12 @@ void client_titlebar_focus(struct client *client) {
 	// `opacity_effects`) changes on the bar in the same pass
 	client_paint_titlebar(client);
 	titlebar_draw_text(client, false);
+	// A bar that took the focus says it with the light as well: the window
+	// arriving and the window coming to the front are the same answer, and
+	// `client_apply_focus()` is the one path both go through
+	if (client->wm->focused == client->id) {
+		client_titlebar_sweep(client);
+	}
 }
 
 /* The window renamed itself */

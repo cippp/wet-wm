@@ -383,6 +383,10 @@ struct config {
 	int titlebar_height;
 	uint32_t titlebar_close_color;
 	uint32_t titlebar_max_color;
+	// A band of light across the bar when its window arrives and when it takes
+	// the focus, in ms: 0 is a bar that says nothing with light, which is what
+	// it did before
+	int titlebar_sweep;
 	// The pointer: the theme's name (empty is the system's) and its size in px
 	char cursor_theme[CURSOR_THEME];
 	int cursor_size;

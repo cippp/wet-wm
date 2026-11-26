@@ -560,8 +560,11 @@ bool animation_update(struct wm *wm) {
 	// The windows on their way to a new box: no renderer pass needed, the scene
 	// draws them where they are told
 	const bool sliding = client_animation_update(wm);
+	// The light a title bar answers a focus with is a rect moved along the bar,
+	// so it needs neither pass either
+	const bool sweeping = titlebar_sweep_update(wm);
 	if (!wm->animation_supported) {
-		return quiet || ring || sliding;
+		return quiet || ring || sliding || sweeping;
 	}
 
 	const int64_t now = animation_now(wm);
@@ -629,7 +632,7 @@ bool animation_update(struct wm *wm) {
 		animation_set_slot(wm, fading->node, true, &parameters);
 		running = true;
 	}
-	return running || quiet || sliding;
+	return running || quiet || sliding || sweeping;
 }
 
 /*

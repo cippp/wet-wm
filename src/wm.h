@@ -382,6 +382,13 @@ struct client {
 	// Which button the pointer is on (0 close, 1 max, -1 neither): the one it
 	// is on shows its colour, the other stays at rest
 	int titlebar_hover;
+	// The band of light `titlebar_sweep` starts: a rect over the bar, disabled
+	// between sweeps, and where the sweep is in it — 0 at the left end and 1 at
+	// the other. Nothing here is read unless `titlebar_sweep_running` is set
+	struct wlr_scene_rect *titlebar_sweep;
+	bool titlebar_sweep_running;
+	int64_t titlebar_sweep_start_ms;
+	float titlebar_sweep_progress;
 
 	bool mapped;
 	unsigned commit_count;
@@ -1326,6 +1333,12 @@ void client_titlebar_resize(struct client *client);
 void client_titlebar_update(struct client *client);
 void titlebar_hover_update(struct wm *wm, double lx, double ly);
 void client_titlebar_focus(struct client *client);
+// The band of light `titlebar_sweep` starts, from the bar's left end: the window
+// arriving and the window taking the focus are the same answer
+void client_titlebar_sweep(struct client *client);
+// Every band that is still moving, on the animation clock: the caller keeps
+// drawing frames while this says true
+bool titlebar_sweep_update(struct wm *wm);
 enum titlebar_part titlebar_at(struct wm *wm, double lx, double ly,
 		struct client **client);
 struct client *client_group_at(struct wm *wm, struct wlr_scene_node *node);

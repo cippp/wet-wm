@@ -249,6 +249,13 @@ static const struct key keys[] = {
 	{ "titlebar_max_color", KEY_COLOR,
 			offsetof(struct config, titlebar_max_color), 0, 0, 0,
 			0xff4f9d5a, 0, "titlebar_max_color = <#RRGGBB[AA]>", false, true },
+	// The bar answering the focus, in the bar's own terms: one band of light
+	// running from one end of it to the other, which is what says the window
+	// arrived or took the keyboard without a height to animate. One rect per
+	// window, disabled between sweeps, so a bar at rest draws nothing for it.
+	// 0 is a bar that says it with its colour alone, which is what it did
+	{ "titlebar_sweep", KEY_INT, offsetof(struct config, titlebar_sweep), 0, 0,
+			1000, 0, 0, "titlebar_sweep = <ms 0..1000>", false, true },
 	// The launcher bar: the names it shows (no line is no bar), the size of a
 	// resting icon, and the edge it stands on. The names are `.desktop` ids, so a
 	// bar is `bar = firefox kitty gimp caja`, and the pictures come from the theme
