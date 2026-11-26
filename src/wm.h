@@ -142,10 +142,6 @@ struct output {
 	// and out of the scene, so nothing is drawn on it and the pointer cannot
 	// reach it, and still here — `on` puts it back in its place in the order
 	bool off;
-	// `mirror`: this screen is placed on the first one and draws its box (clone
-	// mode). It has no backdrop, no cached blur and no bar of its own — they
-	// would be the same pixels twice — and its windows are the first one's
-	bool mirror;
 
 	// A place a client gave the screen (wlr-output-management's `--pos`): the
 	// order places the other screens around this one instead of moving it. A
@@ -1715,10 +1711,10 @@ void client_join_layout(struct wm *wm, struct client *client);
  * is moved, so that a menu is never left where the window used to be */
 void client_set_position(struct client *client, int x, int y);
 struct output *output_of_client(struct wm *wm, struct client *client);
-/* The screen that draws the desktop when screens are mirrored: the first one in
- * the order (leftmost), which is the one a mirror is placed on. NULL when every
- * screen is off */
-struct output *primary_output(struct wm *wm);
+/* The screen a new window is born on: the pointer's, a dialog's parent's. The
+ * tile itself comes from the layout; this only moves the corner into the box of
+ * the screen the layout then reads the window's output from */
+void client_open_on_pointer_screen(struct wm *wm, struct client *client);
 /* One window, given its tile: the configure and the node, for the layouts under
  * src/layout/ — the one place a box becomes a window on screen */
 void client_place_tile(struct wm *wm, struct client *client,
@@ -1773,9 +1769,6 @@ bool blur_cache_set(struct wm *wm, bool enable);
 // The backdrop and the cached blur were cut for the box the output had; an
 // output that changed size asks for them again
 void output_effects_resized(struct wm *wm, struct output *output);
-/* The screens placed again after `mirror` changed: on the first one's box, or
- * beside it, with the bar and the backdrop where they belong */
-void outputs_mirror_apply(struct wm *wm);
 
 /* runtime.c */
 /* The directory, the first write and the watch on the settings file: after the

@@ -1616,6 +1616,26 @@ static struct output *place_output(struct wm *wm, struct client *client) {
 	return first_output(wm);
 }
 
+/* The screen a window that has just mapped is born on: the one the pointer is
+ * over — dwl's selmon, because the screen a person is looking at is the one they
+ * started the program on — or its parent's for a dialog. The layout reads a
+ * window's screen from its corner, so this is a move into that screen's box and
+ * nothing more: the tile it is given comes after it, from the same place. Called
+ * in both modes, so the fixture a scenario drives answers the way a session
+ * does. */
+void client_open_on_pointer_screen(struct wm *wm, struct client *client) {
+	struct output *output = place_output(wm, client);
+	if (output == NULL) {
+		return;
+	}
+	struct wlr_box box;
+	wlr_output_layout_get_box(wm->output_layout, output->wlr_output, &box);
+	if (box.width <= 0 || box.height <= 0) {
+		return;
+	}
+	client_set_position(client, box.x, box.y);
+}
+
 /* The area a floating window is placed in: the output's usable box, so a panel
  * is not a place for a window to hide, and the whole layout when the output has
  * not said what it reserves yet. */
@@ -1945,16 +1965,6 @@ void client_set_position(struct client *client, int x, int y) {
 	foreign_toplevel_sync_output(client);
 }
 
-struct output *primary_output(struct wm *wm) {
-	struct output *output;
-	wl_list_for_each_reverse(output, &wm->outputs, link) {
-		if (!output->off) {
-			return output;
-		}
-	}
-	return NULL;
-}
-
 /* The output a window belongs to: the one its top-left corner is on, which is
  * where the layout put it. The corner and not the middle of the box, because the
  * box can be one configure behind the position: a window that is being told it
@@ -1975,10 +1985,7 @@ struct output *output_of_client(struct wm *wm, struct client *client) {
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (output->wlr_output == wlr_output) {
-			// Two screens on the same box answer with one: the one that draws
-			// the desktop, so a window has a single output in `state` and in
-			// everything that asks this
-			return output->mirror ? primary_output(wm) : output;
+			return output;
 		}
 	}
 	// Nothing on the layout: the first output that is drawing, because an

@@ -369,9 +369,19 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	// on, which is the one thing a workspace is supposed to prevent
 	wlr_scene_node_set_enabled(&client->group->node,
 		client_visible(client->wm, client));
-	if (client->wm->wm_mode && !client->placed && !client->rules_wait) {
+	if (!client->placed && !client->rules_wait) {
 		client->placed = true;
-		place_client(client->wm, client);
+		// The screen the window is born on: the pointer's, which is dwl's
+		// selmon — a tiled window is moved onto it, and the layout hands out
+		// the tile from there. A float gets its whole box on that screen, and
+		// only a session has one to give it (the fixture keeps the corner it
+		// has always had, and a float is placed when it leaves the layout)
+		if (!client->floating) {
+			client_open_on_pointer_screen(client->wm, client);
+		}
+		if (client->wm->wm_mode) {
+			place_client(client->wm, client);
+		}
 	}
 	// A tiled window takes its place in the layout, and the others make room:
 	// the cascade is only where an unplaced window would land

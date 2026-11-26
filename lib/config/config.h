@@ -302,10 +302,6 @@ struct rule {
 };
 
 struct config {
-	// Every screen shows the same desktop (clone mode): the screens are placed
-	// on top of the first one instead of beside it. On by default only when no
-	// config source was found, so a file keeps the desktop it describes
-	bool mirror;
 	int gaps;
 	int out_gaps;
 	int snap;

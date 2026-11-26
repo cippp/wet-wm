@@ -1381,8 +1381,7 @@ void output_effects_resized(struct wm *wm, struct output *output) {
 		wlr_scene_node_destroy(&output->blur_cache->node);
 		output->blur_cache = NULL;
 	}
-	// A screen that is a whole desktop again gets the cache it had when it was
-	// the one drawing, and a screen that became a mirror keeps none
+	// The cache, made again for the box the screen has now
 	if (!wm->blur_cache) {
 		return;
 	}

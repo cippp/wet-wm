@@ -40,14 +40,6 @@ out_gaps = 0
 # How near an edge a dragged window has to be released to take that half (or,
 # near two edges, that quarter). 0 is off, and the default.
 snap = 0
-# Every screen showing the same desktop (clone mode): the screens are placed on
-# the first one's box instead of beside it, so the desktop is one screen wide and
-# both panels draw it. The extra screens have no bar, backdrop or cached blur of
-# their own — those are the first screen's, and drawing them twice would be the
-# same pixels twice. 0 is the default: two panels beside each other is what a
-# second panel is for, and a clone is a line you write when you want one.
-mirror = 0
-
 # How long the compositor's own message stays on screen, in milliseconds: a
 # config that does not parse says which line, in a plate at the top of the
 # screen. 0 is the effect off — the message is a log line and nothing is drawn.
