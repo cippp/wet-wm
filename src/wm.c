@@ -404,14 +404,61 @@ static void start_drag(struct wm *wm, struct client *client, struct wlr_box geo,
 		button);
 }
 
-/* dwl's moveresize(): Super and the left button drags the window, Super and the
- * right one resizes it. The window leaves the layout on the first press, as
- * dwl's setfloating() does, or the next arrange would put it back. */
+/* Whether a window is one `alt` and the right button moves the split of: a
+ * tiled window in a layout that has a line to move. `tile` and `deck` draw the
+ * master column at `mfact` and the rest beside it; `grid` and `monocle` have no
+ * such line, so a press on their windows leaves them where the layout put them
+ * rather than taking them out of it, which is the surprise this answers */
+static bool split_draggable(struct wm *wm, struct client *client) {
+	if (client->floating || client->rules_wait || !client->mapped
+			|| client->state != WINDOW_NORMAL || !client_visible(wm, client)) {
+		return false;
+	}
+	enum layout layout = current_workspace(wm)->layout;
+	return layout == LAYOUT_TILE || layout == LAYOUT_DECK;
+}
+
+/* The split, under the pointer: the fraction of the layout's width the master
+ * column takes, clamped where `setmfact()` clamps it — a column of nothing is a
+ * window nobody can see, and all of it leaves the stack no width at all */
+static void split_motion(struct wm *wm, double lx) {
+	struct output *output = output_of_client(wm, wm->grabbed);
+	if (output == NULL) {
+		return;
+	}
+	struct wlr_box box = layout_box(wm, output);
+	if (box.width <= 0) {
+		return;
+	}
+	float mfact = (float)((lx - box.x) / box.width);
+	if (mfact < 0.10f) {
+		mfact = 0.10f;
+	}
+	if (mfact > 0.90f) {
+		mfact = 0.90f;
+	}
+	struct workspace *workspace = current_workspace(wm);
+	if (mfact == workspace->mfact) {
+		return;
+	}
+	workspace->mfact = mfact;
+	arrange(wm);
+}
+
 void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
 	struct wlr_box geo;
 	struct client *client = grabbable_at(wm, wm->pointer_x, wm->pointer_y,
 		&geo);
 	if (client == NULL || geo.width <= 0 || geo.height <= 0) {
+		return;
+	}
+	// A tiled window is resized by the layout, not by its own edges: the press
+	// asks for the split, and the window stays in its tile
+	if (mode == CURSOR_RESIZE && split_draggable(wm, client)) {
+		wm->grabbed = client;
+		wm->cursor_mode = CURSOR_MFACT;
+		wlr_log(WLR_DEBUG, "wet: client %d moving the split (%u)",
+			client->id, button);
 		return;
 	}
 	bool left = mode == CURSOR_RESIZE
@@ -658,6 +705,13 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 		wm->cursor_mode = CURSOR_PASSTHROUGH;
 		return;
 	}
+	// The split a tiled window was resized with: the line follows the pointer,
+	// and the window stays where the layout puts it
+	if (wm->cursor_mode == CURSOR_MFACT) {
+		split_motion(wm, lx);
+		return;
+	}
+
 	int dx = (int)lx - wm->grab_x;
 	int dy = (int)ly - wm->grab_y;
 

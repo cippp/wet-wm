@@ -499,6 +499,9 @@ enum cursor_mode {
 	CURSOR_PASSTHROUGH,
 	CURSOR_MOVE,
 	CURSOR_RESIZE,
+	// A resize of a tiled window, which is the split between the master column
+	// and the stack moving rather than the window's own edges
+	CURSOR_MFACT,
 };
 
 /* What a workspace keeps for itself: the layout it is in, the master column's
