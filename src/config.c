@@ -146,6 +146,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// nothing to apply here: the next wheel turn is the next answer
 	wm->scroll_speed = config->scroll_speed;
 	wm->focus_on_scroll = config->focus_on_scroll;
+	wm->sloppy_focus = config->sloppy_focus;
 	wm->gradient = config->gradient;
 	wm->gradient_angle = config->gradient_angle;
 	wm->gradient_from = config->gradient_from;

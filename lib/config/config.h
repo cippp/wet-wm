@@ -398,6 +398,9 @@ struct config {
 	// Whether a scroll over a window gives it the focus, as a click does. Off:
 	// the pointer moving is not a decision about what has the keyboard
 	bool focus_on_scroll;
+	// Whether a window takes the focus when the pointer enters it, without a
+	// click (dwl's `sloppyfocus`). Off: the focus is what a click decides
+	bool sloppy_focus;
 	// The launcher bar: the names it shows (empty is no bar — no plate, no
 	// icons, no work), the size of a resting icon in px, and the edge it is
 	// drawn on. The names are resolved through `lib/desktop` when the WM starts

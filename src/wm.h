@@ -633,6 +633,9 @@ struct wm {
 	float scroll_speed;
 	// Whether a scroll over a window gives it the keyboard focus
 	bool focus_on_scroll;
+	// Whether the pointer entering a window gives it the keyboard focus without
+	// a click (dwl's `sloppyfocus`), read where the pointer moves
+	bool sloppy_focus;
 	// The window the pointer is over, for the focus a click gives, 0 for none,
 	// and whether the point was over one of its surfaces rather than over a
 	// decoration (a border, a shadow): over a surface the client gets the events
@@ -1296,6 +1299,9 @@ void client_send_close(struct client *client);
 void spawn_command(const char *command);
 int workspace_top(struct wm *wm);
 void wm_set_focus(struct wm *wm, int id);
+// ...and the same focus from a pointer that entered a window: no raise, because a
+// hover says what the keys type into and not whose window covers whose
+void wm_hover_focus(struct wm *wm, int id);
 // dwl's client_decorated(): whether a window is drawn with a frame at all, which
 // is the border, the corner radius and the shadow together
 bool client_decorated(struct client *client);

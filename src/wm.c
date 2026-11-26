@@ -24,7 +24,12 @@ int workspace_top(struct wm *wm) {
 	return 0;
 }
 
-void wm_set_focus(struct wm *wm, int id) {
+/* The focus, and whether the window that takes it comes to the top. A click
+ * raises (a window in use is the one to see); a hover does not: the pointer
+ * saying what the keys type into says nothing about which window covers which,
+ * and a float that jumps over its neighbour because the pointer crossed it is a
+ * window the person has to chase. */
+static void focus_set(struct wm *wm, int id, bool raise) {
 	struct client *client;
 	struct client *focused = NULL;
 	wl_list_for_each(client, &wm->clients, link) {
@@ -55,7 +60,9 @@ void wm_set_focus(struct wm *wm, int id) {
 	}
 	// ...and the focus is what the stack is built from, now that the order says
 	// which window is the newest
-	restack(wm);
+	if (raise) {
+		restack(wm);
+	}
 	seat_set_focus_keyboard(wm, focused);
 	// ...and the client's text inputs, after the keyboard: a field is told
 	// which surface the keyboard went to, so foot counts a text input enter
@@ -65,6 +72,16 @@ void wm_set_focus(struct wm *wm, int id) {
 	text_input_set_focus(wm, wm->seat->keyboard_state.focused_surface);
 	// Which window has the focus is one of the things `state` says
 	runtime_changed(wm);
+}
+
+void wm_set_focus(struct wm *wm, int id) {
+	focus_set(wm, id, true);
+}
+
+/* Sloppy focus' one entry: the window under the pointer takes the keyboard and
+ * keeps its place in the stack */
+void wm_hover_focus(struct wm *wm, int id) {
+	focus_set(wm, id, false);
 }
 
 /* The keys are delivered by the seat to the surface that has the focus, so the
@@ -145,6 +162,22 @@ void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 	wm->pointer_on_surface = surface != NULL;
 	pointer_edges_update(wm, lx, ly);
 	titlebar_hover_update(wm, lx, ly);
+	// Sloppy focus: the window under the pointer takes the keyboard without a
+	// click, and without coming to the top. What is not a window keeps its own
+	// answer: a menu or a panel gives the keys nowhere else (`focus_layer`), the
+	// bar above a float is a frame this WM draws and not the window under the
+	// pointer, and an X11 menu is no client at all — `client` is NULL for all of
+	// them. A drag never reads any of this, because it turned back above
+	if (wm->sloppy_focus && client != NULL && client->mapped
+			&& client->id != wm->focused && wm->focus_layer == NULL) {
+		struct client *framed = NULL;
+		if (titlebar_at(wm, lx, ly, &framed) == TITLEBAR_PART_NONE) {
+			wm_hover_focus(wm, client->id);
+			// The walk is the keyboard's, and the pointer has just moved the
+			// keyboard: the next `walk` starts from the window it landed on
+			wm->walk_anchor = 0;
+		}
+	}
 
 	if (surface == NULL) {
 		cursor_restore(wm);

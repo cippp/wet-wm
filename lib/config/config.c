@@ -312,6 +312,11 @@ static const struct key keys[] = {
 	// with it is a session that changes what it types into without a click
 	{ "focus_on_scroll", KEY_BOOL, offsetof(struct config, focus_on_scroll), 0, 0,
 			1, 0, 0, "focus_on_scroll = <0|1>", false, true },
+	// Sloppy focus: the pointer entering a window gives it the keyboard, without
+	// a click and without raising it. Off: a window moving under a pointer that
+	// is passing over it is the session changing what it types into
+	{ "sloppy_focus", KEY_BOOL, offsetof(struct config, sloppy_focus), 0, 0, 1, 0,
+			0, "sloppy_focus = <0|1>", false, true },
 	{ "workspace", KEY_NAMES, offsetof(struct config, names), 0, 0, 0, 0, 0,
 			"workspace <1..9> = <name>", true, true },
 	{ "mod", KEY_MODIFIERS, offsetof(struct config, mod_key), 0, 0, 0,

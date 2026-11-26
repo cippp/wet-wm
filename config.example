@@ -414,6 +414,13 @@ mod = super
 # scroll_speed = 1
 # focus_on_scroll = 0
 
+# Whether the pointer entering a window gives it the keyboard, without a click and
+# without raising it (dwl's sloppyfocus). 0 is the default: the focus is what a
+# click decides, so a window that slides under a pointer passing over it does not
+# change what the next key types into. A menu, a panel, a title bar and a drag keep
+# their own answer whatever this says.
+# sloppy_focus = 0
+
 # Whether the defaults above exist at all. 1, the default, is the table just
 # described; 0 leaves this file's `bind` lines and nothing else, so a key that is
 # not written here does nothing at all — the lines below are the whole table.
