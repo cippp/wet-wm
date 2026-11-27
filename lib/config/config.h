@@ -444,6 +444,12 @@ struct config {
 	// `bottom`: a line of text does not fit across a plate `icon_size` thick
 	bool infobar_shown;
 	enum bar_position infobar_position;
+	// Px of the screen's edge that summon an infobar that is away: a nonzero
+	// number is the whole of what autohide is here — the plate starts out,
+	// `infobar_hover` px of the edge bring it back while the pointer is there,
+	// and it goes again when the pointer leaves. 0 is the plate standing on
+	// the screen, which is what the bar did before the number existed
+	int infobar_hover;
 	// The infobar plate's colour, the same default and the same alpha rule as
 	// the launchbar's
 	uint32_t infobar_color;

@@ -833,6 +833,12 @@ struct wm {
 	// show. The workspace dots are rects of the outputs and keep nothing here
 	struct {
 		struct wlr_buffer *image[INFOBAR_MODULES];
+		// The slide: 1 when the plate is on the screen, 0 when it is away
+		// past its own edge, and the ramp between the two — the launcher
+		// bar's clock and curve, so the two bars move together. `from` and
+		// `since` are where and when the ramp started
+		double progress, target, from;
+		int64_t since;
 	} infobar;
 	// The calendar a press on the module `infobar_calendar` names opens: the
 	// WM's own popup, above the bar it hangs from. `box` is where it is drawn,

@@ -91,6 +91,8 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	// The bar's slide runs on the same frames, and asks for the next one the
 	// same way
 	animating = bar_update(wm) || animating;
+	// The infobar's own slide, for the bar that hides at its edge
+	animating = infobar_update(wm) || animating;
 
 	// The timer of the frame this one replaces is read here: the reading is taken
 	// when the slot comes round again, not on the frame after the commit that

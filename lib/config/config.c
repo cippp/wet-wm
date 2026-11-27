@@ -306,8 +306,9 @@ static const struct key keys[] = {
 	// The infobar: the second bar, at the top or the bottom, with the
 	// workspace dots and the modules. A line of its own turns it on, `off` and
 	// no line are the same answer, and it is independent of the launchbar
-	{ "infobar", KEY_INFOBAR, offsetof(struct config, infobar_position), 0, 0, 0,
-			BAR_POSITION_TOP, 0, "infobar = <top|bottom|off>", false, true },
+	{ "infobar", KEY_INFOBAR, offsetof(struct config, infobar_position), 0, 0,
+			64, BAR_POSITION_TOP, 0,
+			"infobar = <top|bottom|off> [<px 0..64 around the edge>]", false, true },
 	{ "infobar_color", KEY_COLOR, offsetof(struct config, infobar_color), 0, 0, 0,
 			0xff1d2021, 0, "infobar_color = <#RRGGBB[AA]>", false, true },
 	// The infobar's modules: a command run on a clock, its last line of output
@@ -1576,16 +1577,20 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		return true;
 	}
 	case KEY_INFOBAR: {
-		const char *word = value;
-		while (*word == ' ' || *word == '\t') {
-			word++;
+		// The edge, and then the strip if it is there: the px of the screen's
+		// edge that bring a bar that is away back. `off` is a file that wants
+		// no infobar, and names it rather than by omission
+		char edge[16] = "", hover_text[16] = "", extra[16] = "";
+		int fields = sscanf(value, "%15s %15s %15s", edge, hover_text, extra);
+		if (fields < 1 || fields > 2) {
+			break;
 		}
-		if (strcmp(word, "off") == 0) {
+		if (strcmp(edge, "off") == 0) {
 			config->infobar_shown = false;
 			return true;
 		}
 		enum bar_position position;
-		if (!bar_position_from_name(word, &position)) {
+		if (!bar_position_from_name(edge, &position)) {
 			break;
 		}
 		if (position == BAR_POSITION_LEFT
@@ -1594,7 +1599,13 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 					"of text does not fit across a vertical plate");
 			return false;
 		}
+		int hover = 0;
+		if (fields >= 2
+				&& !parse_int(hover_text, 0, (int)key->max, &hover)) {
+			break;
+		}
 		config->infobar_position = position;
+		config->infobar_hover = hover;
 		config->infobar_shown = true;
 		return true;
 	}
@@ -2488,8 +2499,16 @@ void config_dump(const struct config *config,
 				break;
 			}
 			dump_origin(out, config, key);
-			fprintf(out, "infobar = %s\n",
-					bar_position_to_name(config->infobar_position));
+			// The strip is written only when there is one, so a file with
+			// a plate that never moves is the line it always was
+			if (config->infobar_hover > 0) {
+				fprintf(out, "infobar = %s %d\n",
+						bar_position_to_name(config->infobar_position),
+						config->infobar_hover);
+			} else {
+				fprintf(out, "infobar = %s\n",
+						bar_position_to_name(config->infobar_position));
+			}
 			break;
 		case KEY_INFO_MODULE:
 			if (config->infobar_module.count == 0) {

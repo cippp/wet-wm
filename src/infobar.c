@@ -111,6 +111,138 @@ static void infobar_module_box(const struct wm *wm, const struct output *output,
 	out->y = plate.y + (plate.height - out->height) / 2;
 }
 
+/* Px outside the drawn plate that still counts as on it. Not `infobar_hover`:
+ * that number is the strip that summons a bar that is away, and a bar that is
+ * out answers over its own pixels plus a hair, because a pointer a pixel off the
+ * plate is a plate that jumps away from under it */
+#define INFOBAR_GRACE 2
+
+/* The strip that summons a bar that is away: `infobar_hover` px of the screen's
+ * edge, as long as the plate. The same rule as the launcher's strip: a plate is
+ * `icon_size` plus padding thick, so a margin on top of it is a strip the height
+ * of a window's toolbar — and the strip runs along the plate and not along the
+ * edge, because the two boxes that carry the bar have to meet: a strip longer
+ * than the plate is a place where the pointer summons the bar and then stands
+ * outside it, so the bar jumps for as long as the pointer is held there */
+static void infobar_summon_box(const struct wm *wm, const struct output *output,
+		struct wlr_box *out) {
+	struct wlr_box plate;
+	infobar_plate_box(wm, output, &plate);
+	*out = plate;
+	int hover = wm->config.infobar_hover;
+	if (hover <= 0) {
+		out->width = 0;
+		out->height = 0;
+		return;
+	}
+	struct wlr_box screen = output->box;
+	if (wm->config.infobar_position == BAR_POSITION_BOTTOM) {
+		out->y = screen.y + screen.height - hover;
+	} else {
+		out->y = screen.y;
+	}
+	out->height = hover;
+}
+
+/* The box a plate that is out answers for: the plate and `INFOBAR_GRACE` of
+ * slack */
+static void infobar_live_box(const struct wm *wm, const struct output *output,
+		struct wlr_box *out) {
+	infobar_plate_box(wm, output, out);
+	out->x -= INFOBAR_GRACE;
+	out->y -= INFOBAR_GRACE;
+	out->width += 2 * INFOBAR_GRACE;
+	out->height += 2 * INFOBAR_GRACE;
+}
+
+/* Whether the pointer is where a bar that is out can be reached, or in the strip
+ * of a bar that is away: that is what brings it out, and what keeps it out while
+ * a person is reading it. A bar that is away answers only over the strip, so the
+ * plate's own height is not a zone that eats the top of every window */
+static bool infobar_pointer_reach(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree == NULL || output->off) {
+			continue;
+		}
+		struct wlr_box zone;
+		if (wm->infobar.progress >= 1.0) {
+			infobar_live_box(wm, output, &zone);
+		} else {
+			infobar_summon_box(wm, output, &zone);
+		}
+		if (wlr_box_contains_point(&zone, wm->pointer_x, wm->pointer_y)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* The plate pushed out of the screen by `(1 - progress)` of its thickness: the
+ * slide is the tree's position, so the dots, the slots and the calendar's anchor
+ * move together and no node's own place is touched */
+static void infobar_offset_apply(struct wm *wm, struct output *output) {
+	if (output->infobar_tree == NULL) {
+		return;
+	}
+	double hidden = 1.0 - wm->infobar.progress;
+	int distance = (int)(hidden * infobar_thickness(wm) + 0.5);
+	int dy = wm->config.infobar_position == BAR_POSITION_BOTTOM
+			? distance : -distance;
+	wlr_scene_node_set_position(&output->infobar_tree->node, 0, dy);
+	wlr_scene_node_set_enabled(&output->infobar_tree->node,
+		wm->infobar.progress > 0);
+}
+
+/* One frame of the slide, on the launcher bar's clock and curve. The target is
+ * read from the pointer every frame rather than kept as events, because the
+ * answer is cheap and a missed event is a bar stuck out or stuck away. Returns
+ * whether the slide still has somewhere to go. */
+bool infobar_update(struct wm *wm) {
+	if (!wm->config.infobar_shown) {
+		return false;
+	}
+	// No strip is a plate that never moves: `infobar = top` is what it always
+	// was, and only a number here makes the bar a thing that comes and goes
+	double target = 1.0;
+	if (wm->config.infobar_hover > 0) {
+		target = infobar_pointer_reach(wm) ? 1.0 : 0.0;
+	}
+	if (target != wm->infobar.target) {
+		wm->infobar.target = target;
+		wm->infobar.from = wm->infobar.progress;
+		wm->infobar.since = animation_now(wm);
+		// The calendar hangs from a slot of the plate it was opened on: a bar
+		// that goes away takes its popup with it, or the popup is a plate
+		// left floating over a window with nothing to belong to
+		if (target == 0.0) {
+			calendar_close(wm);
+		}
+	}
+	int duration = wm->animation_ms[ANIMATION_BAR];
+	double progress = wm->infobar.target;
+	if (duration > 0) {
+		double t = (double)(animation_now(wm) - wm->infobar.since) / duration;
+		if (t < 0) {
+			t = 0;
+		} else if (t > 1) {
+			t = 1;
+		}
+		// The clock's ease-out cubic, the curve the launcher slides on
+		double curve = 1 - (1 - t) * (1 - t) * (1 - t);
+		progress = wm->infobar.from
+				+ (wm->infobar.target - wm->infobar.from) * curve;
+	}
+	if (progress != wm->infobar.progress) {
+		wm->infobar.progress = progress;
+		struct output *output;
+		wl_list_for_each(output, &wm->outputs, link) {
+			infobar_offset_apply(wm, output);
+		}
+	}
+	return wm->infobar.progress != wm->infobar.target;
+}
+
 static void infobar_modules_place(struct wm *wm, struct output *output) {
 	for (int i = 0; i < INFOBAR_MODULES; i++) {
 		struct wlr_scene_buffer *node = output->infobar_module[i];
@@ -199,6 +331,7 @@ bool infobar_output_add(struct wm *wm, struct output *output) {
 			wm->infobar.image[i] != NULL);
 	}
 	infobar_output_place(wm, output);
+	infobar_offset_apply(wm, output);
 	infobar_raise(wm);
 	return true;
 }
@@ -250,8 +383,22 @@ void infobar_start(struct wm *wm) {
 				calendar);
 		}
 	}
+	// Where it belongs, now: a reload is not a slide, and the two boxes that
+	// say so are answerable here — the pointer is where it is and so is the
+	// plate. Left to the next frame, a file edit with the pointer off the edge
+	// would look like a bar that stands until it is poked at, and one with the
+	// pointer in the strip would be a bar that arrives late
+	double target = 1.0;
+	if (wm->config.infobar_hover > 0) {
+		target = infobar_pointer_reach(wm) ? 1.0 : 0.0;
+	}
+	wm->infobar.progress = target;
+	wm->infobar.target = target;
+	wm->infobar.from = target;
+	wm->infobar.since = animation_now(wm);
 	wl_list_for_each(output, &wm->outputs, link) {
 		infobar_output_add(wm, output);
+		infobar_offset_apply(wm, output);
 	}
 }
 
@@ -274,6 +421,12 @@ void infobar_workspaces(struct wm *wm) {
 }
 
 bool infobar_pointer_on(struct wm *wm, double x, double y) {
+	// A bar that is out of the screen is under nothing: the plate's box in the
+	// layout is where it would be, and a press or a wheel there belongs to the
+	// window the bar is away from
+	if (!wm->config.infobar_shown || wm->infobar.progress < 1.0) {
+		return false;
+	}
 	struct output *output;
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (output->infobar_tree == NULL || output->off) {
@@ -289,7 +442,9 @@ bool infobar_pointer_on(struct wm *wm, double x, double y) {
 }
 
 bool infobar_click(struct wm *wm, double x, double y) {
-	if (!wm->config.infobar_shown) {
+	// A bar on its way in or out is not a thing to press, the same rule the
+	// launcher follows: the press is the window's, and the bar's once it is out
+	if (!wm->config.infobar_shown || wm->infobar.progress < 1.0) {
 		return false;
 	}
 	struct output *output;

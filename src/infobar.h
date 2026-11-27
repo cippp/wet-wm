@@ -38,6 +38,11 @@ void infobar_output_place(struct wm *wm, struct output *output);
 /* Above the windows, like the launchbar */
 void infobar_raise(struct wm *wm);
 
+/* One frame of the slide: what the pointer says the bar should be doing, and how
+ * far it has gone. True while it is still moving, which is what asks for the next
+ * frame. A line with no strip is a bar that never moves and this answers false. */
+bool infobar_update(struct wm *wm);
+
 /* A left press at layout coordinates: true when it was on a workspace dot, which
  * means the workspace is the one it named. A press on the current dot does
  * nothing — it is not the toggle `workspace_switch()` is for the keys. */

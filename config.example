@@ -275,6 +275,12 @@ icon_size = 24
 # or no line is no infobar; `infobar_color` is the plate's colour, with the same
 # alpha rule as `bar_color`, default #1d2021. Only the two horizontal edges: a
 # line of text does not fit across a vertical plate.
+#
+# A number after the edge is autohide: `infobar = top 5` starts away past its own
+# edge and comes back while the pointer is in five px of the screen's edge, as
+# long as the plate — the plate's own height is not a summon zone. It leaves with
+# the pointer, on `animations[bar]`. No number (or 0) is a bar that stands on the
+# screen, which is what it always did.
 # infobar = top
 # infobar_color = #1d2021cc
 

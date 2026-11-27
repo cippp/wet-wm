@@ -136,6 +136,88 @@ def scroll(compositor):
 BACKGROUND = (0, 255, 0)
 
 
+# The strip an autohide bar answers over: `infobar = bottom 6` is six px of the
+# screen's edge, as long as the plate
+STRIP = 6
+
+
+def infobar_pixels(frame):
+    """The plate's pixels at the bottom edge: what a bar that is away leaves none
+    of, and what a bar that is out is made of."""
+    count = 0
+    for y in range(HEIGHT - THICKNESS, HEIGHT):
+        for x in range(200, 600):
+            if pixel(frame, x, y) == PLATE:
+                count += 1
+    return count
+
+
+def autohide(compositor):
+    """`infobar = bottom 6`: the plate starts away, and the strip brings it back.
+
+    The plate's own height is not the strip — that is the two hundred pixels of a
+    window's bottom edge a bar with a strip and a plate-sized hit box would eat —
+    and the strip is as long as the plate, not as the edge, which is the jump a
+    person sees while the pointer is held beside it.
+    """
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    started = infobar_pixels(frame)
+    if started != 0:
+        raise fx.ScenarioError("a bar with a strip is on screen at start: "
+                               "%d px" % started)
+
+    # Where the plate would be is not the strip: the frame after the motion is
+    # the one that has to stay empty
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - THICKNESS // 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    hidden = infobar_pixels(frame)
+    if hidden != 0:
+        raise fx.ScenarioError("the plate's own height summoned the bar: %d px"
+                               % hidden)
+
+    # The strip does
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    shown = infobar_pixels(frame)
+    if shown < 1000:
+        raise fx.ScenarioError("the strip drew no bar: %d px" % shown)
+    if not is_lit(dot_colour(frame, 1)):
+        raise fx.ScenarioError("the bar the strip brought out has no lit dot")
+
+    # Past the plate, and its grace, the bar is away again
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2,
+                                             HEIGHT - THICKNESS - 3))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    gone = infobar_pixels(frame)
+    if gone != 0:
+        raise fx.ScenarioError("past the plate the bar stayed out: %d px"
+                               % gone)
+
+    # The strip is as long as the plate: the edge beside it is the window's, and
+    # a strip along the whole edge would bring the plate out and take it away
+    # again on the next frame
+    beside = DOTS_PLATE_X - 5
+    compositor.ok("pointer_motion %d %d" % (beside, HEIGHT - 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    edge = infobar_pixels(frame)
+    if edge != 0:
+        raise fx.ScenarioError("the strip answered beside the plate: %d px"
+                               % edge)
+
+    # ...and a strip inside it, past the plate's left, brings it out
+    compositor.ok("pointer_motion %d %d" % (DOTS_PLATE_X + 2, HEIGHT - 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    if infobar_pixels(frame) < 1000:
+        raise fx.ScenarioError("the strip past the plate's left drew no bar")
+
+
 def calendar_slot():
     """The centre of a 64 px module slot after the dots, on the bottom."""
     plate = (WIDTH - (DOTS + ICON // 2 + 64 + 2 * PADDING)) // 2
@@ -362,6 +444,9 @@ def main():
     if short != want:
         raise fx.ScenarioError("an 80 px slot puts the plate at %d, not %d"
                                % (short, want))
+    print(" infobar = bottom %d, the strip" % STRIP)
+    run("infobar = bottom %d\nbackground = #000000\nanimations = 0\n" % STRIP,
+        autohide)
     print(" infobar_calendar = clock")
     run("infobar = bottom\n"
         "background = #00ff00\n"
