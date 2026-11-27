@@ -13,9 +13,15 @@ still draws modules on the launcher fails every run.
 The last two runs are the width's two halves: the same 80 px slot holding `a`
 and `aaaaaaaa`. The plate must start at the same place in both — that is what a
 fixed width is for, and a slot drawn with the text's own width moves it.
+
+The urgency run has a bus of its own: a critical notification for an application
+whose window is on workspace 3 wears the config's critical colour on dot 3 while
+workspace 1 is on screen, and showing that workspace puts the dot back to lit.
 """
 
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -66,6 +72,10 @@ def dot_colour(frame, index):
 # the others are a shade lighter than the plate
 LIT = 200
 DIM = 150
+
+# A workspace with a critical notification waiting wears the config's critical
+# colour — opaque, so the dot is exactly that colour
+URGENT = (0x33, 0x66, 0x99)
 
 
 def is_lit(colour):
@@ -121,6 +131,132 @@ def scroll(compositor):
         raise fx.ScenarioError("a scroll forward did not come back to 1")
 
 
+def notify(env, hints, summary):
+    """One `Notify` on the scenario's bus, with a hints dictionary `dbus-send`
+    can spell: `key,type:value,key,type:value`."""
+    result = subprocess.run(
+        ["dbus-send", "--session", "--print-reply", "--type=method_call",
+         "--dest=org.freedesktop.Notifications",
+         "/org/freedesktop/Notifications",
+         "org.freedesktop.Notifications.Notify",
+         "string:infobar-test", "uint32:0", "string:", "string:" + summary,
+         "string:", "array:string:", "dict:string:variant:" + hints,
+         "int32:8000"],
+        capture_output=True, text=True, env=env, timeout=20)
+    if result.returncode != 0:
+        raise fx.ScenarioError("dbus-send Notify failed: %s"
+                               % result.stderr.strip())
+
+
+def urgent():
+    """A critical notification lights its application's workspace, and showing
+    that workspace puts the dot out."""
+    for program in ("dbus-daemon", "dbus-send"):
+        if shutil.which(program) is None:
+            print("infobar: skipped the urgency run, %s is not on this machine"
+                  % program)
+            return
+
+    bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork",
+                            "--print-address"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           text=True)
+    try:
+        address = bus.stdout.readline().strip()
+        if address == "":
+            raise fx.ScenarioError("dbus-daemon did not say its address")
+        env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address)
+
+        directory = tempfile.mkdtemp()
+        path = os.path.join(directory, "config")
+        with open(path, "w") as file:
+            file.write("infobar = bottom\nlayout = tile\nborder = 0\n"
+                       "notify_critical_color = #336699\n"
+                       "notify_timeout = 8000\n")
+        os.environ["WET_CONFIG"] = path
+        try:
+            with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"],
+                               bus=address) as compositor:
+                if "org.freedesktop.Notifications on the session bus" \
+                        not in compositor.log_tail():
+                    print("infobar: skipped the urgency run, the compositor "
+                          "did not take the name")
+                    return
+
+                # The application whose message this will be, on workspace 3,
+                # with the workspace it is on left behind
+                compositor.ok("workspace 3")
+                compositor.ok("settle")
+                line = compositor.channel.line(
+                    "spawn_client %s --app-id wet-urgent --size 200x150 "
+                    "--color 0000ff" % CLIENT)
+                compositor.ok("wait_mapped %s" % line.split()[-1])
+                compositor.ok("workspace 1")
+                compositor.ok("settle")
+                time.sleep(0.3)
+
+                # A critical message from an application with no window is the
+                # session's: the plate says it, and no dot is anybody's
+                notify(env, "urgency,byte:2", "no window")
+                frame_now = compositor.dump("-")
+                if not is_lit(dot_colour(frame_now, 1)) \
+                        or not is_dim(dot_colour(frame_now, 3)):
+                    raise fx.ScenarioError(
+                        "a critical message from no window marked a dot")
+
+                # ...and neither is a normal message from the application
+                notify(env, "desktop-entry,string:wet-urgent,urgency,byte:1",
+                       "normal")
+                frame_now = compositor.dump("-")
+                if not is_dim(dot_colour(frame_now, 3)):
+                    raise fx.ScenarioError(
+                        "a normal message marked a workspace: %s"
+                        % (dot_colour(frame_now, 3),))
+
+                # The critical one: workspace 3's dot is the plate's red, while
+                # workspace 1 is still the lit one
+                notify(env, "desktop-entry,string:wet-urgent,urgency,byte:2",
+                       "critical")
+                frame_now = compositor.dump("-")
+                third = dot_colour(frame_now, 3)
+                if third != URGENT:
+                    raise fx.ScenarioError(
+                        "a critical message on workspace 3 left dot 3 %s, "
+                        "not %s" % (third, URGENT))
+                if not is_lit(dot_colour(frame_now, 1)):
+                    raise fx.ScenarioError(
+                        "the critical message moved the lit dot off 1")
+
+                # Seen: showing the workspace takes the mark away
+                compositor.ok("workspace 3")
+                compositor.ok("settle")
+                time.sleep(0.3)
+                frame_now = compositor.dump("-")
+                if not is_lit(dot_colour(frame_now, 3)) \
+                        or not is_dim(dot_colour(frame_now, 1)):
+                    raise fx.ScenarioError(
+                        "after showing workspace 3 its dot is %s and dot 1 is "
+                        "%s" % (dot_colour(frame_now, 3),
+                                dot_colour(frame_now, 1)))
+
+                # ...and leaving it again does not put the mark back: the
+                # message was seen, not still waiting
+                compositor.ok("workspace 1")
+                compositor.ok("settle")
+                time.sleep(0.3)
+                frame_now = compositor.dump("-")
+                if not is_lit(dot_colour(frame_now, 1)) \
+                        or not is_dim(dot_colour(frame_now, 3)):
+                    raise fx.ScenarioError(
+                        "workspace 3 is still marked after it was shown: %s"
+                        % (dot_colour(frame_now, 3),))
+        finally:
+            os.environ.pop("WET_CONFIG", None)
+    finally:
+        bus.terminate()
+        bus.wait(timeout=10)
+
+
 def width_probe(text):
     """A run that returns where the plate starts with `text` in an 80 px slot."""
     result = {}
@@ -164,6 +300,8 @@ def main():
     if short != want:
         raise fx.ScenarioError("an 80 px slot puts the plate at %d, not %d"
                                % (short, want))
+    print(" a critical notification pins its workspace's dot")
+    urgent()
     print("infobar: the dots are the workspaces, and a module's slot is the "
           "width it was given")
 

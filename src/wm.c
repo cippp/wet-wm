@@ -890,6 +890,9 @@ void workspace_switch(struct wm *wm, int index) {
 	}
 	wm->previous_workspace = from;
 	wm->workspace = index;
+	// Seen: the critical message that was waiting for this workspace has been
+	// read. The dots are placed below, with this one lit and no longer urgent
+	wm->workspace_urgent[index - 1] = false;
 	wm_set_focus(wm, workspace_top(wm));
 	// The windows that just came on screen are laid out now: the others' boxes
 	// say nothing about theirs

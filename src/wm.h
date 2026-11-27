@@ -881,6 +881,11 @@ struct wm {
 	// the layout keys read: `current_workspace()`. dwl's `mfact` and `nmaster`
 	// start at 55% and 1
 	struct workspace workspaces[WORKSPACES];
+	// The workspaces a critical notification is waiting for: set when one arrives
+	// for an application whose most recently focused window is elsewhere, and
+	// cleared when that workspace is shown. Indexed like `workspaces`, so the
+	// dot for workspace n is `workspace_urgent[n - 1]`
+	bool workspace_urgent[WORKSPACES];
 	// How many of those configures are still unanswered, and whether a `layout`
 	// command is waiting for them
 	int arrange_pending;

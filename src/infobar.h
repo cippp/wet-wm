@@ -8,7 +8,9 @@
  * the bottom, the infobar at the top — and neither knows about the other.
  *
  * The dots are the nine workspaces, the current one lit; a click selects one and
- * a turn of the wheel over the plate steps through them. The modules are the
+ * a turn of the wheel over the plate steps through them. A workspace with a
+ * critical notification waiting wears the critical colour of the plate, and is
+ * lit again when the workspace is shown. The modules are the
  * lines `infobar_module` names: a command, a clock and a slot, drawn here from
  * the text `src/modules.c` hands over — a slot with a fixed width is a box the
  * text changes inside of, so a clock does not move the dots.

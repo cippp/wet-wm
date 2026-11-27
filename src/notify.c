@@ -12,6 +12,7 @@
 #include <wlr/types/wlr_scene.h>
 
 #include "icon.h"
+#include "infobar.h"
 #include "text.h"
 
 /* The one line the WM has to say something of its own: a config that does not
@@ -339,8 +340,48 @@ static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
 
 #endif
 
+/* Which workspace a message belongs to: the one the application's window is on.
+ * A browser on two workspaces is one application, so the answer is its most
+ * recently focused window — the one the person was using. 0 when no window of
+ * that name exists: a message from `notify-send` or a daemon is the session's
+ * and not a workspace's, and the plate already says it. */
+static int notify_workspace(struct wm *wm, const char *app_id) {
+	if (app_id == NULL || app_id[0] == '\0') {
+		return 0;
+	}
+	struct client *client;
+	wl_list_for_each(client, &wm->focus_order, focus_link) {
+		if (client->mapped && strcmp(client_app_id(client), app_id) == 0) {
+			return client->workspace;
+		}
+	}
+	return 0;
+}
+
+/* A critical message pins the workspace its application is on, when that is not
+ * the one on screen: the plate is one line and goes by itself, and the person
+ * who was elsewhere needs a mark that outlives it. Cleared when the workspace
+ * is shown (`workspace_switch()`), not when the plate goes. */
+static void notify_mark_urgent(struct wm *wm, enum notify_urgency urgency,
+		const struct notify_detail *detail) {
+	if (urgency < NOTIFY_CRITICAL || detail == NULL) {
+		return;
+	}
+	int workspace = notify_workspace(wm, detail->app_id);
+	if (workspace == 0 || workspace == wm->workspace
+			|| wm->workspace_urgent[workspace - 1]) {
+		return;
+	}
+	wm->workspace_urgent[workspace - 1] = true;
+	infobar_workspaces(wm);
+}
+
 void notify_show(struct wm *wm, const char *text,
 		enum notify_urgency urgency, const struct notify_detail *detail) {
+	// The dot outlives the plate, so a session that draws no plate at all still
+	// gets one: `notify_timeout = 0` is a log line and nothing on screen, and
+	// the workspace mark is the only visible part left
+	notify_mark_urgent(wm, urgency, detail);
 	// Nothing is drawn with the effect off, and the log line the caller wrote is
 	// all the message there is — the same as a build without a font
 	if (wm->config.notify_timeout == 0) {

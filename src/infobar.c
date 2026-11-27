@@ -17,7 +17,10 @@
 #define INFOBAR_TEXT_PAD 2
 
 // The dots: the current workspace at 90% white, the others at 25%, both
-// premultiplied the way every scene rect's colour is
+// premultiplied the way every scene rect's colour is. A workspace with a
+// critical notification waiting is neither — it wears the config's critical
+// colour, the red the plate wears, so the mark is the same sentence in two
+// places
 static const float dot_lit[4] = { 0.90f, 0.90f, 0.90f, 0.90f };
 static const float dot_rest[4] = { 0.25f, 0.25f, 0.25f, 0.25f };
 
@@ -125,6 +128,8 @@ static void infobar_modules_place(struct wm *wm, struct output *output) {
 
 static void infobar_dots_place(struct wm *wm, struct output *output) {
 	int current = wm->workspace;
+	float urgent[4];
+	color_rgba(wm->config.notify_critical_color, urgent);
 	for (int i = 0; i < WORKSPACES; i++) {
 		struct wlr_scene_rect *dot = output->infobar_dot[i];
 		if (dot == NULL) {
@@ -134,8 +139,8 @@ static void infobar_dots_place(struct wm *wm, struct output *output) {
 		infobar_dot_box(wm, output, i, &box);
 		wlr_scene_rect_set_size(dot, box.width, box.height);
 		wlr_scene_node_set_position(&dot->node, box.x, box.y);
-		wlr_scene_rect_set_color(dot,
-			i == current - 1 ? dot_lit : dot_rest);
+		wlr_scene_rect_set_color(dot, i == current - 1 ? dot_lit
+			: wm->workspace_urgent[i] ? urgent : dot_rest);
 	}
 }
 
