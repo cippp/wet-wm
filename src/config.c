@@ -73,6 +73,10 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// across the copy
 	char previous_font[sizeof(wm->config.font)];
 	snprintf(previous_font, sizeof(previous_font), "%s", wm->config.font);
+	// The infobar's room is the one thing about the bars the tiling can feel, and
+	// the value before the copy is the old file's answer: the area the windows
+	// get is computed again below only if the number changed
+	int reserved_before = infobar_reserved(wm);
 	wm->config = *config;
 	// The gap and the border are part of the box a window is given, so a change
 	// in either is a change of the layout; the rest is a change of what is drawn
@@ -353,6 +357,26 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	bar_start(wm);
 	// The infobar is the second plate, with its dots and its slots
 	infobar_start(wm);
+	// The file asks for room the bar cannot take with it: a bar that comes and
+	// goes would move the tiling with the pointer, so it reserves nothing
+	if (wm->config.infobar_space && wm->config.infobar_shown
+			&& wm->config.infobar_hover > 0) {
+		wlr_log(WLR_ERROR, "wet: infobar_space needs a bar that stands: "
+			"`infobar = %s %d` comes and goes, so it reserves nothing",
+			bar_position_to_name(wm->config.infobar_position),
+			wm->config.infobar_hover);
+	}
+	// The plate has its new thickness and its new edge, and the area the tiling
+	// gets is what the plate just changed: `arrange_layers()` is where that is
+	// computed, and it arranges on its own when the area moved
+	if (infobar_reserved(wm) != reserved_before) {
+		struct output *output;
+		wl_list_for_each(output, &wm->outputs, link) {
+			if (!output->off) {
+				arrange_layers(wm, output->wlr_output);
+			}
+		}
+	}
 	// ...and the clocks of its modules, after the bar they draw on exists
 	modules_start(wm);
 	// The names, the bindings, the rules and the effects: `settings` says all of

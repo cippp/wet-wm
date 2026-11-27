@@ -7,8 +7,9 @@
  * at all times it is configured. They can stand at two edges — the launcher at
  * the bottom, the infobar at the top — and neither knows about the other.
  *
- * The dots are the nine workspaces, the current one lit; a click selects one and
- * a turn of the wheel over the plate steps through them. A workspace with a
+ * The dots are the session's workspaces (`workspaces = 4` is four of them), the
+ * current one lit; a click selects one and a turn of the wheel over the plate
+ * steps through them. A workspace with a
  * critical notification waiting wears the critical colour of the plate, and is
  * lit again when the workspace is shown. The modules are the
  * lines `infobar_module` names: a command, a clock and a slot, drawn here from
@@ -42,6 +43,13 @@ void infobar_raise(struct wm *wm);
  * far it has gone. True while it is still moving, which is what asks for the next
  * frame. A line with no strip is a bar that never moves and this answers false. */
 bool infobar_update(struct wm *wm);
+
+/* The px the bar takes off the area the windows get: its thickness with
+ * `infobar_space = 1`, and 0 otherwise. A bar with a strip reserves nothing — it
+ * comes and goes, and a tiling that moved on every pointer motion is not an
+ * option. The plate itself still reaches the screen's edge; what moves is where
+ * the tiling stops. */
+int infobar_reserved(struct wm *wm);
 
 /* A left press at layout coordinates: true when it was on a workspace dot, which
  * means the workspace is the one it named. A press on the current dot does

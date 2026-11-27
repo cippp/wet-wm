@@ -4,6 +4,7 @@
  * windows.
  */
 #include "wm.h"
+#include "infobar.h"
 #include "protocols/protocols.h"
 
 struct layer_surface *find_layer_surface(struct wm *wm, int id) {
@@ -66,6 +67,25 @@ void arrange_layers(struct wm *wm, struct wlr_output *output) {
 	wl_list_for_each(out, &wm->outputs, link) {
 		if (out->wlr_output != output) {
 			continue;
+		}
+		// ...and the infobar's own room, when the file asks for it: a plate that
+		// stands on the screen takes its thickness off the edge it is on, so a
+		// tiled window stops beside it instead of under it. The plate itself
+		// still reaches the screen's edge — what moves is where the tiling stops.
+		// A bar with a strip reserves nothing (see `infobar_reserved()`): it comes
+		// and goes, and a tiling that moved on every pointer motion is not an
+		// option
+		int reserved = infobar_reserved(wm);
+		if (reserved > 0) {
+			if (wm->config.infobar_position == BAR_POSITION_BOTTOM) {
+				usable_area.height -= reserved;
+			} else {
+				usable_area.y += reserved;
+				usable_area.height -= reserved;
+			}
+			if (usable_area.height < 0) {
+				usable_area.height = 0;
+			}
 		}
 		if (!wlr_box_equal(&out->usable, &usable_area)) {
 			out->usable = usable_area;

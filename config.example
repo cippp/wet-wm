@@ -281,7 +281,14 @@ icon_size = 24
 # long as the plate — the plate's own height is not a summon zone. It leaves with
 # the pointer, on `animations[bar]`. No number (or 0) is a bar that stands on the
 # screen, which is what it always did.
+# A plate that stands on the screen can reserve its row instead of drawing over
+# it: `infobar_space = 1` takes the plate's thickness (`icon_size` plus padding)
+# off the edge it is on, so a tiled window stops beside it and a maximized one
+# stops above it. Fullscreen ignores it, since it is the screen. A bar with a
+# strip cannot: it comes and goes, and a tiling that moved with the pointer is
+# not an option, so the line reserves nothing there and the log says so.
 # infobar = top
+# infobar_space = 1
 # infobar_color = #1d2021cc
 
 # How many workspaces the session has, 1..9: the digits the keyboard's

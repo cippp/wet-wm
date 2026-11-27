@@ -457,6 +457,12 @@ struct config {
 	// and it goes again when the pointer leaves. 0 is the plate standing on
 	// the screen, which is what the bar did before the number existed
 	int infobar_hover;
+	// Whether the infobar takes its thickness off the area the windows get —
+	// `infobar_space = 1` — so a tiled window stops beside the plate instead of
+	// under it. A bar with a strip comes and goes, and a tiling that moves with
+	// the pointer is not an option, so that bar reserves nothing (see
+	// `infobar_reserved()` in src/infobar.c)
+	bool infobar_space;
 	// The infobar plate's colour, the same default and the same alpha rule as
 	// the launchbar's
 	uint32_t infobar_color;

@@ -30,6 +30,14 @@ static int infobar_thickness(const struct wm *wm) {
 	return wm->config.icon_size + 2 * bar_padding(wm);
 }
 
+int infobar_reserved(struct wm *wm) {
+	if (!wm->config.infobar_space || !wm->config.infobar_shown
+			|| wm->config.infobar_hover > 0) {
+		return 0;
+	}
+	return infobar_thickness(wm);
+}
+
 static int infobar_dot_size(const struct wm *wm) {
 	int size = wm->config.icon_size / 3;
 	return size < 4 ? 4 : size;

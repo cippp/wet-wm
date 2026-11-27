@@ -309,6 +309,13 @@ static const struct key keys[] = {
 	{ "infobar", KEY_INFOBAR, offsetof(struct config, infobar_position), 0, 0,
 			64, BAR_POSITION_TOP, 0,
 			"infobar = <top|bottom|off> [<px 0..64 around the edge>]", false, true },
+	// Whether the plate takes its own thickness off the area the windows get:
+	// `icon_size` plus padding, from the edge the plate is on, so a tiled window
+	// stops beside the bar instead of under it. A bar with a strip is not one of
+	// these — it comes and goes, and a tiling that moves with the pointer is not
+	// an option — so the line reserves nothing there
+	{ "infobar_space", KEY_BOOL, offsetof(struct config, infobar_space), 0, 0, 1,
+			0, 0, "infobar_space = <0|1>", false, true },
 	{ "infobar_color", KEY_COLOR, offsetof(struct config, infobar_color), 0, 0, 0,
 			0xff1d2021, 0, "infobar_color = <#RRGGBB[AA]>", false, true },
 	// The infobar's modules: a command run on a clock, its last line of output
