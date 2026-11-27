@@ -70,10 +70,18 @@ def plate_span(frame):
     return columns[0], columns[-1]
 
 
+# The notification badge at the plate's right end (src/infobar.c): the gap the
+# modules use and a dot of its own, part of the plate in every session
+BADGE = ICON // 2 + DOT
+
+
+def plate_length(count):
+    return count * DOT + (count - 1) * DOT_GAP + BADGE + 2 * PADDING
+
+
 def dot_left(count):
     """The left edge of the plate of `count` dots, centred on the screen."""
-    length = count * DOT + (count - 1) * DOT_GAP + 2 * PADDING
-    return (WIDTH - length) // 2
+    return (WIDTH - plate_length(count)) // 2
 
 
 def dot_centre(count, index):
@@ -143,15 +151,13 @@ def four_dots(directory):
         expect(left == dot_left(4),
                "the plate of four dots starts at %d, not %d"
                % (left, dot_left(4)))
-        expect(right == left + 4 * DOT + 3 * DOT_GAP + 2 * PADDING - 1,
+        expect(right == left + plate_length(4) - 1,
                "the plate ends at %d, not where four dots put it" % right)
 
         expect(is_lit(pixel(frame, *dot_centre(4, 1))),
                "workspace 1's dot is not lit")
         expect(is_dim(pixel(frame, *dot_centre(4, 4))),
                "workspace 4's dot is lit before anything chose it")
-        expect(pixel(frame, *dot_centre(4, 5)) == BACKGROUND,
-               "there is a fifth dot on a session of four workspaces")
 
         # A press on the last dot: workspace 4 is the last one there is
         compositor.ok("pointer_motion %d %d" % dot_centre(4, 4))
@@ -257,7 +263,7 @@ def shrink_on_reload(directory):
         expect(left == dot_left(4),
                "after the reload the plate starts at %d, not %d"
                % (left, dot_left(4)))
-        expect(right == left + 4 * DOT + 3 * DOT_GAP + 2 * PADDING - 1,
+        expect(right == left + plate_length(4) - 1,
                "after the reload the plate ends at %d, not where four dots put "
                "it" % right)
         expect(is_lit(pixel(frame, *dot_centre(4, 4))),

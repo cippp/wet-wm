@@ -11,6 +11,7 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 
+#include "history.h"
 #include "icon.h"
 #include "infobar.h"
 #include "text.h"
@@ -263,6 +264,8 @@ static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
 #endif
 
 void notify_hide(struct wm *wm) {
+	// The message left the plate: the list gets it, if it was a client's
+	history_record(wm);
 	notify_dismiss(wm);
 	if (wm->notify.timer != NULL) {
 		wl_event_source_timer_update(wm->notify.timer, 0);
@@ -288,6 +291,7 @@ bool notify_click(struct wm *wm, double x, double y) {
 static int notify_timeout(void *data) {
 	struct wm *wm = data;
 
+	history_record(wm);
 	notify_dismiss(wm);
 	// A message from the bus is closed there too: the client that put it up
 	// asked to be told, and a bar counts the notifications it still has to show
@@ -382,9 +386,25 @@ void notify_show(struct wm *wm, const char *text,
 	// gets one: `notify_timeout = 0` is a log line and nothing on screen, and
 	// the workspace mark is the only visible part left
 	notify_mark_urgent(wm, urgency, detail);
+	// The message on the plate goes into the session's list before this one takes
+	// its place: a plate shows one at a time, and a message replaced in the same
+	// second is exactly the one a person misses
+	history_record(wm);
+	// A client's message is one a person can miss, so it is remembered until it
+	// leaves; the WM's own toasts (a config that does not parse) are not
+	if (detail != NULL && detail->app_id != NULL
+			&& detail->app_id[0] != '\0') {
+		snprintf(wm->notify.app, sizeof(wm->notify.app), "%s",
+			detail->app_id);
+		snprintf(wm->notify.message, sizeof(wm->notify.message), "%s", text);
+		wm->notify.urgency = (int)urgency;
+		wm->notify.record = true;
+	}
 	// Nothing is drawn with the effect off, and the log line the caller wrote is
-	// all the message there is — the same as a build without a font
+	// all the message there is — the same as a build without a font. There is no
+	// plate to leave later, so the list gets it here
 	if (wm->config.notify_timeout == 0) {
+		history_record(wm);
 		return;
 	}
 	notify_dismiss(wm);
@@ -392,6 +412,7 @@ void notify_show(struct wm *wm, const char *text,
 	if (!wm->notify.text) {
 		// Reported once, at start-up: a machine without fcft is a build that
 		// says what is wrong in the log and nowhere else
+		history_record(wm);
 		return;
 	}
 

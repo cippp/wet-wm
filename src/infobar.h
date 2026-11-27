@@ -64,6 +64,11 @@ bool infobar_scroll(struct wm *wm, double delta);
 /* The workspace changed: the lit dot is the new one */
 void infobar_workspaces(struct wm *wm);
 
+/* The notification list's badge, on every screen: dim when nothing arrived since
+ * it was opened, lit when something did, the critical colour when one of those
+ * was. Called when a message goes into the list and when the list is opened */
+void infobar_history(struct wm *wm);
+
 /* A module printed a line, or nothing: its slot is drawn again, and the plate
  * moves if the slot's width changed */
 void infobar_module_text(struct wm *wm, int index, const char *text);

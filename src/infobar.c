@@ -11,6 +11,7 @@
 
 #include "bar.h"
 #include "calendar.h"
+#include "history.h"
 #include "text.h"
 
 // The line a module's command printed: the config's font, near-white on the
@@ -53,6 +54,14 @@ static int infobar_dots_length(const struct wm *wm) {
 		+ (wm->workspace_count - 1) * infobar_dot_gap(wm);
 }
 
+/* The notification badge after the modules: one dot-shaped node and the gap that
+ * separates it from them. It is there even with an empty list — dim — because a
+ * button nobody can see is a feature nobody finds, and its colour is what says
+ * whether a message arrived since the list was opened */
+static int infobar_history_length(const struct wm *wm) {
+	return wm->config.icon_size / 2 + infobar_dot_size(wm);
+}
+
 /* How much room the module slots take, the gap from the dots included: 0 when
  * there is nothing to show, so a plate of dots is a plate of dots */
 static int infobar_modules_length(const struct wm *wm) {
@@ -78,7 +87,7 @@ static void infobar_plate_box(const struct wm *wm, const struct output *output,
 	int padding = bar_padding(wm);
 	int thickness = infobar_thickness(wm);
 	int length = infobar_dots_length(wm) + infobar_modules_length(wm)
-		+ 2 * padding;
+		+ infobar_history_length(wm) + 2 * padding;
 	*out = output->box;
 	out->height = thickness;
 	out->width = length;
@@ -95,6 +104,20 @@ static void infobar_dot_box(const struct wm *wm, const struct output *output,
 	int size = infobar_dot_size(wm);
 	out->x = plate.x + bar_padding(wm)
 		+ index * (size + infobar_dot_gap(wm));
+	out->y = plate.y + (plate.height - size) / 2;
+	out->width = size;
+	out->height = size;
+}
+
+/* The badge, at the plate's right end: after the dots and the module slots, the
+ * gap the modules use and then a dot */
+static void infobar_history_box(const struct wm *wm, const struct output *output,
+		struct wlr_box *out) {
+	struct wlr_box plate;
+	infobar_plate_box(wm, output, &plate);
+	int size = infobar_dot_size(wm);
+	out->x = plate.x + bar_padding(wm) + infobar_dots_length(wm)
+		+ infobar_modules_length(wm) + wm->config.icon_size / 2;
 	out->y = plate.y + (plate.height - size) / 2;
 	out->width = size;
 	out->height = size;
@@ -294,6 +317,8 @@ static void infobar_dots_place(struct wm *wm, struct output *output) {
 	}
 }
 
+static void infobar_history_place(struct wm *wm, struct output *output);
+
 void infobar_output_place(struct wm *wm, struct output *output) {
 	if (output->infobar_tree == NULL) {
 		return;
@@ -305,6 +330,29 @@ void infobar_output_place(struct wm *wm, struct output *output) {
 		plate.y);
 	infobar_dots_place(wm, output);
 	infobar_modules_place(wm, output);
+	infobar_history_place(wm, output);
+}
+
+/* The badge's colour is the list's state: the critical colour when a message
+ * that arrived since the list was opened was critical, near-white when one
+ * arrived at all, and the dim dot otherwise */
+static void infobar_history_place(struct wm *wm, struct output *output) {
+	struct wlr_scene_rect *node = output->infobar_history;
+	if (node == NULL) {
+		return;
+	}
+	struct wlr_box box;
+	infobar_history_box(wm, output, &box);
+	wlr_scene_rect_set_size(node, box.width, box.height);
+	wlr_scene_node_set_position(&node->node, box.x, box.y);
+	if (wm->history.unseen_critical) {
+		float urgent[4];
+		color_rgba(wm->config.notify_critical_color, urgent);
+		wlr_scene_rect_set_color(node, urgent);
+	} else {
+		wlr_scene_rect_set_color(node,
+			wm->history.unseen ? dot_lit : dot_rest);
+	}
 }
 
 bool infobar_output_add(struct wm *wm, struct output *output) {
@@ -336,6 +384,11 @@ bool infobar_output_add(struct wm *wm, struct output *output) {
 			return false;
 		}
 	}
+	output->infobar_history = wlr_scene_rect_create(tree, 0, 0, dot_rest);
+	if (output->infobar_history == NULL) {
+		infobar_output_remove(output);
+		return false;
+	}
 	for (int i = 0; i < INFOBAR_MODULES; i++) {
 		output->infobar_module[i] = wlr_scene_buffer_create(tree,
 			wm->infobar.image[i]);
@@ -358,6 +411,7 @@ void infobar_output_remove(struct output *output) {
 		output->infobar_tree = NULL;
 	}
 	output->infobar_plate = NULL;
+	output->infobar_history = NULL;
 	for (int i = 0; i < WORKSPACES; i++) {
 		output->infobar_dot[i] = NULL;
 	}
@@ -380,8 +434,9 @@ void infobar_start(struct wm *wm) {
 	if (!wm->config.infobar_shown) {
 		return;
 	}
-	// The popup hangs from a slot the new bar places somewhere else
+	// The popups hang from slots the new bar places somewhere else
 	calendar_close(wm);
+	history_close(wm);
 	// A name that is no module opens nothing, and a file that says so is worth
 	// a line in the log: the alternative is a press that does nothing
 	const char *calendar = wm->config.infobar_calendar;
@@ -423,6 +478,15 @@ void infobar_raise(struct wm *wm) {
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (output->infobar_tree != NULL) {
 			wlr_scene_node_raise_to_top(&output->infobar_tree->node);
+		}
+	}
+}
+
+void infobar_history(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree != NULL) {
+			infobar_history_place(wm, output);
 		}
 	}
 }
@@ -505,6 +569,15 @@ bool infobar_click(struct wm *wm, double x, double y) {
 					return true;
 				}
 			}
+		}
+		// The notification badge at the plate's right end: the list is opened
+		// over it, and the calendar (the other popup in the same place) goes
+		struct wlr_box badge;
+		infobar_history_box(wm, output, &badge);
+		if (wlr_box_contains_point(&badge, x, y)) {
+			calendar_close(wm);
+			history_toggle(wm, output, &badge);
+			return true;
 		}
 		// The plate is above the windows and is not theirs: a press on it
 		// that missed a dot is still the bar's and not the window's

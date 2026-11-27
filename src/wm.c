@@ -7,6 +7,7 @@
 #include "layout/layout.h"
 #include "bar.h"
 #include "calendar.h"
+#include "history.h"
 #include "infobar.h"
 #include "protocols/protocols.h"
 
@@ -599,6 +600,11 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		// The calendar is above everything while it is up: every press is the
 		// popup's, inside it does nothing and outside it puts it away
 		if (calendar_click(wm, wm->pointer_x, wm->pointer_y)) {
+			return;
+		}
+		// ...and the notification list is above everything the same way, in
+		// the other popup position
+		if (history_click(wm, wm->pointer_x, wm->pointer_y)) {
 			return;
 		}
 		// The plate is above everything and is not a client's surface: a click

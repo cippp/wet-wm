@@ -24,6 +24,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "history.h"
 #include "text.h"
 #include "wm.h"
 
@@ -234,6 +235,8 @@ void calendar_toggle(struct wm *wm, struct output *output,
 		calendar_close(wm);
 		return;
 	}
+	// The notification list is the other popup in the same place: one at a time
+	history_close(wm);
 	calendar_open(wm, output, anchor);
 }
 

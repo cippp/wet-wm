@@ -43,8 +43,14 @@ DOT_GAP = ICON // 6
 DOTS = 9 * DOT + 8 * DOT_GAP
 PLATE = (29, 32, 33)
 
-# The plate of dots only, centred: its width is the dots and the padding
-DOTS_PLATE_X = (WIDTH - (DOTS + 2 * PADDING)) // 2
+# The notification badge at the plate's right end: the gap the modules use and a
+# dot of its own, so the plate is that much longer and starts that much further
+# left than the dots alone
+BADGE = ICON // 2 + DOT
+
+# The plate of dots and the badge, centred: its width is the dots, the badge and
+# the padding
+DOTS_PLATE_X = (WIDTH - (DOTS + BADGE + 2 * PADDING)) // 2
 
 
 def dot_centre(index):
@@ -220,7 +226,7 @@ def autohide(compositor):
 
 def calendar_slot():
     """The centre of a 64 px module slot after the dots, on the bottom."""
-    plate = (WIDTH - (DOTS + ICON // 2 + 64 + 2 * PADDING)) // 2
+    plate = (WIDTH - (DOTS + BADGE + ICON // 2 + 64 + 2 * PADDING)) // 2
     x = plate + PADDING + DOTS + ICON // 2
     return x + 32, HEIGHT - THICKNESS // 2
 
@@ -440,7 +446,7 @@ def main():
                                % (short, long))
     # The dots and the padding plus the gap and the slot: a plate that starts
     # anywhere else is not the slot's width
-    want = (WIDTH - (DOTS + ICON // 2 + 80 + 2 * PADDING)) // 2
+    want = (WIDTH - (DOTS + BADGE + ICON // 2 + 80 + 2 * PADDING)) // 2
     if short != want:
         raise fx.ScenarioError("an 80 px slot puts the plate at %d, not %d"
                                % (short, want))

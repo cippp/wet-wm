@@ -146,6 +146,10 @@ struct output {
 	// One dot per workspace the session has, the current one lit. The array is
 	// the ceiling of `workspaces`: the nodes past the count stay, disabled
 	struct wlr_scene_rect *infobar_dot[WORKSPACES];
+	// The notification list's badge, after the dots and the modules: dim when
+	// nothing arrived since it was opened, lit when something did, critical when
+	// one of those was. A press on it opens the list
+	struct wlr_scene_rect *infobar_history;
 	// One line of text per module, after the dots. NULL while a module has
 	// nothing to show, which is a slot that draws nothing
 	struct wlr_scene_buffer *infobar_module[INFOBAR_MODULES];
@@ -608,6 +612,26 @@ struct system_bell {
 	struct wl_listener ring;
 };
 
+/* The notification list the infobar's badge opens: the messages that have left
+ * the plate, newest first. It lives in memory and dies with the session, and the
+ * cap is the whole of the trimming — the twenty-first message pushes the oldest
+ * out. No file: a message on disk is one whose action, icon and sender are gone,
+ * and whose body is private. */
+#define NOTIFY_HISTORY 20
+#define NOTIFY_HISTORY_APP 64
+#define NOTIFY_HISTORY_TEXT 512
+
+struct history_entry {
+	// The application's name for itself (the bus's `desktop-entry`), which is
+	// where the plate takes its icon from
+	char app[NOTIFY_HISTORY_APP];
+	// The summary and the body on one line, as the plate drew it
+	char text[NOTIFY_HISTORY_TEXT];
+	// The bus's `urgency` hint: 0 low, 1 normal, 2 critical. An int and not
+	// `enum notify_urgency`, which is declared below this struct
+	int urgency;
+};
+
 struct wm {
 	struct wl_display *display;
 	struct wlr_backend *backend;
@@ -866,7 +890,37 @@ struct wm {
 		// The session bus, when the build has it and the name was free: the
 		// other way in, for `notify-send` and a bar (src/notify_dbus.c)
 		struct notify_bus *bus;
+		// The client's message, kept until it leaves the plate: one
+		// notification is drawn at a time, so this is what the list gets when
+		// the plate is replaced or closed. `record` is false for the messages
+		// of the WM's own, which are not notifications a person missed. Not
+		// `text`, which above is the font
+		char message[NOTIFY_HISTORY_TEXT];
+		char app[NOTIFY_HISTORY_APP];
+		int urgency;
+		bool record;
 	} notify;
+	// The messages that have left the plate: the last NOTIFY_HISTORY of them,
+	// newest first, the badge's two answers — whether anything arrived since the
+	// list was opened, and whether one of those is critical — and the popup when
+	// it is up
+	struct {
+		struct history_entry entry[NOTIFY_HISTORY];
+		int count;
+		// Where the oldest entry is in the ring: the next one to be pushed out
+		int first;
+		bool unseen;
+		bool unseen_critical;
+		struct wlr_scene_tree *tree;
+		// Where the popup is drawn, for the pointer's press test
+		struct wlr_box box;
+		// The boxes it was built from, so a message that arrives while it is
+		// open is drawn without waiting for the next press. Plain boxes and
+		// not the output, which can go away
+		struct wlr_box anchor;
+		struct wlr_box screen;
+		bool open;
+	} history;
 	// The players notifications started: the only children this compositor
 	// waits for, reaped by one signal source
 	struct {
