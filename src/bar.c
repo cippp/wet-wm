@@ -14,7 +14,6 @@
 
 #include "desktop/desktop.h"
 #include "icon/icon.h"
-#include "text.h"
 
 // The sweep is drawn with the icons (`bar_icons_place()`) and started from the
 // focus (`bar_focus_sweep()`), and both are below the two it needs
@@ -100,34 +99,6 @@ static bool bar_vertical(const struct wm *wm) {
 		|| wm->config.bar_position == BAR_POSITION_RIGHT;
 }
 
-// The line a module's command printed: the config's font, near-white on the
-// plate, with two pixels of air around it. A module is one line, and a line
-// wider than the bar is cut where the slot ends
-#define BAR_MODULE_INK 0xffe6e6e6
-#define BAR_MODULE_TEXT_MAX_PX 320
-
-/* How much room the module slots take along a horizontal plate, the gap before
- * the first one included: 0 for a bar with no modules or one at a left or right
- * edge, where a line of text has nowhere to go. A module with nothing to show
- * takes no room, so the plate is as long as what is actually drawn on it */
-static int bar_module_length(const struct wm *wm) {
-	if (bar_vertical(wm)) {
-		return 0;
-	}
-	int gap = wm->config.icon_size / 2;
-	int length = 0;
-	bool any = false;
-	for (int i = 0; i < wm->config.module.count; i++) {
-		struct wlr_buffer *image = wm->bar.module_image[i];
-		if (image == NULL) {
-			continue;
-		}
-		length += image->width + (any ? gap : 0);
-		any = true;
-	}
-	return any ? gap + length : 0;
-}
-
 /* Where the icons run: the first one's offset along the edge, the distance
  * between two, and how much of the edge the run takes. A list too long for the
  * edge closes the gap rather than leaving icons outside the screen — the
@@ -140,10 +111,6 @@ static void bar_run(const struct wm *wm, int along, int *first, int *step,
 	int count = wm->bar.count;
 	int total = count * icon + (count - 1) * gap;
 	int used = icon;
-	// The modules are part of the run, after the icons: the plate is the
-	// whole of it, centred on the screen, so both move when a line appears.
-	// A bar at a left or right edge has no room for text and says 0 here
-	int extra = bar_module_length(wm);
 	if (count > 1) {
 		if (total > along) {
 			*step = (along - icon) / (count - 1);
@@ -157,7 +124,7 @@ static void bar_run(const struct wm *wm, int along, int *first, int *step,
 	} else {
 		*step = icon;
 	}
-	*first = (along - used - extra) / 2;
+	*first = (along - used) / 2;
 	if (used_out != NULL) {
 		*used_out = used;
 	}
@@ -175,7 +142,7 @@ static void bar_plate_box(const struct wm *wm, const struct output *output,
 	int along = vertical ? output->box.height : output->box.width;
 	int first = 0, step = 0, used = wm->config.icon_size;
 	bar_run(wm, along, &first, &step, &used);
-	int length = used + bar_module_length(wm) + 2 * padding;
+	int length = used + 2 * padding;
 	*out = output->box;
 	if (vertical) {
 		out->width = thickness;
@@ -214,47 +181,6 @@ static void bar_icon_box(const struct wm *wm, const struct output *output,
 	}
 	out->width = size;
 	out->height = size;
-}
-
-/* One module's slot: after the icons, one gap from the last of them, and the
- * line's own width. The slot is centred across the plate, because its picture is
- * a line of text and not an icon that fills the plate's thickness */
-static void bar_module_box(const struct wm *wm, const struct output *output,
-		int index, struct wlr_box *out) {
-	struct wlr_box plate;
-	bar_plate_box(wm, output, &plate);
-	int first = 0, step = 0, used = wm->config.icon_size;
-	bar_run(wm, plate.width, &first, &step, &used);
-	int gap = wm->config.icon_size / 2;
-	int x = plate.x + bar_padding(wm) + used + gap;
-	for (int i = 0; i < index; i++) {
-		struct wlr_buffer *before = wm->bar.module_image[i];
-		if (before != NULL) {
-			x += (int)before->width + gap;
-		}
-	}
-	struct wlr_buffer *image = wm->bar.module_image[index];
-	out->x = x;
-	out->width = image != NULL ? (int)image->width : 0;
-	out->height = image != NULL ? (int)image->height : 0;
-	out->y = plate.y + (plate.height - out->height) / 2;
-}
-
-static void bar_modules_place(struct wm *wm, struct output *output) {
-	for (int i = 0; i < BAR_MODULES; i++) {
-		struct wlr_scene_buffer *node = output->bar_module[i];
-		if (node == NULL) {
-			continue;
-		}
-		bool on = wm->bar.module_image[i] != NULL && !bar_vertical(wm);
-		wlr_scene_node_set_enabled(&node->node, on);
-		if (!on) {
-			continue;
-		}
-		struct wlr_box box;
-		bar_module_box(wm, output, i, &box);
-		wlr_scene_node_set_position(&node->node, box.x, box.y);
-	}
 }
 
 /* The place of a name whose picture the theme does not have: the plate's colour
@@ -457,37 +383,6 @@ void bar_output_place(struct wm *wm, struct output *output) {
 	wlr_scene_rect_set_size(output->bar_plate, plate.width, plate.height);
 	wlr_scene_node_set_position(&output->bar_plate->node, plate.x, plate.y);
 	bar_icons_place(wm, output);
-	bar_modules_place(wm, output);
-}
-
-/* A module printed a line, or printed nothing: the slot's picture is drawn
- * again, and the plate and the other slots move if its width changed. The buffer
- * is the module's own reference — the outputs' nodes take their own — because
- * the slot's place is its width */
-void bar_module_text(struct wm *wm, int index, const char *text) {
-	if (index < 0 || index >= BAR_MODULES) {
-		return;
-	}
-	if (wm->bar.module_image[index] != NULL) {
-		wlr_buffer_drop(wm->bar.module_image[index]);
-		wm->bar.module_image[index] = NULL;
-	}
-	if (text != NULL && text[0] != '\0') {
-		struct wlr_buffer *buffer = text_draw(text_font(wm->config.font),
-			text, BAR_MODULE_INK, 0x00000000, 2, BAR_MODULE_TEXT_MAX_PX);
-		wm->bar.module_image[index] = buffer;
-	}
-	struct output *output;
-	wl_list_for_each(output, &wm->outputs, link) {
-		if (output->bar_tree == NULL) {
-			continue;
-		}
-		if (output->bar_module[index] != NULL) {
-			wlr_scene_buffer_set_buffer(output->bar_module[index],
-				wm->bar.module_image[index]);
-		}
-		bar_output_place(wm, output);
-	}
 }
 
 void bar_output_remove(struct output *output) {
@@ -501,9 +396,6 @@ void bar_output_remove(struct output *output) {
 		output->bar_icon[i] = NULL;
 		output->bar_glow[i] = NULL;
 		output->bar_slot[i] = NULL;
-	}
-	for (int i = 0; i < BAR_MODULES; i++) {
-		output->bar_module[i] = NULL;
 	}
 }
 
@@ -867,12 +759,6 @@ void bar_finish(struct wm *wm) {
 			wm->bar.image[i] = NULL;
 		}
 	}
-	for (int i = 0; i < BAR_MODULES; i++) {
-		if (wm->bar.module_image[i] != NULL) {
-			wlr_buffer_drop(wm->bar.module_image[i]);
-			wm->bar.module_image[i] = NULL;
-		}
-	}
 	wm->bar.count = 0;
 }
 
@@ -996,18 +882,6 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 			bar_output_remove(output);
 			return false;
 		}
-	}
-	for (int i = 0; i < BAR_MODULES; i++) {
-		// A module's line, after the icons and below the sweep. Its picture
-		// is shared by every output: one drawing, N screens
-		output->bar_module[i] = wlr_scene_buffer_create(tree,
-			wm->bar.module_image[i]);
-		if (output->bar_module[i] == NULL) {
-			bar_output_remove(output);
-			return false;
-		}
-		wlr_scene_node_set_enabled(&output->bar_module[i]->node,
-			wm->bar.module_image[i] != NULL && !bar_vertical(wm));
 	}
 	// Last, so it is above the plate and the icons, and disabled: the light is
 	// a sweep the focus starts, and a bar nobody has moved the focus on is dark

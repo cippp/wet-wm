@@ -268,19 +268,34 @@ icon_size = 24
 # anything. `animations[focus]` is the ring's business, not the sweep's.
 # bar_focus_sweep = 180
 
-# A command the bar runs on a clock, its last line of output drawn in a slot
-# after the icons: `module = <name> <ms> <command>`. The command is the rest of
-# the line and runs through `/bin/sh -c`, so a pipeline is as welcome as one
-# program; the interval is 100..600000 ms, and the name is the slot's own, for
-# the log and the dump. A slot is as wide as its line, the plate grows with it,
-# and a line drawn once is sampled by every screen. A command still running at
-# its next tick is killed and the slot keeps what it last showed — a hung module
-# is a slot that stops changing, not a bar that stops drawing — and a command
-# that fails leaves an empty slot. `module =` with nothing after it clears the
-# list. Nothing is started, and nothing drawn, on a bar at the left or right
-# edge: a line does not fit across a plate `icon_size` thick.
-# module = clock 1000 date +%H:%M
-# module = battery 30000 sh -c 'cat /sys/class/power_supply/BAT0/capacity'
+# The infobar: the second bar, a plate at the top or the bottom with the nine
+# workspaces' dots and, after them, the command modules below. It is not the
+# launchbar: the launcher is a list of icons that comes and goes, the infobar is
+# the session's own state, and a file can have one at each edge. `infobar = off`
+# or no line is no infobar; `infobar_color` is the plate's colour, with the same
+# alpha rule as `bar_color`, default #1d2021. Only the two horizontal edges: a
+# line of text does not fit across a vertical plate.
+# infobar = top
+# infobar_color = #1d2021cc
+
+# The dots are the workspaces, always there when the infobar is: the current one
+# lit. A press on a dot selects that workspace (a press on the lit one does
+# nothing), and the wheel over the plate steps through them, wrapping at the ends.
+
+# A command the infobar runs on a clock, its last line of output drawn in a slot
+# after the dots: `infobar_module = <name> <ms> <px> <command>`. The command is
+# the rest of the line and runs through `/bin/sh -c`, so a pipeline is as welcome
+# as one program; the interval is 100..600000 ms, and the name is the slot's own,
+# for the log and the dump. The slot's width is its own in px, 0..1000: 0 is as
+# wide as the line and the plate grows and shrinks with it, a width is a box the
+# line is drawn inside, so a clock that goes from `9:59` to `10:00` does not move
+# the dots. A line that does not fit is cut with an ellipsis. A line drawn once is
+# sampled by every screen. A command still running at its next tick is killed and
+# the slot keeps what it last showed — a hung module is a slot that stops
+# changing, not a bar that stops drawing — and a command that fails leaves an
+# empty slot. `infobar_module =` with nothing after it clears the list.
+# infobar_module = clock 1000 64 date +%H:%M
+# infobar_module = battery 30000 0 sh -c 'cat /sys/class/power_supply/BAT0/capacity'
 
 # dwl's smart border, 1 or 0, default the file's 1. The only tiled window on an
 # output is the desktop, so it is drawn without the ring, without the corner

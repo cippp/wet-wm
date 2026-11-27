@@ -45,3 +45,10 @@ struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
 struct wlr_buffer *text_draw_icon(struct fcft_font *font, const char *text,
 		uint32_t fg, uint32_t bg, int pad, int max_width,
 		const struct icon_image *icon, int gap);
+
+/* The same line in a box exactly `width` px wide, the text at its left edge and
+ * the rest of the box transparent: a slot whose text changes width does not
+ * move what is beside it. The line is cut with an ellipsis like any other when
+ * it does not fit */
+struct wlr_buffer *text_draw_slot(struct fcft_font *font, const char *text,
+		uint32_t fg, uint32_t bg, int pad, int width);

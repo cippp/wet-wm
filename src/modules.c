@@ -22,7 +22,7 @@
 
 #include <wlr/util/log.h>
 
-#include "bar.h"
+#include "infobar.h"
 #include "wm.h"
 
 /* The longest line a slot keeps, and the most of a command's output that is
@@ -45,7 +45,7 @@ struct module_run {
 
 struct modules {
 	struct wm *wm;
-	struct module_run run[BAR_MODULES];
+	struct module_run run[INFOBAR_MODULES];
 	struct wl_event_source *sigchld;
 };
 
@@ -107,7 +107,7 @@ static void module_take_text(struct module_run *run) {
 		return;
 	}
 	memcpy(run->text, line, length + 1);
-	bar_module_text(run->wm, run->index, run->text);
+	infobar_module_text(run->wm, run->index, run->text);
 }
 
 static int module_read(int fd, uint32_t mask, void *data) {
@@ -141,8 +141,8 @@ static int module_read(int fd, uint32_t mask, void *data) {
  * command run by a session that blocks signals is a command that can be
  * killed */
 static void module_spawn(struct module_run *run) {
-	const struct bar_module *module =
-		&run->wm->config.module.entry[run->index];
+	const struct infobar_module *module =
+		&run->wm->config.infobar_module.entry[run->index];
 	int fds[2];
 	if (pipe(fds) < 0) {
 		wlr_log(WLR_ERROR, "wet: module %s: cannot make a pipe (%s)",
@@ -197,8 +197,8 @@ static void module_spawn(struct module_run *run) {
 
 static int module_tick(void *data) {
 	struct module_run *run = data;
-	const struct bar_module *module =
-		&run->wm->config.module.entry[run->index];
+	const struct infobar_module *module =
+		&run->wm->config.infobar_module.entry[run->index];
 	module_reader_stop(run);
 	if (run->pid > 0) {
 		kill(run->pid, SIGKILL);
@@ -221,7 +221,7 @@ static int module_tick(void *data) {
 static int modules_sigchld(int signal, void *data) {
 	struct modules *modules = data;
 	(void)signal;
-	for (int i = 0; i < BAR_MODULES; i++) {
+	for (int i = 0; i < INFOBAR_MODULES; i++) {
 		struct module_run *run = &modules->run[i];
 		if (run->pid <= 0) {
 			continue;
@@ -236,15 +236,13 @@ static int modules_sigchld(int signal, void *data) {
 
 void modules_start(struct wm *wm) {
 	modules_finish(wm);
-	int count = wm->config.module.count;
+	int count = wm->config.infobar_module.count;
 	if (count == 0) {
 		return;
 	}
-	// A module is a line of text, and only a bar at the top or the bottom has
-	// the room for one. No bar at all is no slots to fill either
-	if (wm->bar.count == 0 || !wm->config.bar_shown
-			|| wm->config.bar_position == BAR_POSITION_LEFT
-			|| wm->config.bar_position == BAR_POSITION_RIGHT) {
+	// A module is a line of text, and only the infobar has the room for one:
+	// the launchbar is icons. No bar is no slots to fill either
+	if (!wm->config.infobar_shown) {
 		return;
 	}
 	struct modules *modules = calloc(1, sizeof(*modules));
@@ -279,7 +277,7 @@ void modules_finish(struct wm *wm) {
 	}
 	// Every slot, not the config's count: a reload can name fewer modules
 	// than the run before it, and the ones off the end still have a clock
-	for (int i = 0; i < BAR_MODULES; i++) {
+	for (int i = 0; i < INFOBAR_MODULES; i++) {
 		struct module_run *run = &modules->run[i];
 		if (run->timer != NULL) {
 			wl_event_source_remove(run->timer);
@@ -303,7 +301,7 @@ void modules_finish(struct wm *wm) {
 
 const char *modules_text(struct wm *wm, int index) {
 	if (wm->modules == NULL || index < 0
-			|| index >= wm->config.module.count) {
+			|| index >= wm->config.infobar_module.count) {
 		return "";
 	}
 	return wm->modules->run[index].text;

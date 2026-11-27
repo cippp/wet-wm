@@ -138,9 +138,16 @@ struct output {
 	// A square under a name whose picture the theme does not have: the place
 	// to press, drawn where the icon would be. NULL for a name with a picture
 	struct wlr_scene_rect *bar_slot[BAR_ENTRIES];
-	// One line of text per module, after the icons. NULL while a module has
+
+	// The infobar on this screen: its own tree, so it can be raised over the
+	// windows like the launchbar and still be a plate of its own
+	struct wlr_scene_tree *infobar_tree;
+	struct wlr_scene_rect *infobar_plate;
+	// One dot per workspace; the current one is the lit dot
+	struct wlr_scene_rect *infobar_dot[WORKSPACES];
+	// One line of text per module, after the dots. NULL while a module has
 	// nothing to show, which is a slot that draws nothing
-	struct wlr_scene_buffer *bar_module[BAR_MODULES];
+	struct wlr_scene_buffer *infobar_module[INFOBAR_MODULES];
 
 	// Switched off by `monitor <name> off` or by the config: out of the layout
 	// and out of the scene, so nothing is drawn on it and the pointer cannot
@@ -818,13 +825,15 @@ struct wm {
 		double sweep;
 		int64_t sweep_since;
 		bool sweeping;
-		// The module slots' pictures, one per module, shared by every output:
-		// the same line drawn once and sampled by each screen's node. NULL is
-		// a slot with nothing to show
-		struct wlr_buffer *module_image[BAR_MODULES];
 		double placed_x, placed_y;
 		bool placed;
 	} bar;
+	// The infobar's module slots, one picture per module, shared by every
+	// output's node: one drawing, N screens. NULL is a slot with nothing to
+	// show. The workspace dots are rects of the outputs and keep nothing here
+	struct {
+		struct wlr_buffer *image[INFOBAR_MODULES];
+	} infobar;
 	// The WM's own message on screen: a plate of ours with the text in it, above
 	// everything, for `notify_timeout` ms. One at a time
 	struct {

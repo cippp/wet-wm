@@ -103,28 +103,33 @@ struct bar_list {
 	char name[BAR_ENTRIES][BAR_NAME_MAX];
 };
 
-/* The bar's modules: commands it runs on a clock, the last line of each printed
- * in its own slot. A module is a name (the slot's, for the log and the dump), an
- * interval in ms, and the rest of the line as the command — `/bin/sh -c` takes
- * it, so a pipeline or a flag is the same line a shell would run */
-#define BAR_MODULES 8
-#define BAR_MODULE_NAME_MAX 32
-#define BAR_MODULE_COMMAND_MAX 256
+/* The infobar's modules: commands it runs on a clock, the last line of each
+ * printed in its own slot. A module is a name (the slot's, for the log and the
+ * dump), an interval in ms, a slot width in px (0: as wide as the line) and the
+ * rest of the line as the command — `/bin/sh -c` takes it, so a pipeline or a
+ * flag is the same line a shell would run */
+#define INFOBAR_MODULES 8
+#define INFOBAR_MODULE_NAME_MAX 32
+#define INFOBAR_MODULE_COMMAND_MAX 256
+#define INFOBAR_MODULE_WIDTH_MAX 1000
 /* The shortest and longest interval a line can ask for: 100 ms is the fastest a
  * bar can ask a command and still be a bar, and ten minutes is long enough for
  * anything a person would want on screen */
-#define BAR_MODULE_MS_MIN 100
-#define BAR_MODULE_MS_MAX 600000
+#define INFOBAR_MODULE_MS_MIN 100
+#define INFOBAR_MODULE_MS_MAX 600000
 
-struct bar_module {
-	char name[BAR_MODULE_NAME_MAX];
+struct infobar_module {
+	char name[INFOBAR_MODULE_NAME_MAX];
 	int interval;
-	char command[BAR_MODULE_COMMAND_MAX];
+	// The slot's width in px, 0 for the line's own: a clock whose numbers change
+	// width must not move the rest of the bar
+	int width;
+	char command[INFOBAR_MODULE_COMMAND_MAX];
 };
 
-struct bar_module_list {
+struct infobar_module_list {
 	int count;
-	struct bar_module entry[BAR_MODULES];
+	struct infobar_module entry[INFOBAR_MODULES];
 };
 
 /* What the ring around a window goes around, and the two answers are two
@@ -282,7 +287,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 73
+#define CONFIG_KEY_MAX 75
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -433,10 +438,17 @@ struct config {
 	// icons, no work), the size of a resting icon in px, and the edge it is
 	// drawn on. The names are resolved through `lib/desktop` when the WM starts
 	struct bar_list bar;
-	// The commands the bar runs on a clock, in the slots after the icons.
-	// Nothing here is drawn on a bar at a left or right edge: a line of text
-	// does not fit across a plate `icon_size` thick
-	struct bar_module_list module;
+	// The infobar: the second bar, at an edge of its own, with the workspace
+	// dots and the command modules. Independent of the launchbar above: a
+	// session can have either, both, or one at each edge. Only `top` and
+	// `bottom`: a line of text does not fit across a plate `icon_size` thick
+	bool infobar_shown;
+	enum bar_position infobar_position;
+	// The infobar plate's colour, the same default and the same alpha rule as
+	// the launchbar's
+	uint32_t infobar_color;
+	// The commands the infobar runs on a clock, in the slots after the dots
+	struct infobar_module_list infobar_module;
 	int icon_size;
 	enum bar_position bar_position;
 	// The plate's colour, `#RRGGBBAA`. A launcher sits over a window, so it is

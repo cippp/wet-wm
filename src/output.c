@@ -4,6 +4,7 @@
  */
 #include "wm.h"
 #include "bar.h"
+#include "infobar.h"
 
 #include <strings.h>
 
@@ -588,9 +589,13 @@ static void outputs_places_refresh(struct wm *wm) {
 		if (output->bar_tree == NULL) {
 			bar_output_add(wm, output);
 		}
+		if (output->infobar_tree == NULL) {
+			infobar_output_add(wm, output);
+		}
 		arrange_layers(wm, output->wlr_output);
 		output_effects_resized(wm, output);
 		bar_output_place(wm, output);
+		infobar_output_place(wm, output);
 	}
 }
 
@@ -638,8 +643,10 @@ static bool output_attach(struct wm *wm, struct output *output) {
 		}
 	}
 	// The launcher bar draws on every screen that is on, and a screen that
-	// arrives later finds the entries already resolved
+	// arrives later finds the entries already resolved; the infobar is the
+	// same rule, of its own plate
 	bar_output_add(wm, output);
+	infobar_output_add(wm, output);
 	return true;
 }
 
@@ -654,6 +661,7 @@ static void output_detach(struct wm *wm, struct output *output) {
 		output->background = NULL;
 	}
 	bar_output_remove(output);
+	infobar_output_remove(output);
 	if (output->blur_cache != NULL) {
 		wlr_scene_node_destroy(&output->blur_cache->node);
 		output->blur_cache = NULL;

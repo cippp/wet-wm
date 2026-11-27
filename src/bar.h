@@ -68,9 +68,4 @@ void bar_focus_sweep(struct wm *wm);
  * was on an icon and the program is starting. */
 bool bar_click(struct wm *wm, double x, double y);
 
-/* The line one of the bar's modules printed, or an empty string for a slot with
- * nothing to show: the picture is drawn again, and the plate moves if its width
- * changed. Called by the modules' reader, not by the bar itself. */
-void bar_module_text(struct wm *wm, int index, const char *text);
-
 #endif // WET_BAR_H

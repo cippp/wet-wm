@@ -185,7 +185,7 @@ static void text_draw_glyph(struct fcft_font *font, pixman_image_t *image,
 
 static struct wlr_buffer *text_draw_line(struct fcft_font *font,
 		const char *text, uint32_t fg, uint32_t bg, int pad, int max_width,
-		const struct icon_image *icon, int gap) {
+		bool fill_width, const struct icon_image *icon, int gap) {
 	if (font == NULL || text == NULL || text[0] == '\0') {
 		return NULL;
 	}
@@ -244,6 +244,10 @@ static struct wlr_buffer *text_draw_line(struct fcft_font *font,
 			used += step;
 			shown++;
 		}
+		width = max_width;
+	} else if (fill_width && max_width > 0) {
+		// A box wider than the line is not a cut line: the room after the
+		// text is the slot's, and nothing is drawn there
 		width = max_width;
 	}
 
@@ -340,13 +344,18 @@ static struct wlr_buffer *text_draw_line(struct fcft_font *font,
 
 struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
 		uint32_t fg, uint32_t bg, int pad, int max_width) {
-	return text_draw_line(font, text, fg, bg, pad, max_width, NULL, 0);
+	return text_draw_line(font, text, fg, bg, pad, max_width, false, NULL, 0);
 }
 
 struct wlr_buffer *text_draw_icon(struct fcft_font *font, const char *text,
 		uint32_t fg, uint32_t bg, int pad, int max_width,
 		const struct icon_image *icon, int gap) {
-	return text_draw_line(font, text, fg, bg, pad, max_width, icon, gap);
+	return text_draw_line(font, text, fg, bg, pad, max_width, false, icon, gap);
+}
+
+struct wlr_buffer *text_draw_slot(struct fcft_font *font, const char *text,
+		uint32_t fg, uint32_t bg, int pad, int width) {
+	return text_draw_line(font, text, fg, bg, pad, width, true, NULL, 0);
 }
 
 #else /* !HAVE_FCFT */
@@ -374,6 +383,11 @@ struct wlr_buffer *text_draw(struct fcft_font *font, const char *text,
 struct wlr_buffer *text_draw_icon(struct fcft_font *font, const char *text,
 		uint32_t fg, uint32_t bg, int pad, int max_width,
 		const struct icon_image *icon, int gap) {
+	return NULL;
+}
+
+struct wlr_buffer *text_draw_slot(struct fcft_font *font, const char *text,
+		uint32_t fg, uint32_t bg, int pad, int width) {
 	return NULL;
 }
 

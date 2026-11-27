@@ -5,6 +5,7 @@
  */
 #include "wm.h"
 #include "bar.h"
+#include "infobar.h"
 
 /* The focused ring's plain colour, in the file's `#RRGGBB` order — the #005577
  * dwl's test configuration starts from. A file that asks for a gradient paints
@@ -522,6 +523,7 @@ void restack(struct wm *wm) {
 	// whatever a client does, and a restack in progress can put a window over
 	// it without knowing it is there
 	bar_raise(wm);
+	infobar_raise(wm);
 }
 
 /* The box a window occupies, in the surface's own coordinates.

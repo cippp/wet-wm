@@ -6,6 +6,7 @@
 #include "wm.h"
 #include "layout/layout.h"
 #include "bar.h"
+#include "infobar.h"
 #include "protocols/protocols.h"
 
 // The band around a float's edge the pointer is in, and the shape it gives it:
@@ -606,6 +607,10 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		if (bar_click(wm, wm->pointer_x, wm->pointer_y)) {
 			return;
 		}
+		// The infobar's dots are the workspaces: a press there selects one
+		if (infobar_click(wm, wm->pointer_x, wm->pointer_y)) {
+			return;
+		}
 		// The decorations a person presses without a key: the bar (drag, the
 		// two buttons, a double click that fills the screen or empties it) and
 		// the band around a float. The bar first, because it is above the band
@@ -769,6 +774,11 @@ void seat_scroll(struct wm *wm, uint32_t time_msec,
 		enum wl_pointer_axis orientation, double delta,
 		int32_t delta_discrete, enum wl_pointer_axis_source source,
 		enum wl_pointer_axis_relative_direction relative_direction) {
+	// A wheel over the infobar steps through the workspaces: the plate is the
+	// bar's, so the window under it does not also see the turn
+	if (infobar_scroll(wm, delta)) {
+		return;
+	}
 	if (wm->focus_on_scroll && wm->cursor_mode == CURSOR_PASSTHROUGH) {
 		double sx = 0, sy = 0, lx = 0, ly = 0;
 		struct wlr_surface *surface = NULL;
@@ -933,6 +943,9 @@ void workspace_switch(struct wm *wm, int index) {
 	// before it is an image left on a screen with no client at all, and nothing
 	// on this one asks for it back (`cursor_restore()`)
 	process_cursor_motion_at(wm, wm->pointer_x, wm->pointer_y, 0);
+	// The infobar's dots follow the screen, not the keyboard: the one that is lit
+	// is the workspace that just came on
+	infobar_workspaces(wm);
 }
 
 /* Super+Shift+<n>: send the focused window there. It leaves this workspace

@@ -1,0 +1,349 @@
+/*
+ * The infobar: see infobar.h for what it is and why it is a bar of its own.
+ */
+#include "wm.h"
+#include "infobar.h"
+
+#include <string.h>
+
+#include <wlr/types/wlr_scene.h>
+
+#include "bar.h"
+#include "text.h"
+
+// The line a module's command printed: the config's font, near-white on the
+// plate, with two pixels of air around it. A slot is one line
+#define INFOBAR_INK 0xffe6e6e6
+#define INFOBAR_TEXT_PAD 2
+
+// The dots: the current workspace at 90% white, the others at 25%, both
+// premultiplied the way every scene rect's colour is
+static const float dot_lit[4] = { 0.90f, 0.90f, 0.90f, 0.90f };
+static const float dot_rest[4] = { 0.25f, 0.25f, 0.25f, 0.25f };
+
+static int infobar_thickness(const struct wm *wm) {
+	return wm->config.icon_size + 2 * bar_padding(wm);
+}
+
+static int infobar_dot_size(const struct wm *wm) {
+	int size = wm->config.icon_size / 3;
+	return size < 4 ? 4 : size;
+}
+
+static int infobar_dot_gap(const struct wm *wm) {
+	int gap = wm->config.icon_size / 6;
+	return gap < 2 ? 2 : gap;
+}
+
+static int infobar_dots_length(const struct wm *wm) {
+	return WORKSPACES * infobar_dot_size(wm)
+		+ (WORKSPACES - 1) * infobar_dot_gap(wm);
+}
+
+/* How much room the module slots take, the gap from the dots included: 0 when
+ * there is nothing to show, so a plate of dots is a plate of dots */
+static int infobar_modules_length(const struct wm *wm) {
+	int gap = wm->config.icon_size / 2;
+	int length = 0;
+	bool any = false;
+	for (int i = 0; i < wm->config.infobar_module.count; i++) {
+		struct wlr_buffer *image = wm->infobar.image[i];
+		if (image == NULL) {
+			continue;
+		}
+		length += image->width + (any ? gap : 0);
+		any = true;
+	}
+	return any ? gap + length : 0;
+}
+
+/* The plate, in layout coordinates: centred on the edge, as long as the dots
+ * and the slots and the padding around them, and `icon_size` plus the padding
+ * thick across it */
+static void infobar_plate_box(const struct wm *wm, const struct output *output,
+		struct wlr_box *out) {
+	int padding = bar_padding(wm);
+	int thickness = infobar_thickness(wm);
+	int length = infobar_dots_length(wm) + infobar_modules_length(wm)
+		+ 2 * padding;
+	*out = output->box;
+	out->height = thickness;
+	out->width = length;
+	out->x = output->box.x + (output->box.width - length) / 2;
+	if (wm->config.infobar_position == BAR_POSITION_BOTTOM) {
+		out->y = output->box.y + output->box.height - thickness;
+	}
+}
+
+static void infobar_dot_box(const struct wm *wm, const struct output *output,
+		int index, struct wlr_box *out) {
+	struct wlr_box plate;
+	infobar_plate_box(wm, output, &plate);
+	int size = infobar_dot_size(wm);
+	out->x = plate.x + bar_padding(wm)
+		+ index * (size + infobar_dot_gap(wm));
+	out->y = plate.y + (plate.height - size) / 2;
+	out->width = size;
+	out->height = size;
+}
+
+static void infobar_module_box(const struct wm *wm, const struct output *output,
+		int index, struct wlr_box *out) {
+	struct wlr_box plate;
+	infobar_plate_box(wm, output, &plate);
+	int gap = wm->config.icon_size / 2;
+	int x = plate.x + bar_padding(wm) + infobar_dots_length(wm) + gap;
+	for (int i = 0; i < index; i++) {
+		struct wlr_buffer *before = wm->infobar.image[i];
+		if (before != NULL) {
+			x += (int)before->width + gap;
+		}
+	}
+	struct wlr_buffer *image = wm->infobar.image[index];
+	out->x = x;
+	out->width = image != NULL ? (int)image->width : 0;
+	out->height = image != NULL ? (int)image->height : 0;
+	out->y = plate.y + (plate.height - out->height) / 2;
+}
+
+static void infobar_modules_place(struct wm *wm, struct output *output) {
+	for (int i = 0; i < INFOBAR_MODULES; i++) {
+		struct wlr_scene_buffer *node = output->infobar_module[i];
+		if (node == NULL) {
+			continue;
+		}
+		bool on = wm->infobar.image[i] != NULL;
+		wlr_scene_node_set_enabled(&node->node, on);
+		if (!on) {
+			continue;
+		}
+		struct wlr_box box;
+		infobar_module_box(wm, output, i, &box);
+		wlr_scene_node_set_position(&node->node, box.x, box.y);
+	}
+}
+
+static void infobar_dots_place(struct wm *wm, struct output *output) {
+	int current = wm->workspace;
+	for (int i = 0; i < WORKSPACES; i++) {
+		struct wlr_scene_rect *dot = output->infobar_dot[i];
+		if (dot == NULL) {
+			continue;
+		}
+		struct wlr_box box;
+		infobar_dot_box(wm, output, i, &box);
+		wlr_scene_rect_set_size(dot, box.width, box.height);
+		wlr_scene_node_set_position(&dot->node, box.x, box.y);
+		wlr_scene_rect_set_color(dot,
+			i == current - 1 ? dot_lit : dot_rest);
+	}
+}
+
+void infobar_output_place(struct wm *wm, struct output *output) {
+	if (output->infobar_tree == NULL) {
+		return;
+	}
+	struct wlr_box plate;
+	infobar_plate_box(wm, output, &plate);
+	wlr_scene_rect_set_size(output->infobar_plate, plate.width, plate.height);
+	wlr_scene_node_set_position(&output->infobar_plate->node, plate.x,
+		plate.y);
+	infobar_dots_place(wm, output);
+	infobar_modules_place(wm, output);
+}
+
+bool infobar_output_add(struct wm *wm, struct output *output) {
+	if (!wm->config.infobar_shown || output->scene_output == NULL
+			|| output->infobar_tree != NULL) {
+		return false;
+	}
+	struct wlr_scene_tree *tree = wlr_scene_tree_create(&wm->scene->tree);
+	if (tree == NULL) {
+		return false;
+	}
+	output->infobar_tree = tree;
+	float color[4];
+	color_rgba(wm->config.infobar_color, color);
+	output->infobar_plate = wlr_scene_rect_create(tree, 0, 0, color);
+	if (output->infobar_plate == NULL) {
+		infobar_output_remove(output);
+		return false;
+	}
+	if (!corner_radii_is_empty(wm->corner_radii)) {
+		wlr_scene_rect_set_corner_radii(output->infobar_plate,
+			wm->corner_radii);
+	}
+	for (int i = 0; i < WORKSPACES; i++) {
+		output->infobar_dot[i] = wlr_scene_rect_create(tree, 0, 0,
+			i == wm->workspace - 1 ? dot_lit : dot_rest);
+		if (output->infobar_dot[i] == NULL) {
+			infobar_output_remove(output);
+			return false;
+		}
+	}
+	for (int i = 0; i < INFOBAR_MODULES; i++) {
+		output->infobar_module[i] = wlr_scene_buffer_create(tree,
+			wm->infobar.image[i]);
+		if (output->infobar_module[i] == NULL) {
+			infobar_output_remove(output);
+			return false;
+		}
+		wlr_scene_node_set_enabled(&output->infobar_module[i]->node,
+			wm->infobar.image[i] != NULL);
+	}
+	infobar_output_place(wm, output);
+	infobar_raise(wm);
+	return true;
+}
+
+void infobar_output_remove(struct output *output) {
+	if (output->infobar_tree != NULL) {
+		wlr_scene_node_destroy(&output->infobar_tree->node);
+		output->infobar_tree = NULL;
+	}
+	output->infobar_plate = NULL;
+	for (int i = 0; i < WORKSPACES; i++) {
+		output->infobar_dot[i] = NULL;
+	}
+	for (int i = 0; i < INFOBAR_MODULES; i++) {
+		output->infobar_module[i] = NULL;
+	}
+}
+
+void infobar_start(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		infobar_output_remove(output);
+	}
+	for (int i = 0; i < INFOBAR_MODULES; i++) {
+		if (wm->infobar.image[i] != NULL) {
+			wlr_buffer_drop(wm->infobar.image[i]);
+			wm->infobar.image[i] = NULL;
+		}
+	}
+	if (!wm->config.infobar_shown) {
+		return;
+	}
+	wl_list_for_each(output, &wm->outputs, link) {
+		infobar_output_add(wm, output);
+	}
+}
+
+void infobar_raise(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree != NULL) {
+			wlr_scene_node_raise_to_top(&output->infobar_tree->node);
+		}
+	}
+}
+
+void infobar_workspaces(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree != NULL) {
+			infobar_dots_place(wm, output);
+		}
+	}
+}
+
+bool infobar_pointer_on(struct wm *wm, double x, double y) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree == NULL || output->off) {
+			continue;
+		}
+		struct wlr_box plate;
+		infobar_plate_box(wm, output, &plate);
+		if (wlr_box_contains_point(&plate, x, y)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool infobar_click(struct wm *wm, double x, double y) {
+	if (!wm->config.infobar_shown) {
+		return false;
+	}
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree == NULL || output->off) {
+			continue;
+		}
+		struct wlr_box plate;
+		infobar_plate_box(wm, output, &plate);
+		if (!wlr_box_contains_point(&plate, x, y)) {
+			continue;
+		}
+		for (int i = 0; i < WORKSPACES; i++) {
+			struct wlr_box box;
+			infobar_dot_box(wm, output, i, &box);
+			if (!wlr_box_contains_point(&box, x, y)) {
+				continue;
+			}
+			// The keys' `workspace_switch()` toggles to the previous one
+			// when it is given the current one; a press on the lit dot is
+			// a press on the screen that is already there
+			if (i + 1 != wm->workspace) {
+				workspace_switch(wm, i + 1);
+			}
+			return true;
+		}
+		// The plate is above the windows and is not theirs: a press on it
+		// that missed a dot is still the bar's and not the window's
+		return true;
+	}
+	return false;
+}
+
+bool infobar_scroll(struct wm *wm, double delta) {
+	if (!wm->config.infobar_shown || delta == 0.0) {
+		return false;
+	}
+	if (!infobar_pointer_on(wm, wm->pointer_x, wm->pointer_y)) {
+		return false;
+	}
+	int step = delta > 0 ? 1 : -1;
+	int next = (wm->workspace - 1 + step + WORKSPACES) % WORKSPACES + 1;
+	workspace_switch(wm, next);
+	return true;
+}
+
+void infobar_module_text(struct wm *wm, int index, const char *text) {
+	if (index < 0 || index >= INFOBAR_MODULES) {
+		return;
+	}
+	if (wm->infobar.image[index] != NULL) {
+		wlr_buffer_drop(wm->infobar.image[index]);
+		wm->infobar.image[index] = NULL;
+	}
+	if (text != NULL && text[0] != '\0') {
+		const struct infobar_module *module =
+			&wm->config.infobar_module.entry[index];
+		struct wlr_buffer *buffer;
+		// A slot with a width of its own is a box: the line goes at its
+		// left edge and the rest is transparent, so a clock that changes
+		// from `9:59` to `10:00` does not move the dots
+		if (module->width > 0) {
+			buffer = text_draw_slot(text_font(wm->config.font), text,
+				INFOBAR_INK, 0x00000000, INFOBAR_TEXT_PAD,
+				module->width);
+		} else {
+			buffer = text_draw(text_font(wm->config.font), text,
+				INFOBAR_INK, 0x00000000, INFOBAR_TEXT_PAD, -1);
+		}
+		wm->infobar.image[index] = buffer;
+	}
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree == NULL) {
+			continue;
+		}
+		if (output->infobar_module[index] != NULL) {
+			wlr_scene_buffer_set_buffer(output->infobar_module[index],
+				wm->infobar.image[index]);
+		}
+		infobar_output_place(wm, output);
+	}
+}

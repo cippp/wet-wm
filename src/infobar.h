@@ -1,0 +1,57 @@
+/*
+ * The infobar: the second bar, a plate at the top or the bottom with the
+ * workspace dots and the command modules.
+ *
+ * It is the launchbar's sibling and not part of it: the launcher is a list of
+ * programs that comes and goes, and the infobar is the session's own state, on
+ * at all times it is configured. They can stand at two edges — the launcher at
+ * the bottom, the infobar at the top — and neither knows about the other.
+ *
+ * The dots are the nine workspaces, the current one lit; a click selects one and
+ * a turn of the wheel over the plate steps through them. The modules are the
+ * lines `infobar_module` names: a command, a clock and a slot, drawn here from
+ * the text `src/modules.c` hands over — a slot with a fixed width is a box the
+ * text changes inside of, so a clock does not move the dots.
+ */
+#pragma once
+
+#include <stdbool.h>
+
+struct wm;
+struct output;
+
+/* Build the bar from the config on every output: also the reload path, where
+ * the old plate goes and the new one is drawn. Nothing for a file with no
+ * `infobar` line. */
+void infobar_start(struct wm *wm);
+
+/* The nodes a new output draws. False when there is no infobar, or when the
+ * output has no scene output to draw on yet. */
+bool infobar_output_add(struct wm *wm, struct output *output);
+void infobar_output_remove(struct output *output);
+
+/* The output moved or changed its box: the plate and everything on it again */
+void infobar_output_place(struct wm *wm, struct output *output);
+
+/* Above the windows, like the launchbar */
+void infobar_raise(struct wm *wm);
+
+/* A left press at layout coordinates: true when it was on a workspace dot, which
+ * means the workspace is the one it named. A press on the current dot does
+ * nothing — it is not the toggle `workspace_switch()` is for the keys. */
+bool infobar_click(struct wm *wm, double x, double y);
+
+/* A wheel turn with the pointer on the plate: true when it moved the workspace,
+ * so the wheel is not also sent to the window under it. `delta` is the turn's
+ * own sign; one notch is one workspace, and the ends wrap. */
+bool infobar_scroll(struct wm *wm, double delta);
+
+/* The workspace changed: the lit dot is the new one */
+void infobar_workspaces(struct wm *wm);
+
+/* A module printed a line, or nothing: its slot is drawn again, and the plate
+ * moves if the slot's width changed */
+void infobar_module_text(struct wm *wm, int index, const char *text);
+
+/* Whether the pointer is on the infobar's plate, at layout coordinates */
+bool infobar_pointer_on(struct wm *wm, double x, double y);

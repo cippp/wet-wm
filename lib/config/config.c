@@ -78,9 +78,12 @@ enum key_type {
 	// files, and resolving them is the WM's job at startup — the parse only
 	// splits the line
 	KEY_BAR_LIST,
-	// `module`: a name, an interval in ms and the command the bar runs on that
-	// clock — the command is the rest of the line, because it is a shell line
-	KEY_MODULE,
+	// `infobar`: the second bar, at an edge of its own
+	KEY_INFOBAR,
+	// `infobar_module`: a name, an interval in ms, a slot width in px and the
+	// command the infobar runs on that clock — the command is the rest of the
+	// line, because it is a shell line
+	KEY_INFO_MODULE,
 	// `bottom`, `top`, `left` or `right`: the edge the bar is drawn on
 	KEY_BAR_EDGE,
 	// `bar_place`: the edge, the px of screen edge that summon it, and how much
@@ -300,12 +303,22 @@ static const struct key keys[] = {
 	// nothing else, which is what it did before this line existed
 	{ "bar_glow", KEY_INT, offsetof(struct config, bar_glow), 0, 0, 1000, 0, 0,
 			"bar_glow = <ms 0..1000>", false, true },
-	// The bar's modules: a command run on a clock, its last line of output
-	// drawn in a slot of the bar. The line is a shell line and not a program
-	// plus arguments — a module that needs a pipeline is the same kind of line
-	// a binding is — and the interval is the slot's own clock
-	{ "module", KEY_MODULE, offsetof(struct config, module), 0, 0, 0, 0, 0,
-			"module = <name> <ms 100..600000> <command>", false, true },
+	// The infobar: the second bar, at the top or the bottom, with the
+	// workspace dots and the modules. A line of its own turns it on, `off` and
+	// no line are the same answer, and it is independent of the launchbar
+	{ "infobar", KEY_INFOBAR, offsetof(struct config, infobar_position), 0, 0, 0,
+			BAR_POSITION_TOP, 0, "infobar = <top|bottom|off>", false, true },
+	{ "infobar_color", KEY_COLOR, offsetof(struct config, infobar_color), 0, 0, 0,
+			0xff1d2021, 0, "infobar_color = <#RRGGBB[AA]>", false, true },
+	// The infobar's modules: a command run on a clock, its last line of output
+	// drawn in a slot. The line is a shell line and not a program plus
+	// arguments — a module that needs a pipeline is the same kind of line a
+	// binding is — and the slot's width is its own, because a clock whose
+	// numbers change width must not move the rest of the bar
+	{ "infobar_module", KEY_INFO_MODULE, offsetof(struct config, infobar_module),
+			0, 0, 0, 0, 0,
+			"infobar_module = <name> <ms 100..600000> <px 0..1000, 0 for the line> <command>",
+			false, true },
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
 			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
 			"cursor_theme = <name, a word>", false, true },
@@ -600,7 +613,8 @@ void config_defaults(struct config *config) {
 		case KEY_RADIUS:
 		case KEY_ANIMATIONS:
 		case KEY_BAR_LIST:
-		case KEY_MODULE:
+		case KEY_INFOBAR:
+		case KEY_INFO_MODULE:
 		case KEY_BIND:
 		case KEY_EXEC:
 		case KEY_MONITOR:
@@ -1555,13 +1569,36 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		list->count = count;
 		return true;
 	}
-	case KEY_MODULE: {
-		struct bar_module_list *list =
-			(struct bar_module_list *)(base + key->offset);
-		// Three parts, and the third is the rest of the line: a name and an
-		// interval are words, the command is not. A line with nothing after
-		// the `=` is the list cleared, which is how a file that inherited
-		// modules from an include has none
+	case KEY_INFOBAR: {
+		const char *word = value;
+		while (*word == ' ' || *word == '\t') {
+			word++;
+		}
+		if (strcmp(word, "off") == 0) {
+			config->infobar_shown = false;
+			return true;
+		}
+		enum bar_position position;
+		if (!bar_position_from_name(word, &position)) {
+			break;
+		}
+		if (position == BAR_POSITION_LEFT
+				|| position == BAR_POSITION_RIGHT) {
+			snprintf(err, errlen, "the infobar is on `top` or `bottom`: a line "
+					"of text does not fit across a vertical plate");
+			return false;
+		}
+		config->infobar_position = position;
+		config->infobar_shown = true;
+		return true;
+	}
+	case KEY_INFO_MODULE: {
+		struct infobar_module_list *list =
+			(struct infobar_module_list *)(base + key->offset);
+		// Four parts, and the last is the rest of the line: a name, an
+		// interval and a width are words, the command is not. A line with
+		// nothing after the `=` is the list cleared, which is how a file that
+		// inherited modules from an include has none
 		const char *word = value;
 		while (*word == ' ' || *word == '\t') {
 			word++;
@@ -1575,17 +1612,17 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			end++;
 		}
 		size_t length = (size_t)(end - word);
-		if (length >= BAR_MODULE_NAME_MAX) {
+		if (length >= INFOBAR_MODULE_NAME_MAX) {
 			snprintf(err, errlen, "a module name is at most %d characters",
-					BAR_MODULE_NAME_MAX - 1);
+					INFOBAR_MODULE_NAME_MAX - 1);
 			return false;
 		}
-		if (list->count >= BAR_MODULES) {
-			snprintf(err, errlen, "the bar holds at most %d modules",
-					BAR_MODULES);
+		if (list->count >= INFOBAR_MODULES) {
+			snprintf(err, errlen, "the infobar holds at most %d modules",
+					INFOBAR_MODULES);
 			return false;
 		}
-		char name[BAR_MODULE_NAME_MAX];
+		char name[INFOBAR_MODULE_NAME_MAX];
 		memcpy(name, word, length);
 		name[length] = '\0';
 		const char *number = end;
@@ -1594,29 +1631,44 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		}
 		char *after = NULL;
 		long interval = strtol(number, &after, 10);
-		if (after == number || interval < BAR_MODULE_MS_MIN
-				|| interval > BAR_MODULE_MS_MAX) {
+		if (after == number || interval < INFOBAR_MODULE_MS_MIN
+				|| interval > INFOBAR_MODULE_MS_MAX) {
 			snprintf(err, errlen, "module %s: the interval is ms %d..%d",
-					name, BAR_MODULE_MS_MIN, BAR_MODULE_MS_MAX);
+					name, INFOBAR_MODULE_MS_MIN,
+					INFOBAR_MODULE_MS_MAX);
 			return false;
 		}
-		const char *command = after;
+		const char *pixels = after;
+		while (*pixels == ' ' || *pixels == '\t') {
+			pixels++;
+		}
+		char *after_width = NULL;
+		long width = strtol(pixels, &after_width, 10);
+		if (after_width == pixels || width < 0
+				|| width > INFOBAR_MODULE_WIDTH_MAX) {
+			snprintf(err, errlen, "module %s: the slot width is px 0..%d, 0 "
+					"for the line's own", name,
+					INFOBAR_MODULE_WIDTH_MAX);
+			return false;
+		}
+		const char *command = after_width;
 		while (*command == ' ' || *command == '\t') {
 			command++;
 		}
 		if (*command == '\0') {
-			snprintf(err, errlen, "module %s: no command after the interval",
+			snprintf(err, errlen, "module %s: no command after the width",
 					name);
 			return false;
 		}
-		if (strlen(command) >= BAR_MODULE_COMMAND_MAX) {
+		if (strlen(command) >= INFOBAR_MODULE_COMMAND_MAX) {
 			snprintf(err, errlen, "module %s: the command is at most %d characters",
-					name, BAR_MODULE_COMMAND_MAX - 1);
+					name, INFOBAR_MODULE_COMMAND_MAX - 1);
 			return false;
 		}
-		struct bar_module *module = &list->entry[list->count];
+		struct infobar_module *module = &list->entry[list->count];
 		snprintf(module->name, sizeof(module->name), "%s", name);
 		module->interval = (int)interval;
+		module->width = (int)width;
 		snprintf(module->command, sizeof(module->command), "%s", command);
 		list->count++;
 		return true;
@@ -2423,16 +2475,27 @@ void config_dump(const struct config *config,
 			}
 			fprintf(out, "\n");
 			break;
-		case KEY_MODULE:
-			if (config->module.count == 0) {
+		case KEY_INFOBAR:
+			// `off` is the absence of the line, so only a bar that is there is
+			// written: a dump says what the file would have to say to get here
+			if (!config->infobar_shown) {
 				break;
 			}
 			dump_origin(out, config, key);
-			for (int m = 0; m < config->module.count; m++) {
-				fprintf(out, "module = %s %d %s\n",
-					config->module.entry[m].name,
-					config->module.entry[m].interval,
-					config->module.entry[m].command);
+			fprintf(out, "infobar = %s\n",
+					bar_position_to_name(config->infobar_position));
+			break;
+		case KEY_INFO_MODULE:
+			if (config->infobar_module.count == 0) {
+				break;
+			}
+			dump_origin(out, config, key);
+			for (int m = 0; m < config->infobar_module.count; m++) {
+				fprintf(out, "infobar_module = %s %d %d %s\n",
+					config->infobar_module.entry[m].name,
+					config->infobar_module.entry[m].interval,
+					config->infobar_module.entry[m].width,
+					config->infobar_module.entry[m].command);
 			}
 			break;
 		case KEY_FRAME:
