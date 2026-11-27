@@ -41,8 +41,8 @@ static int infobar_dot_gap(const struct wm *wm) {
 }
 
 static int infobar_dots_length(const struct wm *wm) {
-	return WORKSPACES * infobar_dot_size(wm)
-		+ (WORKSPACES - 1) * infobar_dot_gap(wm);
+	return wm->workspace_count * infobar_dot_size(wm)
+		+ (wm->workspace_count - 1) * infobar_dot_gap(wm);
 }
 
 /* How much room the module slots take, the gap from the dots included: 0 when
@@ -269,6 +269,14 @@ static void infobar_dots_place(struct wm *wm, struct output *output) {
 		if (dot == NULL) {
 			continue;
 		}
+		// The array is the ceiling and not the count: a workspace this
+		// session does not have keeps its node, disabled, so a `workspaces`
+		// line that raises the number gives the dot back without a rebuild
+		if (i >= wm->workspace_count) {
+			wlr_scene_node_set_enabled(&dot->node, false);
+			continue;
+		}
+		wlr_scene_node_set_enabled(&dot->node, true);
 		struct wlr_box box;
 		infobar_dot_box(wm, output, i, &box);
 		wlr_scene_rect_set_size(dot, box.width, box.height);
@@ -457,7 +465,7 @@ bool infobar_click(struct wm *wm, double x, double y) {
 		if (!wlr_box_contains_point(&plate, x, y)) {
 			continue;
 		}
-		for (int i = 0; i < WORKSPACES; i++) {
+		for (int i = 0; i < wm->workspace_count; i++) {
 			struct wlr_box box;
 			infobar_dot_box(wm, output, i, &box);
 			if (!wlr_box_contains_point(&box, x, y)) {
@@ -505,7 +513,10 @@ bool infobar_scroll(struct wm *wm, double delta) {
 		return false;
 	}
 	int step = delta > 0 ? 1 : -1;
-	int next = (wm->workspace - 1 + step + WORKSPACES) % WORKSPACES + 1;
+	// The wheel walks the workspaces this session has and wraps at its ends,
+	// so a session with four steps 1..4 and never lands on a fifth
+	int count = wm->workspace_count;
+	int next = (wm->workspace - 1 + step + count) % count + 1;
 	workspace_switch(wm, next);
 	return true;
 }

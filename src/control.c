@@ -2045,9 +2045,9 @@ void cmd_workspace(struct control *control, int argc, char **argv,
 		return;
 	}
 	int index = atoi(argv[1]);
-	if (index < 1 || index > WORKSPACES) {
+	if (index < 1 || index > wm->workspace_count) {
 		control_reply_err(control, argv[0], "there are %d workspaces",
-			WORKSPACES);
+			wm->workspace_count);
 		return;
 	}
 	workspace_switch(wm, index);

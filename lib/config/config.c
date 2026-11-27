@@ -353,6 +353,14 @@ static const struct key keys[] = {
 	// is passing over it is the session changing what it types into
 	{ "sloppy_focus", KEY_BOOL, offsetof(struct config, sloppy_focus), 0, 0, 1, 0,
 			0, "sloppy_focus = <0|1>", false, true },
+	// How many workspaces the session has: the digits that show one and the
+	// dots the infobar draws. `WORKSPACES` is the ceiling the arrays are sized
+	// for and what a file that says nothing gets, which is dwl's row of digits.
+	// A reload that lowers it takes the windows of the workspaces it drops with
+	// it — `config_apply()` in src/config.c — and the names and layouts of those
+	// workspaces keep their entries, so raising the number again gives them back
+	{ "workspaces", KEY_INT, offsetof(struct config, workspaces), 0, 1,
+			WORKSPACES, WORKSPACES, 0, "workspaces = <count 1..9>", false, true },
 	{ "workspace", KEY_NAMES, offsetof(struct config, names), 0, 0, 0, 0, 0,
 			"workspace <1..9> = <name>", true, true },
 	{ "mod", KEY_MODIFIERS, offsetof(struct config, mod_key), 0, 0, 0,

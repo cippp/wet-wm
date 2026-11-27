@@ -38,9 +38,11 @@
 // depends on: the ring is what an opaque node above the cache culls, so how
 // wide it is decides how much of the backdrop the fill cannot find.
 #define BORDER_WIDTH 4
-/* How many workspaces there are, 1-based: the digits on the keyboard, as dwl's
- * tags 1..9 are. They all exist from the start — an empty one is an empty
- * screen — so switching never has to create anything */
+/* The most workspaces a session can have, 1-based: the digits on the keyboard,
+ * as dwl's tags 1..9 are, and the ceiling every workspace array here is sized
+ * for. A file says fewer with `workspaces = 4`; the ones it keeps all exist from
+ * the start — an empty one is an empty screen — so switching never has to create
+ * anything */
 #define WORKSPACES 9
 /* A workspace has a number, and a name if the config gives it one: the number is
  * the key that shows it, the name is what a person calls it. */
@@ -368,6 +370,11 @@ struct config {
 	// read next to the window it names, so they are two sizes of one pattern
 	// more often than they are two fonts
 	char notify_font[FONT_NAME];
+	// How many workspaces the session has: the digits a key shows and the dots
+	// the infobar draws. 1..WORKSPACES, the arrays below being sized for the
+	// ceiling; no line is all of them. A reload that lowers it takes the windows
+	// of the workspaces it drops (see `config_apply()` in src/config.c)
+	int workspaces;
 	// The layout the file starts in; `layout tile` on the channel and a `layout`
 	// binding change it at runtime
 	enum layout layout;

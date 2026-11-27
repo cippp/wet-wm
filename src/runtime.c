@@ -150,8 +150,8 @@ static const char *window_state_name(enum window_state state) {
 }
 
 /* What is happening now. The order is fixed so a scenario can read the lines
- * instead of searching them: the outputs in layout order, the nine workspaces by
- * number, then the windows in the order the layout walks them — the master
+ * instead of searching them: the outputs in layout order, the workspaces the
+ * session has by number, then the windows in the order the layout walks them — the master
  * column first, because that is the head of the client list. A field that has
  * nothing to say is `-`, so a line never loses its shape. */
 static void state_write(struct wm *wm) {
@@ -172,7 +172,7 @@ static void state_write(struct wm *wm) {
 				? "disabled" : "enabled");
 	}
 
-	for (int i = 0; i < WORKSPACES; i++) {
+	for (int i = 0; i < wm->workspace_count; i++) {
 		struct workspace *workspace = &wm->workspaces[i];
 		const char *name = wm->workspace_name[i][0] != '\0'
 			? wm->workspace_name[i] : "-";

@@ -856,7 +856,7 @@ static int workspace_width(struct wm *wm) {
  * key doing nothing — leaves them with no way back except the mouse or counting
  * digits. */
 void workspace_switch(struct wm *wm, int index) {
-	if (index < 1 || index > WORKSPACES) {
+	if (index < 1 || index > wm->workspace_count) {
 		return;
 	}
 	if (index == wm->workspace) {
@@ -960,7 +960,7 @@ void workspace_switch(struct wm *wm, int index) {
 /* Super+Shift+<n>: send the focused window there. It leaves this workspace
  * entirely, so if it had the focus, the focus stays here with what is left. */
 void workspace_move(struct wm *wm, struct client *client, int index) {
-	if (client == NULL || index < 1 || index > WORKSPACES
+	if (client == NULL || index < 1 || index > wm->workspace_count
 			|| index == client->workspace) {
 		return;
 	}

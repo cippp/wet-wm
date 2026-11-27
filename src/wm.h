@@ -143,7 +143,8 @@ struct output {
 	// windows like the launchbar and still be a plate of its own
 	struct wlr_scene_tree *infobar_tree;
 	struct wlr_scene_rect *infobar_plate;
-	// One dot per workspace; the current one is the lit dot
+	// One dot per workspace the session has, the current one lit. The array is
+	// the ceiling of `workspaces`: the nodes past the count stay, disabled
 	struct wlr_scene_rect *infobar_dot[WORKSPACES];
 	// One line of text per module, after the dots. NULL while a module has
 	// nothing to show, which is a slot that draws nothing
@@ -893,6 +894,11 @@ struct wm {
 	// open, which is what letting go of the keys puts back
 	int walk_anchor;
 	int walk_last;
+	// How many workspaces this session has, from the file's `workspaces` line:
+	// 1..WORKSPACES, the ceiling the arrays are sized for. A session with four
+	// has four digits, four dots and four workspaces, and a window is never on
+	// one of the others
+	int workspace_count;
 	// One entry per workspace, the one on screen's being what `arrange()` and
 	// the layout keys read: `current_workspace()`. dwl's `mfact` and `nmaster`
 	// start at 55% and 1

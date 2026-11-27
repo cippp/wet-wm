@@ -89,6 +89,45 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 		|| config->titlebar != wm->titlebar
 		|| config->titlebar_height != wm->titlebar_height
 		|| strcmp(config->font, previous_font) != 0;
+	// `workspaces`: how many of them the digits, the wheel and the dots go up
+	// to. The array is the ceiling, so the number only decides which entries are
+	// in use — and a reload that lowers it is the one case that has windows to
+	// answer for: a window on a workspace that goes is clamped to the last one
+	// that stays, the view with it, and the arrange below puts it there. The same
+	// shape as an unplugged output, whose windows come back to the screens that
+	// are left, and nothing else moves: the names and layouts of the vanished
+	// workspaces keep their entries, so raising the number again finds them as
+	// they were left
+	if (config->workspaces < wm->workspace_count) {
+		int last = config->workspaces;
+		struct client *client;
+		wl_list_for_each(client, &wm->clients, link) {
+			if (client->workspace > last) {
+				client->workspace = last;
+			}
+		}
+		if (wm->workspace > last) {
+			wm->workspace = last;
+		}
+		if (wm->previous_workspace > last) {
+			wm->previous_workspace = last;
+		}
+		// A dot that is not drawn cannot show a mark, but the array is longer
+		// than the session: a number raised again must not bring back the red
+		// dot of a message read before the workspaces were dropped
+		for (int i = last; i < WORKSPACES; i++) {
+			wm->workspace_urgent[i] = false;
+		}
+		// The windows that landed on the workspace on screen are the ones a
+		// switch would have shown: `arrange()` below places them, but a node
+		// the workspace they left had switched off stays off
+		wl_list_for_each(client, &wm->clients, link) {
+			wlr_scene_node_set_enabled(&client->group->node,
+				client_visible(wm, client));
+		}
+		relayout = true;
+	}
+	wm->workspace_count = config->workspaces;
 	// The file's `layout` is the one the compositor starts in, and every workspace
 	// starts in it unless the file names that workspace — `layout 2 = monocle` —
 	// because a workspace the session never visited still starts where the file

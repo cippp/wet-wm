@@ -284,9 +284,18 @@ icon_size = 24
 # infobar = top
 # infobar_color = #1d2021cc
 
-# The dots are the workspaces, always there when the infobar is: the current one
-# lit. A press on a dot selects that workspace (a press on the lit one does
-# nothing), and the wheel over the plate steps through them, wrapping at the ends.
+# How many workspaces the session has, 1..9: the digits the keyboard's
+# `workspace`/`send` keys go up to, the dots the infobar draws, the wheel's row
+# and the numbers `workspace <n>` accepts. No line is all nine, which is dwl's
+# digit row. A reload that lowers it takes the windows of the workspaces it drops
+# to the last one that stays, and the view with them; the names and layouts of
+# those workspaces keep their lines for the number to be raised again.
+# workspaces = 4
+
+# The dots are the workspaces the session has, always there when the infobar is:
+# the current one lit. A press on a dot selects that workspace (a press on the
+# lit one does nothing), and the wheel over the plate steps through them,
+# wrapping at the ends.
 
 # A command the infobar runs on a clock, its last line of output drawn in a slot
 # after the dots: `infobar_module = <name> <ms> <px> <command>`. The command is
