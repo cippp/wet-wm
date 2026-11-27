@@ -297,6 +297,14 @@ icon_size = 24
 # infobar_module = clock 1000 64 date +%H:%M
 # infobar_module = battery 30000 0 sh -c 'cat /sys/class/power_supply/BAT0/capacity'
 
+# The slot a press opens the calendar from, by the name its `infobar_module`
+# line has: the clock stays a command and only the press is the WM's. The popup
+# is a plate above the bar with the month's days, today in
+# `notify_critical_color` and Monday first; a press anywhere takes it down,
+# inside or outside, and the press is not passed to the window under it. No line
+# is no calendar.
+# infobar_calendar = clock
+
 # dwl's smart border, 1 or 0, default the file's 1. The only tiled window on an
 # output is the desktop, so it is drawn without the ring, without the corner
 # radius and without the shadow — and it is given the space the ring would have

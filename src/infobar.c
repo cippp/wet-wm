@@ -7,8 +7,10 @@
 #include <string.h>
 
 #include <wlr/types/wlr_scene.h>
+#include <wlr/util/log.h>
 
 #include "bar.h"
+#include "calendar.h"
 #include "text.h"
 
 // The line a module's command printed: the config's font, near-white on the
@@ -229,6 +231,25 @@ void infobar_start(struct wm *wm) {
 	if (!wm->config.infobar_shown) {
 		return;
 	}
+	// The popup hangs from a slot the new bar places somewhere else
+	calendar_close(wm);
+	// A name that is no module opens nothing, and a file that says so is worth
+	// a line in the log: the alternative is a press that does nothing
+	const char *calendar = wm->config.infobar_calendar;
+	if (calendar[0] != '\0') {
+		bool found = false;
+		for (int i = 0; i < wm->config.infobar_module.count; i++) {
+			if (strcmp(wm->config.infobar_module.entry[i].name,
+					calendar) == 0) {
+				found = true;
+				break;
+			}
+		}
+		if (!found) {
+			wlr_log(WLR_ERROR, "wet: infobar_calendar names no module: %s",
+				calendar);
+		}
+	}
 	wl_list_for_each(output, &wm->outputs, link) {
 		infobar_output_add(wm, output);
 	}
@@ -294,6 +315,25 @@ bool infobar_click(struct wm *wm, double x, double y) {
 				workspace_switch(wm, i + 1);
 			}
 			return true;
+		}
+		// The slot the config names opens the calendar: a clock is a command,
+		// so which press does that is a line of the file. A slot with nothing
+		// drawn has no box to press
+		const char *calendar = wm->config.infobar_calendar;
+		if (calendar[0] != '\0') {
+			for (int i = 0; i < wm->config.infobar_module.count; i++) {
+				if (strcmp(wm->config.infobar_module.entry[i].name,
+						calendar) != 0) {
+					continue;
+				}
+				struct wlr_box box;
+				infobar_module_box(wm, output, i, &box);
+				if (box.width > 0
+						&& wlr_box_contains_point(&box, x, y)) {
+					calendar_toggle(wm, output, &box);
+					return true;
+				}
+			}
 		}
 		// The plate is above the windows and is not theirs: a press on it
 		// that missed a dot is still the bar's and not the window's

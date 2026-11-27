@@ -131,6 +131,68 @@ def scroll(compositor):
         raise fx.ScenarioError("a scroll forward did not come back to 1")
 
 
+# The calendar's plate is the infobar's own colour, over a background that is
+# none of its pixels: a popup is counted, not pointed at
+BACKGROUND = (0, 255, 0)
+
+
+def calendar_slot():
+    """The centre of a 64 px module slot after the dots, on the bottom."""
+    plate = (WIDTH - (DOTS + ICON // 2 + 64 + 2 * PADDING)) // 2
+    x = plate + PADDING + DOTS + ICON // 2
+    return x + 32, HEIGHT - THICKNESS // 2
+
+
+def calendar_pixels(frame):
+    """The plate's pixels above the bar: the popup's own box."""
+    count = 0
+    for y in range(300, 560):
+        for x in range(200, 600):
+            if pixel(frame, x, y) == PLATE:
+                count += 1
+    return count
+
+
+def calendar(compositor):
+    """A press on the clock opens the calendar, and a press anywhere takes it
+    down — including the clock's own."""
+    # The module's first line is a command away
+    time.sleep(0.6)
+    centre = calendar_slot()
+    before = calendar_pixels(compositor.dump("-"))
+    if before != 0:
+        raise fx.ScenarioError("a calendar is up before any press: %d px"
+                               % before)
+
+    compositor.ok("pointer_motion %d %d" % centre)
+    compositor.ok("pointer_press %d %d left" % centre)
+    time.sleep(0.4)
+    opened = calendar_pixels(compositor.dump("-"))
+    if opened < 1000:
+        raise fx.ScenarioError("a press on the clock drew no calendar: %d px "
+                               "above the bar" % opened)
+
+    # A press outside is the popup's and puts it away
+    compositor.ok("pointer_press 100 300 left")
+    time.sleep(0.4)
+    closed = calendar_pixels(compositor.dump("-"))
+    if closed != 0:
+        raise fx.ScenarioError("a press outside left the calendar up: %d px"
+                               % closed)
+
+    # ...and the clock opens it again, and the same press closes it: while the
+    # popup is up every press is its own, so it is not reopened at once
+    compositor.ok("pointer_press %d %d left" % centre)
+    time.sleep(0.4)
+    if calendar_pixels(compositor.dump("-")) < 1000:
+        raise fx.ScenarioError("the clock did not open the calendar again")
+    compositor.ok("pointer_press %d %d left" % centre)
+    time.sleep(0.4)
+    if calendar_pixels(compositor.dump("-")) != 0:
+        raise fx.ScenarioError("a press on the clock did not put its calendar "
+                               "away")
+
+
 def notify(env, hints, summary):
     """One `Notify` on the scenario's bus, with a hints dictionary `dbus-send`
     can spell: `key,type:value,key,type:value`."""
@@ -300,6 +362,11 @@ def main():
     if short != want:
         raise fx.ScenarioError("an 80 px slot puts the plate at %d, not %d"
                                % (short, want))
+    print(" infobar_calendar = clock")
+    run("infobar = bottom\n"
+        "background = #00ff00\n"
+        "infobar_module = clock 60000 64 date +%H:%M\n"
+        "infobar_calendar = clock\n", calendar)
     print(" a critical notification pins its workspace's dot")
     urgent()
     print("infobar: the dots are the workspaces, and a module's slot is the "

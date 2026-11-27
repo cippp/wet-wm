@@ -319,6 +319,12 @@ static const struct key keys[] = {
 			0, 0, 0, 0, 0,
 			"infobar_module = <name> <ms 100..600000> <px 0..1000, 0 for the line> <command>",
 			false, true },
+	// The module a press opens the calendar from: the name an `infobar_module`
+	// line already has. A clock is a command, so which slot answers a press is
+	// a line of the file rather than a kind of module
+	{ "infobar_calendar", KEY_STRING, offsetof(struct config, infobar_calendar),
+			sizeof(((struct config *)0)->infobar_calendar), 0, 0, 0, 0,
+			"infobar_calendar = <module name>", false, true },
 	{ "cursor_theme", KEY_STRING, offsetof(struct config, cursor_theme),
 			sizeof(((struct config *)0)->cursor_theme), 0, 0, 0, 0,
 			"cursor_theme = <name, a word>", false, true },

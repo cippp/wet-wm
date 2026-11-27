@@ -140,6 +140,7 @@ sources = files(
 	'src/titlebar.c',
 	'src/bar.c',
 	'src/infobar.c',
+	'src/calendar.c',
 	'src/modules.c',
 	'src/text.c',
 	'src/notify_dbus.c',

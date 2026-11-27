@@ -834,6 +834,16 @@ struct wm {
 	struct {
 		struct wlr_buffer *image[INFOBAR_MODULES];
 	} infobar;
+	// The calendar a press on the module `infobar_calendar` names opens: the
+	// WM's own popup, above the bar it hangs from. `box` is where it is drawn,
+	// for the pointer's click test — while it is up, every press is its own
+	struct {
+		struct wlr_scene_tree *tree;
+		struct wlr_box box;
+		bool open;
+		// The month on show, for the log and the dump
+		int month, year;
+	} calendar;
 	// The WM's own message on screen: a plate of ours with the text in it, above
 	// everything, for `notify_timeout` ms. One at a time
 	struct {

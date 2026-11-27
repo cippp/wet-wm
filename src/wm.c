@@ -6,6 +6,7 @@
 #include "wm.h"
 #include "layout/layout.h"
 #include "bar.h"
+#include "calendar.h"
 #include "infobar.h"
 #include "protocols/protocols.h"
 
@@ -595,6 +596,11 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		}
 	} else if (state == WL_POINTER_BUTTON_STATE_PRESSED
 			&& button == BTN_LEFT) {
+		// The calendar is above everything while it is up: every press is the
+		// popup's, inside it does nothing and outside it puts it away
+		if (calendar_click(wm, wm->pointer_x, wm->pointer_y)) {
+			return;
+		}
 		// The plate is above everything and is not a client's surface: a click
 		// that lands on it is the notification's, and nothing under it hears the
 		// press

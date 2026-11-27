@@ -287,7 +287,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 75
+#define CONFIG_KEY_MAX 80
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -449,6 +449,10 @@ struct config {
 	uint32_t infobar_color;
 	// The commands the infobar runs on a clock, in the slots after the dots
 	struct infobar_module_list infobar_module;
+	// The module whose press opens the calendar: the name its `infobar_module`
+	// line gave, because a clock is a command and not a code path. No name is no
+	// calendar, and a name that matches no module opens nothing
+	char infobar_calendar[INFOBAR_MODULE_NAME_MAX];
 	int icon_size;
 	enum bar_position bar_position;
 	// The plate's colour, `#RRGGBBAA`. A launcher sits over a window, so it is
