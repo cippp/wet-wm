@@ -251,6 +251,14 @@ void modules_start(struct wm *wm) {
 	}
 	modules->wm = wm;
 	wm->modules = modules;
+	// Every slot starts with no pipe. calloc's 0 is stdin, and `modules_finish`
+	// closes whatever is not -1: a slot past the config's count would close the
+	// compositor's fd 0, which a `reload` can be talking on — and the pipe of
+	// the next run takes the number, so the reload's own connection would read
+	// the module's output instead of answering on it
+	for (int i = 0; i < INFOBAR_MODULES; i++) {
+		modules->run[i].fd = -1;
+	}
 	for (int i = 0; i < count; i++) {
 		struct module_run *run = &modules->run[i];
 		run->wm = wm;

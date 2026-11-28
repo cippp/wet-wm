@@ -407,6 +407,38 @@ def urgent():
         bus.wait(timeout=10)
 
 
+def reload_keeps_fd0():
+    """A reload that restarts the modules must leave fd 0 alone.
+
+    `modules_finish` closes the pipe of every slot; a slot the config leaves
+    empty has no pipe, and a zeroed struct reads as fd 0 — the compositor's
+    stdin, or a control connection that the next accept hands the number to,
+    whose reply then goes to a closed fd.
+    """
+    def body(compositor):
+        pid = compositor.process.pid
+        if not os.path.exists("/proc/%d/fd/0" % pid):
+            raise fx.ScenarioError("the compositor has no fd 0 to begin with")
+        # Its number, not just the name: the closed fd is handed to the next
+        # pipe, so the slot that closed it is the one that took it
+        was = os.readlink("/proc/%d/fd/0" % pid)
+        # The file has to differ, or there is nothing for the reload to restart
+        with open(os.environ["WET_CONFIG"], "w") as file:
+            file.write("infobar = top\n"
+                       "infobar_module = probe 60000 80 printf b\n")
+        compositor.command("reload")
+        now = os.readlink("/proc/%d/fd/0" % pid) \
+            if os.path.exists("/proc/%d/fd/0" % pid) else "nothing"
+        if now != was:
+            raise fx.ScenarioError(
+                "a reload with one module closed the compositor's fd 0: "
+                "%s became %s" % (was, now))
+        # The channel still answers: the reply is not lost on a dead fd
+        compositor.command("workspace")
+
+    run("infobar = top\ninfobar_module = probe 60000 80 printf a\n", body)
+
+
 def width_probe(text):
     """A run that returns where the plate starts with `text` in an 80 px slot."""
     result = {}
@@ -453,6 +485,8 @@ def main():
     print(" infobar = bottom %d, the strip" % STRIP)
     run("infobar = bottom %d\nbackground = #000000\nanimations = 0\n" % STRIP,
         autohide)
+    print(" a reload restarts the module and leaves fd 0 open")
+    reload_keeps_fd0()
     print(" infobar_calendar = clock")
     run("infobar = bottom\n"
         "background = #00ff00\n"
