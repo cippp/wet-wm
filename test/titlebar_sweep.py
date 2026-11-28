@@ -116,6 +116,14 @@ def sweep(compositor):
         raise fx.ScenarioError("after %d ms the bar is not one colour from end "
                                "to end: %r" % (SWEEP, end))
 
+    # A click on the window that already has the focus is the same focus: the
+    # band has no reason to run again, and the bar stays one colour
+    compositor.ok("focus 1")
+    again = frame(compositor, CLOCK + SWEEP + 100, "again")
+    if again[0] != again[1] or again[1] != again[2]:
+        raise fx.ScenarioError("focusing the window that already has the focus "
+                               "started the band again: %r" % (again,))
+
 
 def dark(compositor):
     map_window(compositor)

@@ -405,6 +405,15 @@ void client_titlebar_resize(struct client *client) {
 /* The focus changed: the bar is the ring's colour, and the text dims with the
  * rest of the state */
 void client_titlebar_focus(struct client *client) {
+	// The focus this paint is for, and whether it is the one the previous paint
+	// already answered. `client_apply_focus()` runs for every window on every
+	// focus change — a click on the window that already has the focus included —
+	// so asking "is this the focused id" is not the same question as "did this
+	// window just take the focus"
+	bool focused = client->wm->focused == client->id;
+	bool gained = focused && !client->titlebar_sweep_was_focused;
+	client->titlebar_sweep_was_focused = focused;
+
 	if (client->titlebar == NULL && client->titlebar_text_node == NULL) {
 		return;
 	}
@@ -414,8 +423,9 @@ void client_titlebar_focus(struct client *client) {
 	titlebar_draw_text(client, false);
 	// A bar that took the focus says it with the light as well: the window
 	// arriving and the window coming to the front are the same answer, and
-	// `client_apply_focus()` is the one path both go through
-	if (client->wm->focused == client->id) {
+	// `client_apply_focus()` is the one path both go through. The window that
+	// keeps the focus says nothing: its band is not restarted by a click on it
+	if (gained) {
 		client_titlebar_sweep(client);
 	}
 }

@@ -405,6 +405,10 @@ struct client {
 	bool titlebar_sweep_running;
 	int64_t titlebar_sweep_start_ms;
 	float titlebar_sweep_progress;
+	// Whether the last paint asked for the sweep was for a window that already
+	// had the focus: the same focus is not a new one, so the band does not run
+	// again for a click on the window in use
+	bool titlebar_sweep_was_focused;
 
 	bool mapped;
 	unsigned commit_count;
