@@ -31,10 +31,11 @@ The assertions:
 * a window that asks to be activated takes the focus (`focused` goes from 1 to
   2), which is what putting the six there was worth for the one of them with
   behaviour;
-* a window on another workspace is not brought forward: the activation is
-  ignored, the focus stays where the person left it — an activation that stole
-  the screen under someone typing would be the worse half of having the
-  protocol.
+* a window on another workspace is not brought forward: the focus stays where
+  the person left it — an activation that stole the screen under someone typing
+  would be the worse half of having the protocol. It is not dropped either: the
+  window is marked urgent and the infobar's cell is what offers the move (checked
+  in `test/infobar.py`, which has a bar; here the focus is the assertion).
 
 The mutation is one line either way: with a `*_init()` call taken out of
 `main.c` its interface is missing from the printed globals and the first

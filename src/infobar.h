@@ -15,6 +15,11 @@
  * lines `infobar_module` names: a command, a clock and a slot, drawn here from
  * the text `src/modules.c` hands over — a slot with a fixed width is a box the
  * text changes inside of, so a clock does not move the dots.
+ *
+ * Between the dots and the slots sits the cell of a window that asked to be
+ * activated while it was on another workspace: the same critical colour, one
+ * line with its name, and a press on it brings that workspace with the window
+ * focused. The window itself does not move.
  */
 #pragma once
 
@@ -68,6 +73,12 @@ void infobar_workspaces(struct wm *wm);
  * it was opened, lit when something did, the critical colour when one of those
  * was. Called when a message goes into the list and when the list is opened */
 void infobar_history(struct wm *wm);
+
+/* A window started or stopped asking for the screen from another workspace: the
+ * cell between the dots and the slots says which one, and the press on it is
+ * `workspace_switch()` plus a focus — the screen goes to the window. Its name is
+ * cut to the cell's width, the way a fixed-width module slot cuts its line */
+void infobar_urgent(struct wm *wm);
 
 /* A module printed a line, or nothing: its slot is drawn again, and the plate
  * moves if the slot's width changed */

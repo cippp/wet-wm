@@ -407,6 +407,156 @@ def urgent():
         bus.wait(timeout=10)
 
 
+# The cell of a window that asked for the screen from another workspace: a fixed
+# width, the config's critical colour, and a gap after it like a module's
+JUMP_WIDTH = 6 * ICON
+JUMP = JUMP_WIDTH + ICON // 2
+
+
+def cell_left():
+    """Where the plate starts when it carries the urgent cell."""
+    return (WIDTH - (DOTS + JUMP + BADGE + 2 * PADDING)) // 2
+
+
+def ink(frame, left):
+    """How many pixels of the urgent cell are the critical colour's blue.
+
+    The line is anti-aliased over the plate, so a glyph's core is the colour the
+    text was drawn in and its edges are not; counting the cores is enough to say
+    whether anything was drawn, and the blue is what tells the cell from the
+    plate even at the smallest font a config can ask for (the plate is grey and
+    the config's critical colour here is `#336699`).
+    """
+    x0 = left + PADDING + DOTS + ICON // 2
+    y0 = HEIGHT - THICKNESS
+    seen = 0
+    for x in range(x0, x0 + JUMP_WIDTH):
+        for y in range(y0, y0 + THICKNESS):
+            r, g, b = pixel(frame, x, y)
+            if b - r > 30 and b > 80:
+                seen += 1
+    return seen
+
+
+def focused(compositor):
+    reply = compositor.ok("focused")
+    return int(reply[0].split()[1]) if reply else -1
+
+
+def jump(compositor):
+    """A window on another workspace asks to be activated: the plate carries a
+    cell with its name, and a press on that cell brings the workspace with the
+    window focused — the window does not move."""
+    compositor.spawn_client("%s --app-id wet-jump --size 300x200 --color 0000ff"
+                            % CLIENT, control=True)
+    compositor.ok("wait_mapped 1")
+    compositor.ok("settle")
+    time.sleep(0.2)
+    if plate_left(compositor.dump("-")) != DOTS_PLATE_X:
+        raise fx.ScenarioError("the plate grew a cell before any window asked")
+
+    # Away from the screen: the window keeps its place on workspace 2
+    compositor.ok("key super+shift+2")
+    compositor.ok("settle")
+    compositor.client_command("activate")
+    compositor.ok("settle")
+    time.sleep(0.3)
+
+    frame = compositor.dump("-")
+    left = plate_left(frame)
+    if left != cell_left():
+        raise fx.ScenarioError(
+            "an activation from workspace 2 put the plate at %d, not %d: %s"
+            % (left, cell_left(), (left, cell_left())))
+    drawn = ink(frame, left)
+    if drawn < 20:
+        raise fx.ScenarioError(
+            "the urgent cell is there but empty: %d pixels of text" % drawn)
+    # ...and the request did not take the screen: workspace 1 is still on show,
+    # and the window on 2 did not take the keyboard
+    if focused(compositor) == 1:
+        raise fx.ScenarioError("the activation from workspace 2 took the focus")
+
+    # The press: the screen goes to the window
+    centre = (left + PADDING + DOTS + ICON // 2 + JUMP_WIDTH // 2,
+              HEIGHT - THICKNESS // 2)
+    compositor.ok("pointer_motion %d %d" % centre)
+    compositor.ok("pointer_press %d %d left" % centre)
+    compositor.ok("settle")
+    time.sleep(0.3)
+
+    frame = compositor.dump("-")
+    if not is_lit(dot_colour(frame, 2)) or not is_dim(dot_colour(frame, 1)):
+        raise fx.ScenarioError(
+            "a press on the urgent cell left the dots %s and %s"
+            % (dot_colour(frame, 1), dot_colour(frame, 2)))
+    if focused(compositor) != 1:
+        raise fx.ScenarioError("the urgent window did not take the focus: %d"
+                               % focused(compositor))
+    if plate_left(frame) != DOTS_PLATE_X:
+        raise fx.ScenarioError("the cell is still on the plate after the press")
+
+    # Seen is seen: going back to workspace 1 does not ask again
+    compositor.ok("workspace 1")
+    compositor.ok("settle")
+    time.sleep(0.3)
+    frame = compositor.dump("-")
+    if plate_left(frame) != DOTS_PLATE_X:
+        raise fx.ScenarioError(
+            "the cell came back on workspace 1: the window was not seen")
+
+
+def jump_seen():
+    """The workspace is what clears the mark, not only the focus: a window that
+    was asking is seen when its workspace comes on screen, even if the window on
+    top of it is the one that takes the keyboard — leaving again does not ask a
+    second time."""
+    def body(compositor):
+        compositor.spawn_client("%s --app-id wet-jump-a --size 300x200 "
+                                "--color 0000ff" % CLIENT, control=True)
+        compositor.ok("wait_mapped 1")
+        compositor.spawn_client("%s --app-id wet-jump-b --size 300x200 "
+                                "--color ff0000" % CLIENT)
+        compositor.ok("wait_mapped 2")
+        compositor.ok("settle")
+        # Both of them away, the second one last: it is the window on top
+        compositor.ok("focus 1")
+        compositor.ok("key super+shift+2")
+        compositor.ok("settle")
+        compositor.ok("key super+shift+2")
+        compositor.ok("settle")
+        compositor.ok("workspace 1")
+        compositor.ok("settle")
+
+        compositor.client_command("activate")
+        compositor.ok("settle")
+        time.sleep(0.3)
+        if plate_left(compositor.dump("-")) != cell_left():
+            raise fx.ScenarioError(
+                "an activation from workspace 2 put no cell on the plate")
+
+        # The workspace comes on screen from the keys, not from the cell: the
+        # window on top takes the keyboard, and the one that asked does not
+        compositor.ok("key super+2")
+        compositor.ok("settle")
+        time.sleep(0.3)
+        if focused(compositor) != 2:
+            raise fx.ScenarioError(
+                "workspace 2 focused client %d, not the window on top"
+                % focused(compositor))
+
+        compositor.ok("workspace 1")
+        compositor.ok("settle")
+        time.sleep(0.3)
+        frame = compositor.dump("-")
+        if plate_left(frame) != DOTS_PLATE_X:
+            raise fx.ScenarioError(
+                "the cell came back: showing the workspace did not clear it")
+
+    run("infobar = bottom\nlayout = tile\nborder = 0\n"
+        "notify_critical_color = #336699\n", body)
+
+
 def reload_keeps_fd0():
     """A reload that restarts the modules must leave fd 0 alone.
 
@@ -494,6 +644,11 @@ def main():
         "infobar_calendar = clock\n", calendar)
     print(" a critical notification pins its workspace's dot")
     urgent()
+    print(" an activation from another workspace puts a cell on the plate")
+    run("infobar = bottom\nlayout = tile\nborder = 0\n"
+        "notify_critical_color = #336699\n", jump)
+    print(" showing the workspace clears the cell, whatever takes the focus")
+    jump_seen()
     print("infobar: the dots are the workspaces, and a module's slot is the "
           "width it was given")
 

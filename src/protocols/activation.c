@@ -13,7 +13,12 @@
  * does with the window afterwards. A window on another workspace is not
  * activated: bringing it on screen is a decision the WM's keys make, and this
  * compositor has no "bring it here" that would not move the workspace under
- * whoever is typing. Nothing else is raised either: the focus is the order.
+ * whoever is typing. That request is not thrown away either: the window is
+ * marked urgent, and the cell the infobar draws for it (`client_set_urgent()`)
+ * is the same move offered to the person instead of made for them — the press on
+ * that cell is `workspace_switch()` plus a focus, the path the keys and a
+ * foreign-toplevel bar already take. Nothing else is raised either: the focus is
+ * the order.
  */
 #include "../wm.h"
 
@@ -45,11 +50,16 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
 		return;
 	}
 	if (!client_visible(wm, client)) {
-		// On another workspace: the window keeps the focus it had there
+		// On another workspace: the window keeps the focus it had there, and
+		// the screen is not taken from whoever is typing. What it asked for
+		// is a place in the infobar: a cell that brings its workspace, and
+		// the press on that cell is the person saying yes
 		wlr_log(WLR_DEBUG, "wet: client %d activated on another workspace",
 			client->id);
+		client_set_urgent(wm, client, true);
 		return;
 	}
+	client_set_urgent(wm, client, false);
 	wlr_log(WLR_DEBUG, "wet: client %d activated", client->id);
 	wm_set_focus(wm, client->id);
 }

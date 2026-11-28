@@ -60,6 +60,9 @@ static void focus_set(struct wm *wm, int id, bool raise) {
 		// takes the master column if the master is closed
 		wl_list_remove(&focused->focus_link);
 		wl_list_insert(&wm->focus_order, &focused->focus_link);
+		// Seen: the cell the bar drew for a window that was asking for the
+		// screen goes with the focus arriving
+		client_set_urgent(wm, focused, false);
 	}
 	// ...and the focus is what the stack is built from, now that the order says
 	// which window is the newest
@@ -905,6 +908,14 @@ void workspace_switch(struct wm *wm, int index) {
 	// Seen: the critical message that was waiting for this workspace has been
 	// read. The dots are placed below, with this one lit and no longer urgent
 	wm->workspace_urgent[index - 1] = false;
+	// The same for the windows that asked for the screen while they were away:
+	// they are on it now, whether the focus lands on them or on another window
+	// of theirs, so the bar's cell is not theirs to keep
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->workspace == index) {
+			client_set_urgent(wm, client, false);
+		}
+	}
 	wm_set_focus(wm, workspace_top(wm));
 	// The windows that just came on screen are laid out now: the others' boxes
 	// say nothing about theirs

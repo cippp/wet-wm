@@ -5,12 +5,26 @@
  */
 #include "wm.h"
 
+#include "infobar.h"
+
 /* What the scene is drawing, and therefore what can be focused, clicked, laid
  * out or swapped with: the window is mapped and it is on the workspace that is
  * on screen. Every decision about a window goes through this, so a hidden
  * workspace needs no second list of windows — it is the same one, filtered. */
 bool client_visible(struct wm *wm, struct client *client) {
 	return client->mapped && client->workspace == wm->workspace;
+}
+
+/* A window asked to be brought forward while it was not on screen: it is not
+ * brought, the screen under the person typing is not taken from them, but it is
+ * not dropped either — the infobar shows its name, and the press on that cell is
+ * what moves the screen to it. */
+void client_set_urgent(struct wm *wm, struct client *client, bool urgent) {
+	if (client->urgent == urgent) {
+		return;
+	}
+	client->urgent = urgent;
+	infobar_urgent(wm);
 }
 
 /* The difference between the two shells, in the three places everything else
@@ -234,6 +248,10 @@ static void handle_client_set_title(struct wl_listener *listener, void *data) {
 	}
 	// A bar's entry says the window's name, on every page the browser goes to
 	foreign_toplevel_update(client);
+	// ...and so does the infobar's cell, for a window waiting to be let in
+	if (client->urgent) {
+		infobar_urgent(client->wm);
+	}
 	// ...and so does the title bar: it is redrawn only when the name changed,
 	// because a client may say the same thing twice
 	client_titlebar_update(client);
@@ -654,6 +672,9 @@ void handle_client_initial_commit(struct wl_listener *listener, void *data) {
  * destroyed, and an X11 surface dissociated before either — because everything
  * after the listeners is the same window leaving. */
 static void client_destroy(struct client *client) {
+	// A window that was asking for the screen is going away: the bar's cell goes
+	// with it, from the state and not from a press
+	client_set_urgent(client->wm, client, false);
 	// Before the window is gone from the list, so a bar sees `closed` and not a
 	// handle it can still press
 	foreign_toplevel_remove(client);

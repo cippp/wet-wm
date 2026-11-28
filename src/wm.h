@@ -153,6 +153,11 @@ struct output {
 	// One line of text per module, after the dots. NULL while a module has
 	// nothing to show, which is a slot that draws nothing
 	struct wlr_scene_buffer *infobar_module[INFOBAR_MODULES];
+	// The cell of the window that asked to be seen and is not on this
+	// screen: its name, between the dots and the modules. A press on it
+	// brings the workspace it is on. NULL until there is such a window, and
+	// drawn from `wm->infobar.jump`, like the modules' lines
+	struct wlr_scene_buffer *infobar_jump;
 
 	// Switched off by `monitor <name> off` or by the config: out of the layout
 	// and out of the scene, so nothing is drawn on it and the pointer cannot
@@ -231,6 +236,11 @@ struct client {
 	// a session placed it once, and a client that unmaps and maps again keeps its
 	// place instead of cascading further
 	bool placed;
+	// It asked to be activated while it was not on screen (xdg-activation), so
+	// the infobar carries a cell that brings its workspace. Cleared by the
+	// focus and by the switch that shows it: the cell is a window still
+	// waiting, not a history of one that waited
+	bool urgent;
 	// Out of the layout: the window keeps the geometry it has and `arrange()`
 	// leaves it alone (Super+f, or a dialog that asks to float)
 	bool floating;
@@ -862,6 +872,13 @@ struct wm {
 	// show. The workspace dots are rects of the outputs and keep nothing here
 	struct {
 		struct wlr_buffer *image[INFOBAR_MODULES];
+		// The urgent window's line, one drawing for every screen's cell like
+		// the modules' lines. NULL when no window is waiting
+		struct wlr_buffer *jump;
+		// The id of the window that line belongs to, 0 for none: the cell's
+		// width on the plate and the press that brings its workspace are read
+		// from this, not from the client list
+		int jump_client;
 		// The slide: 1 when the plate is on the screen, 0 when it is away
 		// past its own edge, and the ramp between the two — the launcher
 		// bar's clock and curve, so the two bars move together. `from` and
@@ -1387,6 +1404,9 @@ void restack(struct wm *wm);
 
 /* client.c */
 bool client_visible(struct wm *wm, struct client *client);
+// The window is (or is no longer) one that asked for the screen while it was
+// on another workspace: the infobar's cell follows
+void client_set_urgent(struct wm *wm, struct client *client, bool urgent);
 void client_schedule_configure(struct client *client);
 bool cursor_manager_apply(struct wm *wm);
 // Whether the layout draws this window in the master column (a floating one is

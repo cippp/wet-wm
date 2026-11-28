@@ -62,6 +62,23 @@ static int infobar_history_length(const struct wm *wm) {
 	return wm->config.icon_size / 2 + infobar_dot_size(wm);
 }
 
+/* The cell of the window that asked for the screen from another workspace: a
+ * fixed width, so the dots and the slots do not move when a longer name arrives,
+ * cut with an ellipsis when the name does not fit — the same rule as a module
+ * slot with a width, and the reason the bar's text is one line */
+static int infobar_jump_width(const struct wm *wm) {
+	return wm->config.icon_size * 6;
+}
+
+/* Its room on the plate, the gap after it included: 0 when no window is waiting,
+ * so a plate with nothing to say is the plate of dots it always was */
+static int infobar_jump_length(const struct wm *wm) {
+	if (wm->infobar.jump_client == 0) {
+		return 0;
+	}
+	return infobar_jump_width(wm) + wm->config.icon_size / 2;
+}
+
 /* How much room the module slots take, the gap from the dots included: 0 when
  * there is nothing to show, so a plate of dots is a plate of dots */
 static int infobar_modules_length(const struct wm *wm) {
@@ -86,8 +103,9 @@ static void infobar_plate_box(const struct wm *wm, const struct output *output,
 		struct wlr_box *out) {
 	int padding = bar_padding(wm);
 	int thickness = infobar_thickness(wm);
-	int length = infobar_dots_length(wm) + infobar_modules_length(wm)
-		+ infobar_history_length(wm) + 2 * padding;
+	int length = infobar_dots_length(wm) + infobar_jump_length(wm)
+		+ infobar_modules_length(wm) + infobar_history_length(wm)
+		+ 2 * padding;
 	*out = output->box;
 	out->height = thickness;
 	out->width = length;
@@ -117,10 +135,25 @@ static void infobar_history_box(const struct wm *wm, const struct output *output
 	infobar_plate_box(wm, output, &plate);
 	int size = infobar_dot_size(wm);
 	out->x = plate.x + bar_padding(wm) + infobar_dots_length(wm)
-		+ infobar_modules_length(wm) + wm->config.icon_size / 2;
+		+ infobar_jump_length(wm) + infobar_modules_length(wm)
+		+ wm->config.icon_size / 2;
 	out->y = plate.y + (plate.height - size) / 2;
 	out->width = size;
 	out->height = size;
+}
+
+/* The urgent window's cell, between the dots and the modules: as thick as a line
+ * of text on the plate and `infobar_jump_width()` long */
+static void infobar_jump_box(const struct wm *wm, const struct output *output,
+		struct wlr_box *out) {
+	struct wlr_box plate;
+	infobar_plate_box(wm, output, &plate);
+	out->x = plate.x + bar_padding(wm) + infobar_dots_length(wm)
+		+ wm->config.icon_size / 2;
+	out->y = plate.y + bar_padding(wm);
+	out->width = wm->infobar.jump_client != 0 ? infobar_jump_width(wm) : 0;
+	out->height = wm->infobar.jump != NULL
+			? (int)wm->infobar.jump->height : 0;
 }
 
 static void infobar_module_box(const struct wm *wm, const struct output *output,
@@ -128,7 +161,8 @@ static void infobar_module_box(const struct wm *wm, const struct output *output,
 	struct wlr_box plate;
 	infobar_plate_box(wm, output, &plate);
 	int gap = wm->config.icon_size / 2;
-	int x = plate.x + bar_padding(wm) + infobar_dots_length(wm) + gap;
+	int x = plate.x + bar_padding(wm) + infobar_dots_length(wm)
+		+ infobar_jump_length(wm) + gap;
 	for (int i = 0; i < index; i++) {
 		struct wlr_buffer *before = wm->infobar.image[i];
 		if (before != NULL) {
@@ -319,6 +353,22 @@ static void infobar_dots_place(struct wm *wm, struct output *output) {
 
 static void infobar_history_place(struct wm *wm, struct output *output);
 
+/* The cell is placed last and drawn from the one line every screen shares, like
+ * a module's slot: the plate's length already counted it */
+static void infobar_jump_place(struct wm *wm, struct output *output) {
+	struct wlr_scene_buffer *node = output->infobar_jump;
+	if (node == NULL) {
+		return;
+	}
+	wlr_scene_node_set_enabled(&node->node, wm->infobar.jump_client != 0);
+	if (wm->infobar.jump_client == 0) {
+		return;
+	}
+	struct wlr_box box;
+	infobar_jump_box(wm, output, &box);
+	wlr_scene_node_set_position(&node->node, box.x, box.y);
+}
+
 void infobar_output_place(struct wm *wm, struct output *output) {
 	if (output->infobar_tree == NULL) {
 		return;
@@ -329,6 +379,7 @@ void infobar_output_place(struct wm *wm, struct output *output) {
 	wlr_scene_node_set_position(&output->infobar_plate->node, plate.x,
 		plate.y);
 	infobar_dots_place(wm, output);
+	infobar_jump_place(wm, output);
 	infobar_modules_place(wm, output);
 	infobar_history_place(wm, output);
 }
@@ -389,6 +440,13 @@ bool infobar_output_add(struct wm *wm, struct output *output) {
 		infobar_output_remove(output);
 		return false;
 	}
+	output->infobar_jump = wlr_scene_buffer_create(tree, wm->infobar.jump);
+	if (output->infobar_jump == NULL) {
+		infobar_output_remove(output);
+		return false;
+	}
+	wlr_scene_node_set_enabled(&output->infobar_jump->node,
+		wm->infobar.jump_client != 0);
 	for (int i = 0; i < INFOBAR_MODULES; i++) {
 		output->infobar_module[i] = wlr_scene_buffer_create(tree,
 			wm->infobar.image[i]);
@@ -412,6 +470,7 @@ void infobar_output_remove(struct output *output) {
 	}
 	output->infobar_plate = NULL;
 	output->infobar_history = NULL;
+	output->infobar_jump = NULL;
 	for (int i = 0; i < WORKSPACES; i++) {
 		output->infobar_dot[i] = NULL;
 	}
@@ -430,6 +489,10 @@ void infobar_start(struct wm *wm) {
 			wlr_buffer_drop(wm->infobar.image[i]);
 			wm->infobar.image[i] = NULL;
 		}
+	}
+	if (wm->infobar.jump != NULL) {
+		wlr_buffer_drop(wm->infobar.jump);
+		wm->infobar.jump = NULL;
 	}
 	if (!wm->config.infobar_shown) {
 		return;
@@ -471,6 +534,9 @@ void infobar_start(struct wm *wm) {
 		infobar_output_add(wm, output);
 		infobar_offset_apply(wm, output);
 	}
+	// A window that was waiting for the screen when the file was edited is
+	// still waiting: its cell is drawn again from the state, not from the bar
+	infobar_urgent(wm);
 }
 
 void infobar_raise(struct wm *wm) {
@@ -496,7 +562,50 @@ void infobar_workspaces(struct wm *wm) {
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (output->infobar_tree != NULL) {
 			infobar_dots_place(wm, output);
+			infobar_jump_place(wm, output);
 		}
+	}
+}
+
+void infobar_urgent(struct wm *wm) {
+	struct client *candidate = NULL;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		// The one the bar speaks for: waiting, and not on the screen that is
+		// on show. A window that is on it answers for itself
+		if (client->urgent && !client_visible(wm, client)) {
+			candidate = client;
+			break;
+		}
+	}
+
+	if (wm->infobar.jump != NULL) {
+		wlr_buffer_drop(wm->infobar.jump);
+		wm->infobar.jump = NULL;
+	}
+	wm->infobar.jump_client = candidate != NULL ? candidate->id : 0;
+	if (candidate != NULL) {
+		// Its name, which is what tells two windows of the same application
+		// apart in a bar; the app_id when the client has not said one
+		const char *title = client_title(candidate);
+		const char *app_id = client_app_id(candidate);
+		const char *text = title[0] != '\0' ? title
+				: app_id[0] != '\0' ? app_id : "window";
+		// The plate's critical colour: the same sentence the dots and the
+		// notification plate wear, for the same reason
+		wm->infobar.jump = text_draw_slot(text_font(wm->config.font), text,
+			wm->config.notify_critical_color, 0x00000000, INFOBAR_TEXT_PAD,
+			infobar_jump_width(wm));
+	}
+
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree == NULL) {
+			continue;
+		}
+		// The plate is longer with the cell on it, and the slots after it move
+		wlr_scene_buffer_set_buffer(output->infobar_jump, wm->infobar.jump);
+		infobar_output_place(wm, output);
 	}
 }
 
@@ -550,6 +659,29 @@ bool infobar_click(struct wm *wm, double x, double y) {
 				workspace_switch(wm, i + 1);
 			}
 			return true;
+		}
+		// The urgent window's cell: the press is the person saying "show me",
+		// so the screen goes to the window — never the window to the screen,
+		// which would mean the layout's boxes again for a window that already
+		// has a place. The same two lines a foreign-toplevel bar's activate
+		// runs, and the keys' `workspace_switch()`
+		if (wm->infobar.jump_client != 0) {
+			struct wlr_box cell;
+			infobar_jump_box(wm, output, &cell);
+			if (wlr_box_contains_point(&cell, x, y)) {
+				int id = wm->infobar.jump_client;
+				struct client *client;
+				wl_list_for_each(client, &wm->clients, link) {
+					if (client->id != id) {
+						continue;
+					}
+					if (client->workspace != wm->workspace) {
+						workspace_switch(wm, client->workspace);
+					}
+					wm_set_focus(wm, id);
+					return true;
+				}
+			}
 		}
 		// The slot the config names opens the calendar: a clock is a command,
 		// so which press does that is a line of the file. A slot with nothing
