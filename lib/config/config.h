@@ -111,6 +111,11 @@ struct bar_list {
  * rest of the line as the command — `/bin/sh -c` takes it, so a pipeline or a
  * flag is the same line a shell would run */
 #define INFOBAR_MODULES 8
+/* The cells the infobar holds for the windows a workspace has taken off the
+ * screen (a minimized window is a cell, one icon each). The ceiling is what a
+ * plate holds and what `minimize` refuses past: a window with no cell would be a
+ * window with no way back */
+#define INFOBAR_TASKBAR 12
 #define INFOBAR_MODULE_NAME_MAX 32
 #define INFOBAR_MODULE_COMMAND_MAX 256
 #define INFOBAR_MODULE_WIDTH_MAX 1000
@@ -200,6 +205,8 @@ enum binding_action {
 	BIND_SPAWN,
 	BIND_FULLSCREEN,
 	BIND_MAXIMIZE,
+	// The focused window goes off the screen and into a cell of the infobar
+	BIND_MINIMIZE,
 	BIND_SETMFACT,
 	BIND_INCNMASTER,
 	BIND_ZOOM,

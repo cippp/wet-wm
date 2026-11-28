@@ -665,6 +665,10 @@ void config_defaults(struct config *config) {
 	config->bindings[config->binding_count++] = (struct keybinding){
 		.mods = mod | WLR_MODIFIER_SHIFT, .sym = XKB_KEY_m,
 		.action = BIND_MAXIMIZE };
+	// The window in use goes to a cell of the bar, and the key is the one left
+	// of `m` for the maximize beside it
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod, .sym = XKB_KEY_n, .action = BIND_MINIMIZE };
 	// dwl's keys for the master column, its count, and zoom: h and l move the
 	// split, i and d add a window to the column or take one away
 	config->bindings[config->binding_count++] = (struct keybinding){
@@ -809,6 +813,7 @@ static const struct action actions[] = {
 		{ "spawn", BIND_SPAWN, 2 },
 		{ "fullscreen", BIND_FULLSCREEN, 0 },
 		{ "maximize", BIND_MAXIMIZE, 0 },
+		{ "minimize", BIND_MINIMIZE, 0 },
 		{ "zoom", BIND_ZOOM, 0 },
 		{ "setmfact", BIND_SETMFACT, 3 },
 		{ "incnmaster", BIND_INCNMASTER, 3 },

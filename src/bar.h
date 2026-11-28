@@ -32,6 +32,19 @@ struct output;
  * plate is `icon_size` plus twice the padding thick along the edge */
 int bar_padding(const struct wm *wm);
 
+/* The picture of a running window, for a bar that shows the windows and not
+ * only the names the file lists: the `app_id`'s `.desktop` entry, its `Icon=`
+ * looked up in the same theme the launcher's pictures come from, rasterised at
+ * `icon_size`. NULL when the entry or the picture is missing — the caller draws
+ * its own slot, the way the launcher does for a name with no picture. The
+ * caller owns the buffer. */
+struct wlr_buffer *bar_theme_icon(struct wm *wm, const char *app_id);
+
+/* The square a name with no picture keeps on the plate, in the config's colours:
+ * the taskbar's cell for a window with no icon is the same square, so the two
+ * bars say "no picture" the same way */
+void bar_slot_colour(const struct wm *wm, float out[4]);
+
 /* Resolve the names the file listed and build the bar, on every output that is
  * already on. Called when the config is applied, so a reload that changes the
  * list is the same call. A name with no `.desktop` file is reported with its

@@ -153,6 +153,15 @@ struct output {
 	// One line of text per module, after the dots. NULL while a module has
 	// nothing to show, which is a slot that draws nothing
 	struct wlr_scene_buffer *infobar_module[INFOBAR_MODULES];
+	// One cell per minimized window of the workspace on screen, after the
+	// urgent cell: the window's icon, drawn from the picture the client
+	// resolved once (`client->taskbar_icon`). A press on one brings the window
+	// back. NULL for a cell the bar has no window for
+	struct wlr_scene_buffer *infobar_taskbar[INFOBAR_TASKBAR];
+	// The square under each cell: a window whose application has no picture is
+	// the square alone, which is the launcher's answer for a name the theme
+	// does not have
+	struct wlr_scene_rect *infobar_taskbar_slot[INFOBAR_TASKBAR];
 	// The cell of the window that asked to be seen and is not on this
 	// screen: its name, between the dots and the modules. A press on it
 	// brings the workspace it is on. NULL until there is such a window, and
@@ -241,6 +250,15 @@ struct client {
 	// focus and by the switch that shows it: the cell is a window still
 	// waiting, not a history of one that waited
 	bool urgent;
+	// Taken off the screen on purpose: the window is not drawn and the infobar
+	// carries a cell for it, which is the way back. Only a float can be — a
+	// tiled window's box is the layout's, and taking it out of the tile is what
+	// another workspace already does
+	bool minimized;
+	// The picture a cell of the infobar is drawn with: the `app_id`'s `.desktop`
+	// entry, its `Icon=` in the config's theme, rasterised once at `icon_size`
+	// and kept until the window goes. NULL when there is no icon to draw
+	struct wlr_buffer *taskbar_icon;
 	// Out of the layout: the window keeps the geometry it has and `arrange()`
 	// leaves it alone (Super+f, or a dialog that asks to float)
 	bool floating;
@@ -875,6 +893,11 @@ struct wm {
 		// The urgent window's line, one drawing for every screen's cell like
 		// the modules' lines. NULL when no window is waiting
 		struct wlr_buffer *jump;
+		// The minimized windows the cells stand for, in the order they get one,
+		// and how many there are: the cells' width on the plate and the press
+		// that brings a window back are read from this, not from the list
+		int taskbar_count;
+		int taskbar_client[INFOBAR_TASKBAR];
 		// The id of the window that line belongs to, 0 for none: the cell's
 		// width on the plate and the press that brings its workspace are read
 		// from this, not from the client list
@@ -1407,6 +1430,10 @@ bool client_visible(struct wm *wm, struct client *client);
 // The window is (or is no longer) one that asked for the screen while it was
 // on another workspace: the infobar's cell follows
 void client_set_urgent(struct wm *wm, struct client *client, bool urgent);
+// The window goes off the screen (or comes back): a float only, and only while
+// there is a bar to bring it back from
+void client_set_minimized(struct wm *wm, struct client *client,
+		bool minimized);
 void client_schedule_configure(struct client *client);
 bool cursor_manager_apply(struct wm *wm);
 // Whether the layout draws this window in the master column (a floating one is

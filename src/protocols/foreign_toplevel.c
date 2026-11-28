@@ -113,6 +113,8 @@ void foreign_toplevel_update(struct client *client) {
 		client->state == WINDOW_FULLSCREEN);
 	wlr_foreign_toplevel_handle_v1_set_maximized(handle,
 		client->state == WINDOW_MAXIMIZED);
+	// A window off the screen is what a task list shows in another shade
+	wlr_foreign_toplevel_handle_v1_set_minimized(handle, client->minimized);
 	foreign_toplevel_sync_output(client);
 	capture_toplevel_update(client);
 }

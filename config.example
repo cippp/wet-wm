@@ -506,6 +506,12 @@ mod = super
 #   float               take the focused window out of the layout, and back in
 #   fullscreen          cover the output with the focused window, and back
 #   maximize            fill the output's usable area with it, border included
+#   minimize            take a floating window off the screen: the infobar
+#                       grows a cell for it, and a press on the cell brings it
+#                       back in the box it had. A tiled window's box is the
+#                       layout's, so `send` to another workspace is the way to
+#                       put one out of sight; with `infobar` off there is no
+#                       cell and no way back, so the window stays
 #   zoom                the focused window takes the master column, and when it
 #                       holds it, the next one does
 #   layout <name>       tile, float or monocle, on this workspace
@@ -522,7 +528,8 @@ mod = super
 # to the workspace on screen: each one keeps the three the way it was left.
 #
 # The defaults: Super+Escape quit, Super+q close, Super+Tab swap, Super+f float,
-# Super+Shift+f fullscreen, Super+Shift+m maximize, Super+h/Super+l setmfact -/+5,
+# Super+Shift+f fullscreen, Super+Shift+m maximize, Super+n minimize,
+# Super+h/Super+l setmfact -/+5,
 # Super+i/Super+d incnmaster +/1, Super+Return zoom, Super+t/Super+m/Super+space
 # layout tile/monocle/float (`grid` and `deck` are the other two names, for a
 # `bind` line or the channel), Super+1..9 workspace n, Super+Shift+1..9 send n,

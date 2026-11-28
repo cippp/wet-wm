@@ -79,6 +79,27 @@ static int infobar_jump_length(const struct wm *wm) {
 	return infobar_jump_width(wm) + wm->config.icon_size / 2;
 }
 
+/* One cell per minimized window of the workspace on screen: the icon at
+ * `icon_size`, the gap between two cells a sixth of it like the dots' — the
+ * picture is the whole cell, so a row of them is a row of small squares and no
+ * name has to be cut to fit */
+static int infobar_taskbar_gap(const struct wm *wm) {
+	int gap = wm->config.icon_size / 6;
+	return gap < 2 ? 2 : gap;
+}
+
+static int infobar_taskbar_length(const struct wm *wm) {
+	int count = wm->infobar.taskbar_count;
+	if (count == 0) {
+		return 0;
+	}
+	// The gap before the row, the cells and the gaps between them, and the gap
+	// the next thing on the plate keeps after it
+	int gap = infobar_taskbar_gap(wm);
+	return wm->config.icon_size / 2 + count * wm->config.icon_size
+		+ (count - 1) * gap + wm->config.icon_size / 2;
+}
+
 /* How much room the module slots take, the gap from the dots included: 0 when
  * there is nothing to show, so a plate of dots is a plate of dots */
 static int infobar_modules_length(const struct wm *wm) {
@@ -104,8 +125,8 @@ static void infobar_plate_box(const struct wm *wm, const struct output *output,
 	int padding = bar_padding(wm);
 	int thickness = infobar_thickness(wm);
 	int length = infobar_dots_length(wm) + infobar_jump_length(wm)
-		+ infobar_modules_length(wm) + infobar_history_length(wm)
-		+ 2 * padding;
+		+ infobar_taskbar_length(wm) + infobar_modules_length(wm)
+		+ infobar_history_length(wm) + 2 * padding;
 	*out = output->box;
 	out->height = thickness;
 	out->width = length;
@@ -135,8 +156,8 @@ static void infobar_history_box(const struct wm *wm, const struct output *output
 	infobar_plate_box(wm, output, &plate);
 	int size = infobar_dot_size(wm);
 	out->x = plate.x + bar_padding(wm) + infobar_dots_length(wm)
-		+ infobar_jump_length(wm) + infobar_modules_length(wm)
-		+ wm->config.icon_size / 2;
+		+ infobar_jump_length(wm) + infobar_taskbar_length(wm)
+		+ infobar_modules_length(wm) + wm->config.icon_size / 2;
 	out->y = plate.y + (plate.height - size) / 2;
 	out->width = size;
 	out->height = size;
@@ -156,13 +177,29 @@ static void infobar_jump_box(const struct wm *wm, const struct output *output,
 			? (int)wm->infobar.jump->height : 0;
 }
 
+/* The cell of the `index`-th minimized window, after the urgent cell: a square of
+ * `icon_size`, and the gap before the row is the one a module's slot keeps */
+static void infobar_taskbar_box(const struct wm *wm, const struct output *output,
+		int index, struct wlr_box *out) {
+	struct wlr_box plate;
+	infobar_plate_box(wm, output, &plate);
+	int gap = infobar_taskbar_gap(wm);
+	int size = wm->config.icon_size;
+	out->x = plate.x + bar_padding(wm) + infobar_dots_length(wm)
+		+ infobar_jump_length(wm) + size / 2
+		+ index * (size + gap);
+	out->y = plate.y + (plate.height - size) / 2;
+	out->width = size;
+	out->height = size;
+}
+
 static void infobar_module_box(const struct wm *wm, const struct output *output,
 		int index, struct wlr_box *out) {
 	struct wlr_box plate;
 	infobar_plate_box(wm, output, &plate);
 	int gap = wm->config.icon_size / 2;
 	int x = plate.x + bar_padding(wm) + infobar_dots_length(wm)
-		+ infobar_jump_length(wm) + gap;
+		+ infobar_jump_length(wm) + infobar_taskbar_length(wm) + gap;
 	for (int i = 0; i < index; i++) {
 		struct wlr_buffer *before = wm->infobar.image[i];
 		if (before != NULL) {
@@ -325,6 +362,44 @@ static void infobar_modules_place(struct wm *wm, struct output *output) {
 	}
 }
 
+static void infobar_taskbar_place(struct wm *wm, struct output *output) {
+	for (int i = 0; i < INFOBAR_TASKBAR; i++) {
+		struct wlr_scene_rect *slot = output->infobar_taskbar_slot[i];
+		struct wlr_scene_buffer *icon = output->infobar_taskbar[i];
+		bool on = i < wm->infobar.taskbar_count;
+		struct client *client = on
+				? find_client(wm, wm->infobar.taskbar_client[i]) : NULL;
+		if (on && client == NULL) {
+			on = false;
+		}
+		if (slot != NULL) {
+			wlr_scene_node_set_enabled(&slot->node, on);
+		}
+		if (icon != NULL) {
+			// A window whose application has no picture is the square and
+			// nothing else, the same answer the launcher gives a name the
+			// theme does not have
+			wlr_scene_buffer_set_buffer(icon,
+				on && client != NULL ? client->taskbar_icon : NULL);
+			wlr_scene_node_set_enabled(&icon->node,
+				on && client != NULL && client->taskbar_icon != NULL);
+		}
+		if (!on) {
+			continue;
+		}
+		struct wlr_box box;
+		infobar_taskbar_box(wm, output, i, &box);
+		if (slot != NULL) {
+			wlr_scene_rect_set_size(slot, box.width, box.height);
+			wlr_scene_node_set_position(&slot->node, box.x, box.y);
+		}
+		if (icon != NULL && client != NULL && client->taskbar_icon != NULL) {
+			wlr_scene_buffer_set_dest_size(icon, box.width, box.height);
+			wlr_scene_node_set_position(&icon->node, box.x, box.y);
+		}
+	}
+}
+
 static void infobar_dots_place(struct wm *wm, struct output *output) {
 	int current = wm->workspace;
 	float urgent[4];
@@ -380,6 +455,7 @@ void infobar_output_place(struct wm *wm, struct output *output) {
 		plate.y);
 	infobar_dots_place(wm, output);
 	infobar_jump_place(wm, output);
+	infobar_taskbar_place(wm, output);
 	infobar_modules_place(wm, output);
 	infobar_history_place(wm, output);
 }
@@ -447,6 +523,30 @@ bool infobar_output_add(struct wm *wm, struct output *output) {
 	}
 	wlr_scene_node_set_enabled(&output->infobar_jump->node,
 		wm->infobar.jump_client != 0);
+	// The cells of the minimized windows: a square each, and the window's
+	// picture over it when its application has one
+	float slot[4];
+	bar_slot_colour(wm, slot);
+	for (int i = 0; i < INFOBAR_TASKBAR; i++) {
+		output->infobar_taskbar_slot[i] = wlr_scene_rect_create(tree,
+			wm->config.icon_size, wm->config.icon_size, slot);
+		if (output->infobar_taskbar_slot[i] == NULL) {
+			infobar_output_remove(output);
+			return false;
+		}
+		if (!corner_radii_is_empty(wm->corner_radii)) {
+			wlr_scene_rect_set_corner_radii(output->infobar_taskbar_slot[i],
+				wm->corner_radii);
+		}
+		wlr_scene_node_set_enabled(&output->infobar_taskbar_slot[i]->node,
+			false);
+		output->infobar_taskbar[i] = wlr_scene_buffer_create(tree, NULL);
+		if (output->infobar_taskbar[i] == NULL) {
+			infobar_output_remove(output);
+			return false;
+		}
+		wlr_scene_node_set_enabled(&output->infobar_taskbar[i]->node, false);
+	}
 	for (int i = 0; i < INFOBAR_MODULES; i++) {
 		output->infobar_module[i] = wlr_scene_buffer_create(tree,
 			wm->infobar.image[i]);
@@ -471,6 +571,10 @@ void infobar_output_remove(struct output *output) {
 	output->infobar_plate = NULL;
 	output->infobar_history = NULL;
 	output->infobar_jump = NULL;
+	for (int i = 0; i < INFOBAR_TASKBAR; i++) {
+		output->infobar_taskbar[i] = NULL;
+		output->infobar_taskbar_slot[i] = NULL;
+	}
 	for (int i = 0; i < WORKSPACES; i++) {
 		output->infobar_dot[i] = NULL;
 	}
@@ -537,6 +641,7 @@ void infobar_start(struct wm *wm) {
 	// A window that was waiting for the screen when the file was edited is
 	// still waiting: its cell is drawn again from the state, not from the bar
 	infobar_urgent(wm);
+	infobar_taskbar(wm);
 }
 
 void infobar_raise(struct wm *wm) {
@@ -563,7 +668,39 @@ void infobar_workspaces(struct wm *wm) {
 		if (output->infobar_tree != NULL) {
 			infobar_dots_place(wm, output);
 			infobar_jump_place(wm, output);
+			infobar_taskbar_place(wm, output);
 		}
+	}
+}
+
+/* The cells are the minimized windows of the workspace on screen, in the order
+ * the client list has them; a window of another workspace has no cell until it
+ * comes on screen, and `infobar_workspaces()` places that one. */
+void infobar_taskbar(struct wm *wm) {
+	int count = 0;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client->minimized || client->workspace != wm->workspace
+				|| count >= INFOBAR_TASKBAR) {
+			continue;
+		}
+		// The picture is resolved once per window, when it first gets a cell:
+		// the theme lookup is a walk of the data dirs, not something a frame
+		// does. No picture is a cell with no icon, not a cell that is missing
+		if (client->taskbar_icon == NULL) {
+			client->taskbar_icon = bar_theme_icon(wm, client_app_id(client));
+		}
+		wm->infobar.taskbar_client[count++] = client->id;
+	}
+	wm->infobar.taskbar_count = count;
+
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree == NULL) {
+			continue;
+		}
+		// The plate is longer with the cells on it, and the slots after them move
+		infobar_output_place(wm, output);
 	}
 }
 
@@ -682,6 +819,22 @@ bool infobar_click(struct wm *wm, double x, double y) {
 					return true;
 				}
 			}
+		}
+		// The cells of the minimized windows: the press brings one back, in the
+		// box it had and to the head of the focus order
+		for (int i = 0; i < wm->infobar.taskbar_count; i++) {
+			struct wlr_box box;
+			infobar_taskbar_box(wm, output, i, &box);
+			if (!wlr_box_contains_point(&box, x, y)) {
+				continue;
+			}
+			int id = wm->infobar.taskbar_client[i];
+			struct client *client = find_client(wm, id);
+			if (client != NULL) {
+				client_set_minimized(wm, client, false);
+				wm_set_focus(wm, id);
+			}
+			return true;
 		}
 		// The slot the config names opens the calendar: a clock is a command,
 		// so which press does that is a line of the file. A slot with nothing

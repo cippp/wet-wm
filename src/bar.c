@@ -186,7 +186,7 @@ static void bar_icon_box(const struct wm *wm, const struct output *output,
 /* The place of a name whose picture the theme does not have: the plate's colour
  * lifted a shade — premultiplied, like every colour the scene draws — so a slot
  * with no icon still reads as a place to press */
-static void bar_slot_colour(const struct wm *wm, float out[4]) {
+void bar_slot_colour(const struct wm *wm, float out[4]) {
 	color_rgba(wm->config.bar_color, out);
 	const float lift = 0.18f;
 	for (int i = 0; i < 3; i++) {
@@ -941,6 +941,43 @@ static void bar_theme_name(struct wm *wm, char *out, size_t len) {
 		break;
 	}
 	fclose(file);
+}
+
+/* The picture of a window that is already running: its `app_id` is a `.desktop`
+ * id often enough to be worth the lookup, and the rest is the same rule the
+ * entries above follow — the entry's `Icon=`, or the id itself, in the config's
+ * theme. A window whose application installs no entry has no picture, and the
+ * bar draws a cell of its own for it. */
+struct wlr_buffer *bar_theme_icon(struct wm *wm, const char *app_id) {
+	if (app_id == NULL || app_id[0] == '\0' || wm->config.icon_size <= 0) {
+		return NULL;
+	}
+	char err[ICON_MESSAGE_MAX] = "";
+	char name[ICON_NAME_MAX];
+	struct desktop_entry entry;
+	if (!desktop_find(app_id, &entry, err, sizeof(err))) {
+		// Not every window's app_id is an entry's id (a browser's helper, a
+		// toolkit's own window): the name is tried as an icon name as it is
+		snprintf(name, sizeof(name), "%s", app_id);
+	} else {
+		snprintf(name, sizeof(name), "%s",
+			entry.icon[0] != '\0' ? entry.icon : entry.id);
+	}
+	char theme_name[ICON_THEME_MAX];
+	bar_theme_name(wm, theme_name, sizeof(theme_name));
+	struct icon_theme theme;
+	if (!icon_theme_load(&theme, theme_name, err, sizeof(err))) {
+		return NULL;
+	}
+	struct icon_image image;
+	struct wlr_buffer *buffer = NULL;
+	if (icon_lookup(&theme, name, wm->config.icon_size, &image, err,
+			sizeof(err))) {
+		buffer = bar_image_create(&image);
+		icon_image_fini(&image);
+	}
+	icon_theme_fini(&theme);
+	return buffer;
 }
 
 /* The picture for one entry: its `Icon=` in the theme, or the name it was listed

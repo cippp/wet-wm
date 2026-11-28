@@ -5,6 +5,8 @@
  */
 #include "wm.h"
 
+#include <wlr/util/log.h>
+
 #include "infobar.h"
 
 /* What the scene is drawing, and therefore what can be focused, clicked, laid
@@ -12,7 +14,54 @@
  * on screen. Every decision about a window goes through this, so a hidden
  * workspace needs no second list of windows — it is the same one, filtered. */
 bool client_visible(struct wm *wm, struct client *client) {
-	return client->mapped && client->workspace == wm->workspace;
+	return client->mapped && client->workspace == wm->workspace
+		&& !client->minimized;
+}
+
+/* Off the screen on purpose: the window is not drawn, the layout does not count
+ * it and the focus cannot land on it, and the infobar carries a cell that brings
+ * it back. The box is kept (`float_box`), so it comes back where it was.
+ *
+ * Only a float: a tiled window's box is the layout's answer, and taking it out of
+ * the tile is what `send` to another workspace already is. And only with a bar to
+ * come back from — with `infobar` off there would be no way back at all. */
+void client_set_minimized(struct wm *wm, struct client *client, bool minimized) {
+	if (client == NULL || !client->mapped
+			|| client->minimized == minimized) {
+		return;
+	}
+	if (minimized) {
+		// A window is the layout's unless it floats: its own flag, or a
+		// workspace laid out floating, which arrange() leaves alone too
+		if (!client->floating && wm->workspaces[client->workspace - 1].layout
+				!= LAYOUT_FLOAT) {
+			wlr_log(WLR_DEBUG, "wet: client %d is tiled, so it is not "
+				"minimized: the tile is the layout's", client->id);
+			return;
+		}
+		if (!wm->config.infobar_shown) {
+			wlr_log(WLR_INFO, "wet: no infobar, so there is no way back "
+				"for a minimized window");
+			return;
+		}
+		if (wm->infobar.taskbar_count >= INFOBAR_TASKBAR) {
+			wlr_log(WLR_INFO, "wet: the bar is full of minimized windows "
+				"(%d), so client %d stays where it is",
+				INFOBAR_TASKBAR, client->id);
+			return;
+		}
+	}
+	client->minimized = minimized;
+	// The window's own effects are the group's children, so they go with it
+	wlr_scene_node_set_enabled(&client->group->node,
+		client_visible(wm, client));
+	if (minimized && wm->focused == client->id) {
+		// The keyboard cannot stay on a surface nobody can see: it goes to
+		// the next window of the workspace, or nowhere
+		wm_set_focus(wm, workspace_top(wm));
+	}
+	foreign_toplevel_update(client);
+	infobar_taskbar(wm);
 }
 
 /* A window asked to be brought forward while it was not on screen: it is not
@@ -675,6 +724,11 @@ static void client_destroy(struct client *client) {
 	// A window that was asking for the screen is going away: the bar's cell goes
 	// with it, from the state and not from a press
 	client_set_urgent(client->wm, client, false);
+	client->minimized = false;
+	if (client->taskbar_icon != NULL) {
+		wlr_buffer_drop(client->taskbar_icon);
+		client->taskbar_icon = NULL;
+	}
 	// Before the window is gone from the list, so a bar sees `closed` and not a
 	// handle it can still press
 	foreign_toplevel_remove(client);

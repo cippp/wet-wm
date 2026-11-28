@@ -265,6 +265,7 @@ if test_client != ''
 		'float_close', 'cursor_surface', 'state_maximize',
 		'input', 'monitor_description', 'monitor_position', 'placement',
 		'titlebar', 'titlebar_sweep', 'bar', 'infobar', 'infobar_space',
+		'minimize',
 		'bar_glow',
 		'bar_off_output',
 		'opacity', 'theater',

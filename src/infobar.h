@@ -80,6 +80,13 @@ void infobar_history(struct wm *wm);
  * cut to the cell's width, the way a fixed-width module slot cuts its line */
 void infobar_urgent(struct wm *wm);
 
+/* The windows the workspace has taken off the screen: one cell per minimized
+ * window, its application's icon (the square the launcher draws when there is no
+ * picture), and a press on one brings the window back in the box it had. The
+ * cells are rebuilt from the client list, so a window that is restored or that
+ * goes away takes its cell without anybody holding an index */
+void infobar_taskbar(struct wm *wm);
+
 /* A module printed a line, or nothing: its slot is drawn again, and the plate
  * moves if the slot's width changed */
 void infobar_module_text(struct wm *wm, int index, const char *text);

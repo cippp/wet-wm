@@ -1367,6 +1367,11 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_MAXIMIZE:
 		toggle_maximize(wm);
 		break;
+	case BIND_MINIMIZE:
+		// A window in use, off the screen and into a cell of the bar: the cell
+		// is the way back, so the state and the bar move together
+		client_set_minimized(wm, find_client(wm, wm->focused), true);
+		break;
 	case BIND_RELOAD: {
 		char err[256];
 		if (!config_reload(wm, err, sizeof(err))) {
