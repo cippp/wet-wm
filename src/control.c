@@ -189,6 +189,10 @@ void cmd_move(struct control *control, int argc, char **argv, void *data) {
 
 	// The same call a drag makes: the window's box, and the menus with it
 	client_set_position(client, atoi(argv[2]), atoi(argv[3]));
+	// A move is a box `state` reports, and nothing else writes it out: the
+	// file a live tool reads would keep the box the window had before the
+	// command until the next arrange happened to write one
+	runtime_state_changed(wm);
 	control_reply_ok(control, argv[0]);
 }
 

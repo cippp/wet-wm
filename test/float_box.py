@@ -112,9 +112,8 @@ def main():
                "the first float is %r, and its own size in the middle of the "
                "screen is %r" % (box(line), CENTERED + (WIN_W, WIN_H)))
 
-        # Moved while it floats, which is what a person does with one. `state`
-        # is written when a layout change starts, so the move is not in the file
-        # until the next arrange writes one — the round trip below is that write
+        # Moved while it floats, which is what a person does with one; the round
+        # trip through the layout below is what has to give the box back
         compositor.ok("move 1 60 70")
         compositor.ok("settle")
 

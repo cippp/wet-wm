@@ -180,6 +180,18 @@ def main():
                "the float kept the tile's box, so the two lines say the same "
                "thing: %r" % floated[0])
 
+        # A channel `move` is a box like any other, and the file has to say so
+        # at once: a live tool that places a window reads `state`, and a file
+        # that still has the box from before the command sends it looking for
+        # the window where it used to be
+        compositor.ok("move 2 40 50")
+        compositor.ok("settle")
+        state = read(compositor, "state").splitlines()
+        moved = [line for line in state if line.startswith("client 2 ")][0]
+        expect(box(moved)[:2] == (40, 50),
+               "after `move 2 40 50` the state says %r, not 40,50: %r"
+               % (box(moved)[:2], moved))
+
         # The settings: the file that was read, and where it came from
         text = read(compositor, "settings")
         expect("# source: %s" % config in text,
