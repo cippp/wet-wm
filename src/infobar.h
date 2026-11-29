@@ -87,6 +87,21 @@ void infobar_urgent(struct wm *wm);
  * goes away takes its cell without anybody holding an index */
 void infobar_taskbar(struct wm *wm);
 
+/*
+ * The pointer moved: a cell of the row under it rests there for a moment and
+ * then says the whole title of the window it stands for, in a plate of ours
+ * above the bar. The cells carry the application's picture, and two windows of
+ * one application carry the same one — the title is what tells them apart, and
+ * a cut line on the cell would not (every tab of a browser starts alike). The
+ * delay is `INFOBAR_TIP_MS`, and a pointer that leaves the cell before it runs
+ * out never draws anything.
+ */
+void infobar_hover(struct wm *wm, double x, double y);
+
+/* The title's popup goes away, now: a press, a rebuild of the row, and a bar
+ * that slides out all mean the cell it hangs from is not where it was */
+void infobar_tip_hide(struct wm *wm);
+
 /* A module printed a line, or nothing: its slot is drawn again, and the plate
  * moves if the slot's width changed */
 void infobar_module_text(struct wm *wm, int index, const char *text);

@@ -18,6 +18,13 @@
 // plate, with two pixels of air around it. A slot is one line
 #define INFOBAR_INK 0xffe6e6e6
 #define INFOBAR_TEXT_PAD 2
+// The title's popup: the gap between it and the plate it hangs from, the air
+// kept between it and the screen's edge, and how long the pointer rests on a
+// cell before the title comes. The delay is what makes a crossing of the row a
+// crossing and not a slideshow
+#define INFOBAR_TIP_GAP 6
+#define INFOBAR_TIP_MARGIN 8
+#define INFOBAR_TIP_MS 400
 
 // The dots: the current workspace at 90% white, the others at 25%, both
 // premultiplied the way every scene rect's colour is. A workspace with a
@@ -319,6 +326,8 @@ bool infobar_update(struct wm *wm) {
 		// left floating over a window with nothing to belong to
 		if (target == 0.0) {
 			calendar_close(wm);
+			// The title hangs from a cell of a plate that is leaving
+			infobar_tip_hide(wm);
 		}
 	}
 	int duration = wm->animation_ms[ANIMATION_BAR];
@@ -604,6 +613,7 @@ void infobar_start(struct wm *wm) {
 	// The popups hang from slots the new bar places somewhere else
 	calendar_close(wm);
 	history_close(wm);
+	infobar_tip_hide(wm);
 	// A name that is no module opens nothing, and a file that says so is worth
 	// a line in the log: the alternative is a press that does nothing
 	const char *calendar = wm->config.infobar_calendar;
@@ -677,6 +687,9 @@ void infobar_workspaces(struct wm *wm) {
  * the client list has them; a window of another workspace has no cell until it
  * comes on screen, and `infobar_workspaces()` places that one. */
 void infobar_taskbar(struct wm *wm) {
+	// The cells move when one goes or comes: a title up for the cell that was
+	// third is a title for the wrong window afterwards
+	infobar_tip_hide(wm);
 	int count = 0;
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
@@ -743,6 +756,193 @@ void infobar_urgent(struct wm *wm) {
 		// The plate is longer with the cell on it, and the slots after it move
 		wlr_scene_buffer_set_buffer(output->infobar_jump, wm->infobar.jump);
 		infobar_output_place(wm, output);
+	}
+}
+
+/* The cell of the row under a point, and the screen it is on (-1 for none).
+ * A bar on its way in or out is not a thing to hover, the same rule the press
+ * follows — a plate half off the screen has no cell where it looks like it
+ * has one */
+static int infobar_tip_cell(struct wm *wm, double x, double y,
+		struct output **where) {
+	if (!wm->config.infobar_shown || wm->infobar.progress < 1.0) {
+		return -1;
+	}
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree == NULL || output->off) {
+			continue;
+		}
+		for (int i = 0; i < wm->infobar.taskbar_count; i++) {
+			struct wlr_box box;
+			infobar_taskbar_box(wm, output, i, &box);
+			if (!wlr_box_contains_point(&box, x, y)) {
+				continue;
+			}
+			if (where != NULL) {
+				*where = output;
+			}
+			return i;
+		}
+	}
+	return -1;
+}
+
+/* One output's frame, asked for without a slide to run it: a node that appears
+ * on a still screen is a commit nobody would otherwise make */
+static void infobar_frames(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->scene_output != NULL) {
+			wlr_output_schedule_frame(output->wlr_output);
+		}
+	}
+}
+
+void infobar_tip_hide(struct wm *wm) {
+	if (wm->infobar.tip.timer != NULL) {
+		wl_event_source_timer_update(wm->infobar.tip.timer, 0);
+	}
+	wm->infobar.tip.waiting = false;
+	wm->infobar.tip.cell = -1;
+	wm->infobar.tip.client = 0;
+	if (wm->infobar.tip.tree != NULL) {
+		wlr_scene_node_destroy(&wm->infobar.tip.tree->node);
+		wm->infobar.tip.tree = NULL;
+		infobar_frames(wm);
+	}
+}
+
+/* The title of one cell, as a plate above the bar: the calendar's shape - the
+ * bar's own colour and ink, the popup's corners, centred on the cell it hangs
+ * from and inside the screen when the cell is at its end */
+static bool infobar_tip_open(struct wm *wm, int index,
+		struct output *output) {
+	if (index < 0 || index >= wm->infobar.taskbar_count) {
+		return false;
+	}
+	struct client *client =
+		find_client(wm, wm->infobar.taskbar_client[index]);
+	if (client == NULL) {
+		return false;
+	}
+	// Its name, the same three answers the urgent cell gives: a window that
+	// has not said one is its application, and one that has neither is a
+	// window
+	const char *title = client_title(client);
+	const char *app_id = client_app_id(client);
+	const char *text = title[0] != '\0' ? title
+			: app_id[0] != '\0' ? app_id : "window";
+	int max_width = output->box.width - 2 * INFOBAR_TIP_MARGIN;
+	if (max_width < 1) {
+		return false;
+	}
+	struct wlr_buffer *buffer = text_draw(text_font(wm->config.font), text,
+		wm->config.notify_text_color, wm->config.infobar_color,
+		INFOBAR_TEXT_PAD, max_width);
+	if (buffer == NULL) {
+		return false;
+	}
+	struct wlr_scene_tree *tree = wlr_scene_tree_create(&wm->scene->tree);
+	if (tree == NULL) {
+		wlr_buffer_drop(buffer);
+		return false;
+	}
+	int width = (int)buffer->width;
+	int height = (int)buffer->height;
+	struct wlr_scene_buffer *node = wlr_scene_buffer_create(tree, buffer);
+	wlr_buffer_drop(buffer);
+	if (node == NULL) {
+		wlr_scene_node_destroy(&tree->node);
+		return false;
+	}
+	// The popup's corners are the bar's, which are the windows'
+	if (!corner_radii_is_empty(wm->corner_radii)) {
+		wlr_scene_buffer_set_corner_radii(node, wm->corner_radii);
+	}
+	struct wlr_box cell;
+	infobar_taskbar_box(wm, output, index, &cell);
+	struct wlr_box box = {
+		.width = width,
+		.height = height,
+		.x = cell.x + (cell.width - width) / 2,
+	};
+	int left = output->box.x + INFOBAR_TIP_MARGIN;
+	int right = output->box.x + output->box.width - INFOBAR_TIP_MARGIN;
+	if (box.x < left) {
+		box.x = left;
+	}
+	if (box.x + box.width > right) {
+		box.x = right - box.width;
+	}
+	// Above a bar at the bottom and below one at the top, the way the calendar
+	// hangs from its slot
+	if (wm->config.infobar_position == BAR_POSITION_BOTTOM) {
+		box.y = cell.y - box.height - INFOBAR_TIP_GAP;
+	} else {
+		box.y = cell.y + cell.height + INFOBAR_TIP_GAP;
+	}
+	int top = output->box.y;
+	int bottom = output->box.y + output->box.height;
+	if (box.y < top) {
+		box.y = top;
+	}
+	if (box.y + box.height > bottom) {
+		box.y = bottom - box.height;
+	}
+	wlr_scene_node_set_position(&node->node, box.x, box.y);
+	wlr_scene_node_raise_to_top(&tree->node);
+	wm->infobar.tip.tree = tree;
+	wm->infobar.tip.box = box;
+	wm->infobar.tip.cell = index;
+	wm->infobar.tip.client = client->id;
+	wm->infobar.tip.waiting = false;
+	infobar_frames(wm);
+	return true;
+}
+
+static int infobar_tip_timeout(void *data) {
+	struct wm *wm = data;
+	wm->infobar.tip.waiting = false;
+	// The pointer may have gone elsewhere while the delay ran: the popup is for
+	// the cell under the pointer now, not the one it was on when the clock
+	// started. That is why the delay is not a promise to show anything
+	struct output *output = NULL;
+	int index = infobar_tip_cell(wm, wm->pointer_x, wm->pointer_y, &output);
+	if (index < 0 || index != wm->infobar.tip.cell) {
+		wm->infobar.tip.cell = -1;
+		return 0;
+	}
+	infobar_tip_open(wm, index, output);
+	return 0;
+}
+
+void infobar_hover(struct wm *wm, double x, double y) {
+	struct output *output = NULL;
+	int index = infobar_tip_cell(wm, x, y, &output);
+	// A title already up for this cell stays: the pointer moving inside the
+	// square is not a reason to draw the same line again
+	if (index >= 0 && index == wm->infobar.tip.cell) {
+		return;
+	}
+	if (index < 0 && wm->infobar.tip.cell < 0 && !wm->infobar.tip.waiting) {
+		return;
+	}
+	// A new cell, or none: the old title's last. A pointer that rests on a cell
+	// starts the delay, which reads the pointer again when it runs out
+	infobar_tip_hide(wm);
+	if (index < 0) {
+		return;
+	}
+	wm->infobar.tip.cell = index;
+	wm->infobar.tip.waiting = true;
+	if (wm->infobar.tip.timer == NULL) {
+		struct wl_event_loop *loop = wl_display_get_event_loop(wm->display);
+		wm->infobar.tip.timer = wl_event_loop_add_timer(loop,
+			infobar_tip_timeout, wm);
+	}
+	if (wm->infobar.tip.timer != NULL) {
+		wl_event_source_timer_update(wm->infobar.tip.timer, INFOBAR_TIP_MS);
 	}
 }
 

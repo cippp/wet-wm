@@ -168,6 +168,9 @@ void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 	wm->pointer_on_surface = surface != NULL;
 	pointer_edges_update(wm, lx, ly);
 	titlebar_hover_update(wm, lx, ly);
+	// The infobar's cells say the application and not the window: a pointer
+	// that rests on one asks for the whole title
+	infobar_hover(wm, lx, ly);
 	// Sloppy focus: the window under the pointer takes the keyboard without a
 	// click, and without coming to the top. What is not a window keeps its own
 	// answer: a menu or a panel gives the keys nowhere else (`focus_layer`), the
@@ -600,6 +603,9 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		}
 	} else if (state == WL_POINTER_BUTTON_STATE_PRESSED
 			&& button == BTN_LEFT) {
+		// The title of a cell is the pointer's, not a press's: a press is a
+		// new intent, and the popup goes first without taking the press
+		infobar_tip_hide(wm);
 		// The calendar is above everything while it is up: every press is the
 		// popup's, inside it does nothing and outside it puts it away
 		if (calendar_click(wm, wm->pointer_x, wm->pointer_y)) {

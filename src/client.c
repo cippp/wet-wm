@@ -724,6 +724,9 @@ static void client_destroy(struct client *client) {
 	// A window that was asking for the screen is going away: the bar's cell goes
 	// with it, from the state and not from a press
 	client_set_urgent(client->wm, client, false);
+	// A window that was away is not the bar's any more: the cell it had goes
+	// with it, and so does the title a hover put up for that cell
+	bool was_minimized = client->minimized;
 	client->minimized = false;
 	if (client->taskbar_icon != NULL) {
 		wlr_buffer_drop(client->taskbar_icon);
@@ -809,6 +812,11 @@ static void client_destroy(struct client *client) {
 			&& current_workspace(client->wm)->layout != LAYOUT_FLOAT) {
 		// The space it had is the space the others share now
 		arrange(client->wm);
+	}
+	if (was_minimized) {
+		// Only now that it is out of the list: the cells are rebuilt from the
+		// list, and a cell left behind is a press that names no window
+		infobar_taskbar(client->wm);
 	}
 	if (client->wm->map_wait == client->id) {
 		// The window it was waiting for is gone; the command can only be told

@@ -908,6 +908,20 @@ struct wm {
 		// `since` are where and when the ramp started
 		double progress, target, from;
 		int64_t since;
+		// The title of the cell under the pointer: a plate of ours above the
+		// bar, the calendar's shape in another errand. The cells say the
+		// application and two windows of it have the same picture, so the
+		// whole title is what a hover can add. `cell` is the index on the row
+		// the popup hangs from (-1 for none) and `client` the window it names;
+		// `waiting` is the delay running, so a pointer crossing the row does
+		// not flash every title it passes
+		struct {
+			struct wlr_scene_tree *tree;
+			struct wlr_box box;
+			int cell, client;
+			struct wl_event_source *timer;
+			bool waiting;
+		} tip;
 	} infobar;
 	// The calendar a press on the module `infobar_calendar` names opens: the
 	// WM's own popup, above the bar it hangs from. `box` is where it is drawn,

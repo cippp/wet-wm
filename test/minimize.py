@@ -13,6 +13,12 @@ a data directory of its own (`XDG_DATA_HOME`) has an entry for the client's
 must be the picture's colour. The entry is then removed, and the second window's
 cell must be the square, which is the case a bar cannot avoid.
 
+The end is the cells' other half: both windows minimized, then the pointer rests
+on a cell. Its picture is the application's, and both windows have the same one,
+so the whole title is what a hover adds — after a delay, and gone the moment the
+pointer leaves or the press comes. The titles differ in length, so the two
+popups differ in width, and each one is centred on the cell it hangs from.
+
 What it catches: a `minimize` that leaves the scene node on (the window is still
 drawn), a cell that appears but whose press does nothing, a window that comes
 back in another box, a `client_visible()` that does not know about the state
@@ -47,6 +53,10 @@ BADGE = ICON // 2 + DOT
 # One cell: the gap before the row, the square, and the gap after it
 CELL = ICON // 2 + ICON + ICON // 2
 PLATE = (29, 32, 33)
+# The two windows' titles: one application, two windows, and the length is what
+# the popups are told apart by
+SHORT = "tab-one"
+LONG = "the-second-window-with-a-long-title"
 # The plate lifted a shade (`bar_slot_colour()`: 18% of the way to white)
 SLOT = (70, 72, 73)
 # The picture in the theme: nothing else on the screen is this colour
@@ -111,9 +121,18 @@ def plate_left(frame):
                            % y)
 
 
+def taskbar_length(cells):
+    """`infobar_taskbar_length()`: the row's own room, gaps and half-cells."""
+    if cells == 0:
+        return 0
+    gap = max(2, ICON // 6)
+    return (ICON // 2 + cells * ICON + (cells - 1) * gap + ICON // 2)
+
+
 def plate_with(frame, cells):
     """The plate's left edge with `cells` cells on it, as the row places it."""
-    return (WIDTH - (DOTS + cells * CELL + BADGE + 2 * PADDING)) // 2
+    return (WIDTH - (DOTS + taskbar_length(cells) + BADGE
+                     + 2 * PADDING)) // 2
 
 
 def client_lines(compositor):
@@ -143,11 +162,45 @@ def focused(compositor):
     return int(reply[0].split()[1]) if reply else -1
 
 
-def cell_centre(plate):
-    """The middle of the one cell: after the dots and the gap the row keeps."""
-    x = plate + PADDING + DOTS + ICON // 2 + ICON // 2
+def cell_centre_at(plate, index):
+    """The middle of one cell: after the dots, then one pitch per cell."""
+    gap = max(2, ICON // 6)
+    x = plate + PADDING + DOTS + ICON // 2 + ICON // 2 + index * (ICON + gap)
     y = HEIGHT - THICKNESS // 2
     return x, y
+
+
+def cell_centre(plate):
+    return cell_centre_at(plate, 0)
+
+
+def row_of(compositor):
+    """The cells' windows in the order they get one: the client list's."""
+    row = []
+    for line in client_lines(compositor):
+        fields = line.split()
+        row.append((int(fields[1]), line.rsplit(" title ", 1)[1]))
+    return row
+
+
+def tip_run(frame):
+    """The title's popup, as the plate-coloured band above the bar: (left,
+    width) or None. The glyphs inside it are ink and not the band's colour, so
+    the answer is where the band starts and ends, not a whole row."""
+    top = HEIGHT - THICKNESS - 30
+    bottom = HEIGHT - THICKNESS - 6
+    left, right = None, None
+    for y in range(top, bottom):
+        for x in range(WIDTH):
+            if pixel(frame, x, y) != PLATE:
+                continue
+            if left is None or x < left:
+                left = x
+            if right is None or x > right:
+                right = x
+    if left is None:
+        return None
+    return left, right - left + 1
 
 
 def nothing_drawn_in(frame, colour, what):
@@ -212,9 +265,11 @@ def main():
     os.environ["XDG_DATA_DIRS"] = "/nonexistent"
     try:
         with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
-            compositor.spawn_client("%s --size 300x200 --color 0000ff" % CLIENT)
+            compositor.spawn_client("%s --size 300x200 --color 0000ff --title %s"
+                                    % (CLIENT, SHORT))
             compositor.ok("wait_mapped 1")
-            compositor.spawn_client("%s --size 300x200 --color ff0000" % CLIENT)
+            compositor.spawn_client("%s --size 300x200 --color ff0000 --title %s"
+                                    % (CLIENT, LONG))
             compositor.ok("wait_mapped 2")
             # Both floats: a tiled window is the layout's and is not minimized
             compositor.ok("layout float")
@@ -255,6 +310,120 @@ def main():
             if box_of(compositor, 1) != first:
                 raise fx.ScenarioError("minimizing took the other window's room")
             restore(compositor, 2, second)
+
+            # Both away: the same picture on both cells, and the title is what
+            # the pointer's rest adds
+            compositor.ok("focus 1")
+            compositor.ok("settle")
+            compositor.ok("key super+n")
+            compositor.ok("settle")
+            compositor.ok("focus 2")
+            compositor.ok("settle")
+            compositor.ok("key super+n")
+            compositor.ok("settle")
+            time.sleep(0.3)
+
+            frame = compositor.dump("-")
+            if plate_left(frame) != plate_with(frame, 2):
+                raise fx.ScenarioError("two minimized windows are not two cells")
+            row = row_of(compositor)
+            if len(row) != 2:
+                raise fx.ScenarioError("the row has %d windows" % len(row))
+            plate = plate_left(frame)
+            cells = [cell_centre_at(plate, 0), cell_centre_at(plate, 1)]
+
+            # A pointer that is not on a cell has nothing to say
+            compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 3))
+            compositor.ok("settle")
+            time.sleep(0.2)
+            if tip_run(compositor.dump("-")) is not None:
+                raise fx.ScenarioError("a title with no pointer on a cell")
+
+            widths = []
+            for index in range(2):
+                compositor.ok("pointer_motion %d %d" % cells[index])
+                # The pointer has just landed: the delay has not run, and a
+                # crossing of the row is not a popup
+                if tip_run(compositor.dump("-")) is not None:
+                    raise fx.ScenarioError(
+                        "the title came the frame the pointer landed on cell %d"
+                        % index)
+                time.sleep(0.6)
+                run = tip_run(compositor.dump("-"))
+                if run is None:
+                    raise fx.ScenarioError(
+                        "no title over cell %d after the delay" % index)
+                left, width = run
+                centre = left + width // 2
+                if abs(centre - cells[index][0]) > 2:
+                    raise fx.ScenarioError(
+                        "the title of cell %d is centred on %d, not %d"
+                        % (index, centre, cells[index][0]))
+                widths.append(width)
+
+            # The titles are not the same length, and the picture is: a popup
+            # that reads both the same is not reading the title
+            longer = 0 if len(row[0][1]) > len(row[1][1]) else 1
+            if widths[longer] <= widths[1 - longer] + 20:
+                raise fx.ScenarioError(
+                    "the popups are %s wide for titles of %d and %d characters"
+                    % (widths, len(row[0][1]), len(row[1][1])))
+
+            # A press anywhere is a new intent: the title goes, and the cells
+            # stay, because the press was not on one
+            compositor.ok("pointer_press %d %d left" % (WIDTH // 2, HEIGHT // 3))
+            compositor.ok("settle")
+            time.sleep(0.2)
+            frame = compositor.dump("-")
+            if tip_run(frame) is not None:
+                raise fx.ScenarioError("the title stayed after a press elsewhere")
+            if plate_left(frame) != plate_with(frame, 2):
+                raise fx.ScenarioError("a press elsewhere took a cell away")
+
+            # The row owns the title: a window that goes away takes its cell and
+            # the title hanging from it, with the pointer still resting there
+            compositor.ok("pointer_motion %d %d" % cells[1])
+            time.sleep(0.6)
+            if tip_run(compositor.dump("-")) is None:
+                raise fx.ScenarioError("no title over cell 1 on a second rest")
+            compositor.ok("signal_client %d TERM" % row[0][0])
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                if len(client_lines(compositor)) == 1:
+                    break
+                time.sleep(0.05)
+            compositor.ok("settle")
+            time.sleep(0.2)
+            frame = compositor.dump("-")
+            if len(client_lines(compositor)) != 1:
+                raise fx.ScenarioError("the closed window is still in the state")
+            if tip_run(frame) is not None:
+                raise fx.ScenarioError("the title outlived the cell it hung from")
+            if plate_left(frame) != plate_with(frame, 1):
+                raise fx.ScenarioError("the cell of the closed window stayed")
+
+            # The press on the cell is a new intent too: the title goes and the
+            # window it named comes back. The row is one cell now, and the plate
+            # is shorter, so the cell is where the new plate puts it
+            cells = [cell_centre_at(plate_left(frame), 0)]
+            compositor.ok("pointer_motion %d %d" % cells[0])
+            time.sleep(0.6)
+            if tip_run(compositor.dump("-")) is None:
+                raise fx.ScenarioError("the title did not come back on a rest")
+            compositor.ok("pointer_press %d %d left" % cells[0])
+            compositor.ok("settle")
+            time.sleep(0.3)
+            frame = compositor.dump("-")
+            if tip_run(frame) is not None:
+                raise fx.ScenarioError("the title stayed after the press")
+            if plate_left(frame) != plate_with(frame, 0):
+                raise fx.ScenarioError(
+                    "the last cell is still on the plate: %d, not %d"
+                    % (plate_left(frame), plate_with(frame, 0)))
+            if focused(compositor) != row[1][0]:
+                raise fx.ScenarioError(
+                    "the press brought back %d, not %d"
+                    % (focused(compositor), row[1][0]))
     finally:
         for name, value in previous.items():
             if value is None:
