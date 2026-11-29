@@ -8,6 +8,8 @@
 #include "modules.h"
 #include "protocols/protocols.h"
 
+#include <wlr/types/wlr_presentation_time.h>
+
 /* Destroys whatever exists, in the order wlroots wants: no listener may be left
  * on an object that is being freed. */
 void wm_fini(struct wm *wm) {
@@ -529,6 +531,18 @@ int main(int argc, char **argv) {
 	// second renderer with a second opinion
 	if (wlr_screencopy_manager_v1_create(wm.display) == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot create the screencopy manager");
+		goto error_allocator;
+	}
+
+	// wp-presentation: the feedback a client gets on a frame it committed — when
+	// the buffer was on the panel and how many of them went by before it was.
+	// Nothing here calls the feedback path by hand: the scene reports it from the
+	// commit that drew the surface (types/scene/surface.c, scanned out or
+	// textured), so creating the global is the whole change, and a client that
+	// does not ask for it (a terminal) sees nothing new. Chromium binds it as
+	// soon as it is in the registry, which is how this was noticed missing
+	if (wlr_presentation_create(wm.display, wm.backend, 2) == NULL) {
+		wlr_log(WLR_ERROR, "wet: cannot create the presentation manager");
 		goto error_allocator;
 	}
 
