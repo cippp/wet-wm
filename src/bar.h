@@ -27,10 +27,20 @@
 
 struct wm;
 struct output;
+struct client;
+struct wlr_box;
 
 /* The bar a device pixel of icons asks for, and the padding around them: the
  * plate is `icon_size` plus twice the padding thick along the edge */
 int bar_padding(const struct wm *wm);
+
+/* Whether a window is drawn over `zone`: its frame — the box plus the ring and
+ * the bar above it, at the box's position on screen — and not the box alone, so
+ * a float parked over a plate with its title bar is a window there. The two
+ * bars' auto-hide asks this of their own plate (`bar_window_on()`,
+ * `infobar_window_on()`), so "a window is on it" means one thing */
+bool bar_client_covers(const struct client *client,
+		const struct wlr_box *zone);
 
 /* The picture of a running window, for a bar that shows the windows and not
  * only the names the file lists: the `app_id`'s `.desktop` entry, its `Icon=`

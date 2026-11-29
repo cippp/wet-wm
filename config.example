@@ -279,11 +279,12 @@ icon_size = 24
 # alpha rule as `bar_color`, default #1d2021. Only the two horizontal edges: a
 # line of text does not fit across a vertical plate.
 #
-# A number after the edge is autohide: `infobar = top 5` starts away past its own
-# edge and comes back while the pointer is in five px of the screen's edge, as
-# long as the plate — the plate's own height is not a summon zone. It leaves with
-# the pointer, on `animations[bar]`. No number (or 0) is a bar that stands on the
-# screen, which is what it always did.
+# A number after the edge is autohide, the launchbar's rule at this edge: the
+# plate stands while no window is drawn over it, goes away past its own edge when
+# one is, and comes back while the pointer is in five px of the screen's edge, as
+# long as the plate — the plate's own height is not a summon zone. It slides on
+# `animations[bar]`. No number (or 0) is a bar that always stands, which is what
+# it always did.
 # A plate that stands on the screen can reserve its row instead of drawing over
 # it: `infobar_space = 1` takes the plate's thickness (`icon_size` plus padding)
 # off the edge it is on, so a tiled window stops beside it and a maximized one

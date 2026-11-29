@@ -287,6 +287,34 @@ static bool infobar_pointer_reach(struct wm *wm) {
 	return false;
 }
 
+/* A window that covers the plate: the bar goes away rather than drawing over
+ * what a person is reading. It is the launchbar's rule at this edge
+ * (`bar_window_on()`), and the same question of the same window: the plate and
+ * not the strip, and a window that reaches the edge of the screen is a window
+ * under the bar while one that stops a pixel above it is not. A bar with no
+ * window over it stays where it is — a bar that hid from an empty screen is a
+ * bar a person has to summon to read the clock */
+static bool infobar_window_on(struct wm *wm) {
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client_visible(wm, client)) {
+			continue;
+		}
+		struct output *output;
+		wl_list_for_each(output, &wm->outputs, link) {
+			if (output->infobar_tree == NULL || output->off) {
+				continue;
+			}
+			struct wlr_box plate;
+			infobar_plate_box(wm, output, &plate);
+			if (bar_client_covers(client, &plate)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 /* The plate pushed out of the screen by `(1 - progress)` of its thickness: the
  * slide is the tree's position, so the dots, the slots and the calendar's anchor
  * move together and no node's own place is touched */
@@ -312,10 +340,13 @@ bool infobar_update(struct wm *wm) {
 		return false;
 	}
 	// No strip is a plate that never moves: `infobar = top` is what it always
-	// was, and only a number here makes the bar a thing that comes and goes
+	// was, and only a number here makes the bar a thing that comes and goes.
+	// It comes and goes the way the launchbar does: out while nothing covers
+	// it, away under a window, and back while the pointer is in its strip
 	double target = 1.0;
 	if (wm->config.infobar_hover > 0) {
-		target = infobar_pointer_reach(wm) ? 1.0 : 0.0;
+		target = infobar_pointer_reach(wm) || !infobar_window_on(wm)
+				? 1.0 : 0.0;
 	}
 	if (target != wm->infobar.target) {
 		wm->infobar.target = target;
@@ -638,7 +669,8 @@ void infobar_start(struct wm *wm) {
 	// pointer in the strip would be a bar that arrives late
 	double target = 1.0;
 	if (wm->config.infobar_hover > 0) {
-		target = infobar_pointer_reach(wm) ? 1.0 : 0.0;
+		target = infobar_pointer_reach(wm) || !infobar_window_on(wm)
+				? 1.0 : 0.0;
 	}
 	wm->infobar.progress = target;
 	wm->infobar.target = target;

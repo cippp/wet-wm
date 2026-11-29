@@ -159,20 +159,34 @@ def infobar_pixels(frame):
 
 
 def autohide(compositor):
-    """`infobar = bottom 6`: the plate starts away, and the strip brings it back.
+    """`infobar = bottom 6`: a plate that stands while nothing covers it.
 
-    The plate's own height is not the strip — that is the two hundred pixels of a
-    window's bottom edge a bar with a strip and a plate-sized hit box would eat —
-    and the strip is as long as the plate, not as the edge, which is the jump a
-    person sees while the pointer is held beside it.
+    It is the launchbar's rule, not a bar that hides from an empty screen: out
+    while the screen under it is free, away under a window that reaches the
+    edge, and back while the pointer is in its strip. The plate's own height is
+    not the strip — that is the two hundred pixels of a window's bottom edge a
+    bar with a strip and a plate-sized hit box would eat — and the strip is as
+    long as the plate, not as the edge, which is the jump a person sees while
+    the pointer is held beside it.
     """
     compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
     compositor.ok("settle")
     frame = compositor.dump("-")
-    started = infobar_pixels(frame)
-    if started != 0:
-        raise fx.ScenarioError("a bar with a strip is on screen at start: "
-                               "%d px" % started)
+    standing = infobar_pixels(frame)
+    if standing < 1000:
+        raise fx.ScenarioError("a bar with nothing over it is away: %d px"
+                               % standing)
+
+    # A window over the plate is what takes it away: the tiling's own, whose
+    # bottom edge is the screen's
+    compositor.spawn_client("%s --size 300x200 --color 0000ff" % CLIENT,
+                            control=True)
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    covered = infobar_pixels(frame)
+    if covered != 0:
+        raise fx.ScenarioError("the bar stayed over the window: %d px"
+                               % covered)
 
     # Where the plate would be is not the strip: the frame after the motion is
     # the one that has to stay empty
@@ -222,6 +236,21 @@ def autohide(compositor):
     frame = compositor.dump("-")
     if infobar_pixels(frame) < 1000:
         raise fx.ScenarioError("the strip past the plate's left drew no bar")
+
+    # The window goes and the plate stands again, with the pointer away from
+    # the edge: a bar that stayed away on a free screen is a bar to summon
+    compositor.ok("signal_client 1 TERM")
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        with open(os.path.join(compositor.runtime, "wet", "state")) as state:
+            if "client " not in state.read():
+                break
+        time.sleep(0.05)
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    if infobar_pixels(frame) < 1000:
+        raise fx.ScenarioError("the bar stayed away with no window over it")
 
 
 def calendar_slot():
@@ -633,8 +662,8 @@ def main():
         raise fx.ScenarioError("an 80 px slot puts the plate at %d, not %d"
                                % (short, want))
     print(" infobar = bottom %d, the strip" % STRIP)
-    run("infobar = bottom %d\nbackground = #000000\nanimations = 0\n" % STRIP,
-        autohide)
+    run("infobar = bottom %d\nbackground = #000000\nanimations = 0\n"
+        "layout = tile\n" % STRIP, autohide)
     print(" a reload restarts the module and leaves fd 0 open")
     reload_keeps_fd0()
     print(" infobar_calendar = clock")

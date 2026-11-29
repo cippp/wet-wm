@@ -505,7 +505,7 @@ static bool bar_pointer_on(struct wm *wm) {
  * outside it — so the position is the group's, and the bar above the window is
  * part of what is drawn over the bar. A window's own box is not enough: a float
  * parked over the bar has one, and the frame around it is what a person sees */
-static bool client_covers(const struct client *client,
+bool bar_client_covers(const struct client *client,
 		const struct wlr_box *zone) {
 	int x, y;
 	if (!wlr_scene_node_coords(&client->group->node, &x, &y)) {
@@ -540,7 +540,7 @@ static bool bar_window_on(struct wm *wm) {
 			}
 			struct wlr_box plate;
 			bar_plate_box(wm, output, &plate);
-			if (client_covers(client, &plate)) {
+			if (bar_client_covers(client, &plate)) {
 				return true;
 			}
 		}
