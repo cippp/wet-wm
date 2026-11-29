@@ -14,8 +14,9 @@ must be the picture's colour. The entry is then removed, and the second window's
 cell must be the square, which is the case a bar cannot avoid.
 
 The end is the cells' other half: the cells are the workspace's (another
-workspace's bar carries none, and the one it belongs to gets its back), both
-windows minimized, then the pointer rests
+workspace's bar carries none, and the one it belongs to gets its back), a window
+minimized on each of two workspaces is one cell on each and none on the other,
+both windows minimized, then the pointer rests
 on a cell. Its picture is the application's, and both windows have the same one,
 so the whole title is what a hover adds — after a delay, and gone the moment the
 pointer leaves or the press comes. The titles differ in length, so the two
@@ -447,6 +448,55 @@ def main():
                 raise fx.ScenarioError(
                     "the press brought back %d, not %d"
                     % (focused(compositor), row[1][0]))
+
+            # Two workspaces with a minimized window each: the plate of the
+            # one on the screen is the one that carries a cell, and each cell
+            # brings back its own window. A list of the screen's windows would
+            # put both on both bars, and a press on the wrong one would take a
+            # window back to a workspace the person is not on
+            compositor.ok("key super+2")
+            compositor.ok("settle")
+            compositor.spawn_client("%s --size 300x200 --color 00ff00"
+                                    % CLIENT, control=True)
+            compositor.ok("layout float")
+            compositor.ok("settle")
+            time.sleep(0.3)
+            third = max(int(line.split()[1])
+                        for line in client_lines(compositor))
+            compositor.ok("focus %d" % third)
+            compositor.ok("settle")
+            compositor.ok("key super+n")
+            compositor.ok("settle")
+            time.sleep(0.3)
+            frame = compositor.dump("-")
+            if plate_left(frame) != plate_with(frame, 1):
+                raise fx.ScenarioError(
+                    "the window minimized on workspace 2 left no cell there: "
+                    "%d, not %d" % (plate_left(frame), plate_with(frame, 1)))
+            compositor.ok("key super+1")
+            compositor.ok("settle")
+            time.sleep(0.3)
+            frame = compositor.dump("-")
+            if plate_left(frame) != plate_with(frame, 0):
+                raise fx.ScenarioError(
+                    "workspace 1's bar carries workspace 2's cell: %d, not %d"
+                    % (plate_left(frame), plate_with(frame, 0)))
+            compositor.ok("key super+2")
+            compositor.ok("settle")
+            time.sleep(0.3)
+            frame = compositor.dump("-")
+            if plate_left(frame) != plate_with(frame, 1):
+                raise fx.ScenarioError(
+                    "the cell did not come back with its workspace: %d, not %d"
+                    % (plate_left(frame), plate_with(frame, 1)))
+            compositor.ok("pointer_press %d %d left"
+                          % cell_centre(plate_left(frame)))
+            compositor.ok("settle")
+            time.sleep(0.3)
+            if focused(compositor) != third:
+                raise fx.ScenarioError(
+                    "the cell of workspace 2 brought back %d, not %d"
+                    % (focused(compositor), third))
     finally:
         for name, value in previous.items():
             if value is None:
