@@ -246,8 +246,8 @@ static const struct key keys[] = {
 	{ "titlebar_height", KEY_INT, offsetof(struct config, titlebar_height), 0,
 			0, 512, 0, 0, "titlebar_height = <px 0..512, 0 for the font's>",
 			false, true },
-	// The two buttons at the bar's right end, coloured rather than drawn: an
-	// icon set is a decision not taken, and two colours read at a glance
+	// The three buttons at the bar's right end, coloured rather than drawn: an
+	// icon set is a decision not taken, and three colours read at a glance
 	{ "titlebar_close_color", KEY_COLOR,
 			offsetof(struct config, titlebar_close_color), 0, 0, 0,
 			0xffc05050, 0, "titlebar_close_color = <#RRGGBB[AA]>", false,
@@ -255,6 +255,10 @@ static const struct key keys[] = {
 	{ "titlebar_max_color", KEY_COLOR,
 			offsetof(struct config, titlebar_max_color), 0, 0, 0,
 			0xff4f9d5a, 0, "titlebar_max_color = <#RRGGBB[AA]>", false, true },
+	{ "titlebar_minimize_color", KEY_COLOR,
+			offsetof(struct config, titlebar_minimize_color), 0, 0, 0,
+			0xffc0a050, 0, "titlebar_minimize_color = <#RRGGBB[AA]>", false,
+			true },
 	// The bar answering the focus, in the bar's own terms: one band of light
 	// running from one end of it to the other, which is what says the window
 	// arrived or took the keyboard without a height to animate. One rect per

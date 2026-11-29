@@ -419,13 +419,14 @@ struct config {
 	// dwl's own placement), at the pointer, centred, or in the emptiest spot
 	enum placement placement;
 	// Where a title bar is drawn: its height in px (0 is the font's line plus
-	// the bar's own padding) and the two buttons' colours. The bar's background
-	// is the border's colour and its text is that colour dimmed, so the focus
-	// reads from one place and not two
+	// the bar's own padding) and the three buttons' colours. The bar's
+	// background is the border's colour and its text is that colour dimmed, so
+	// the focus reads from one place and not two
 	enum titlebar titlebar;
 	int titlebar_height;
 	uint32_t titlebar_close_color;
 	uint32_t titlebar_max_color;
+	uint32_t titlebar_minimize_color;
 	// A band of light across the bar when its window arrives and when it takes
 	// the focus, in ms: 0 is a bar that says nothing with light, which is what
 	// it did before

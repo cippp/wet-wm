@@ -90,10 +90,34 @@ static int button_side(int height);
 
 static struct wlr_scene_rect *titlebar_button_at(struct client *client,
 		int index) {
-	if (index < 0 || index >= 2) {
+	if (index < 0 || index >= TITLEBAR_BUTTONS) {
 		return NULL;
 	}
 	return client->titlebar_button[index];
+}
+
+/* The buttons are one order, and it is one array's: the index is where the
+ * button is drawn from the bar's right end, the part is what a press means */
+static enum titlebar_part titlebar_button_part(int index) {
+	switch (index) {
+	case 0:
+		return TITLEBAR_PART_CLOSE;
+	case 1:
+		return TITLEBAR_PART_MAX;
+	case 2:
+		return TITLEBAR_PART_MINIMIZE;
+	default:
+		return TITLEBAR_PART_NONE;
+	}
+}
+
+static int titlebar_button_index(enum titlebar_part part) {
+	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
+		if (titlebar_button_part(i) == part) {
+			return i;
+		}
+	}
+	return -1;
 }
 
 /* The line of text, redrawn when the window renames itself or when the focus
@@ -118,8 +142,8 @@ static void titlebar_draw_text(struct client *client, bool force) {
 
 	int height = client_titlebar(client);
 	struct wlr_box box = titlebar_box(client, height);
-	int buttons = client->titlebar_button[0] != NULL ? 2 * button_side(height)
-		: 0;
+	int buttons = client->titlebar_button[0] != NULL
+		? TITLEBAR_BUTTONS * button_side(height) : 0;
 	int width = box.width - buttons - 2 * TITLEBAR_TEXT_PAD;
 	if (width < 1) {
 		return;
@@ -151,8 +175,8 @@ static int button_side(int height) {
 
 static void titlebar_button_appearance(struct wm *wm, int index, bool hovered,
 		float out[4]) {
-	const uint32_t colours[2] = { wm->titlebar_close_color,
-		wm->titlebar_max_color };
+	const uint32_t colours[TITLEBAR_BUTTONS] = { wm->titlebar_close_color,
+		wm->titlebar_max_color, wm->titlebar_minimize_color };
 	color_rgba(colours[index], out);
 	if (!hovered) {
 		// The scene blends premultiplied colours: an alpha on its own would add
@@ -166,15 +190,16 @@ static void titlebar_button_appearance(struct wm *wm, int index, bool hovered,
 	}
 }
 
-/* The two buttons at the right end: close first, then max, which puts close at
- * the corner where every bar a person has used puts it. They are built with the
- * colour the pointer left them in: the bar is rebuilt on every commit of its
- * window, and a window under a held button is a window that keeps drawing */
+/* The buttons at the right end: close first, then max, then minimize, which puts
+ * close at the corner where every bar a person has used puts it. They are built
+ * with the colour the pointer left them in: the bar is rebuilt on every commit
+ * of its window, and a window under a held button is a window that keeps
+ * drawing */
 static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 	struct wm *wm = client->wm;
 	int side = button_side(box.height);
 	int top = box.y + (box.height - side) / 2;
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
 		int x = box.width - (i + 1) * side;
 		if (x < 0) {
 			break;
@@ -195,7 +220,7 @@ static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 static void titlebar_place_buttons(struct client *client, struct wlr_box box) {
 	int side = button_side(box.height);
 	int top = box.y + (box.height - side) / 2;
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
 		if (client->titlebar_button[i] == NULL) {
 			continue;
 		}
@@ -355,7 +380,7 @@ void client_titlebar_build(struct client *client) {
 	if (client->titlebar != NULL) {
 		wlr_scene_node_raise_to_top(&client->titlebar->node);
 	}
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
 		if (client->titlebar_button[i] != NULL) {
 			wlr_scene_node_raise_to_top(&client->titlebar_button[i]->node);
 		}
@@ -394,8 +419,8 @@ void client_titlebar_resize(struct client *client) {
 	}
 	wlr_scene_node_set_position(&client->titlebar_text_node->node,
 		TITLEBAR_TEXT_PAD, box.y + TITLEBAR_PAD);
-	int buttons = client->titlebar_button[0] != NULL ? 2 * button_side(height)
-		: 0;
+	int buttons = client->titlebar_button[0] != NULL
+		? TITLEBAR_BUTTONS * button_side(height) : 0;
 	if (box.width - buttons - 2 * TITLEBAR_TEXT_PAD
 			< client->titlebar_title_width) {
 		titlebar_draw_text(client, true);
@@ -450,8 +475,8 @@ struct client *client_group_at(struct wm *wm, struct wlr_scene_node *node) {
 	return NULL;
 }
 
-/* What the pointer is over, in the bar: the body (a drag), the close button or
- * the max one. The group under the pointer says which window; the point in that
+/* What the pointer is over, in the bar: the body (a drag) or one of the three
+ * buttons. The group under the pointer says which window; the point in that
  * window's own coordinates says which part of the bar */
 enum titlebar_part titlebar_at(struct wm *wm, double lx, double ly,
 		struct client **out) {
@@ -479,7 +504,7 @@ enum titlebar_part titlebar_at(struct wm *wm, double lx, double ly,
 		return TITLEBAR_PART_NONE;
 	}
 	*out = client;
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
 		struct wlr_scene_rect *rect = titlebar_button_at(client, i);
 		if (rect == NULL) {
 			continue;
@@ -488,7 +513,7 @@ enum titlebar_part titlebar_at(struct wm *wm, double lx, double ly,
 		int ry = rect->node.y - box.y;
 		if (x >= rx && x < rx + rect->width
 				&& y >= ry && y < ry + rect->height) {
-			return i == 0 ? TITLEBAR_PART_CLOSE : TITLEBAR_PART_MAX;
+			return titlebar_button_part(i);
 		}
 	}
 	return TITLEBAR_PART_BODY;
@@ -502,17 +527,12 @@ void titlebar_hover_update(struct wm *wm, double lx, double ly) {
 	enum titlebar_part part = titlebar_at(wm, lx, ly, &bar);
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
-		int hover = -1;
-		if (client == bar && part == TITLEBAR_PART_CLOSE) {
-			hover = 0;
-		} else if (client == bar && part == TITLEBAR_PART_MAX) {
-			hover = 1;
-		}
+		int hover = client == bar ? titlebar_button_index(part) : -1;
 		if (hover == client->titlebar_hover) {
 			continue;
 		}
 		client->titlebar_hover = hover;
-		for (int i = 0; i < 2; i++) {
+		for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
 			if (client->titlebar_button[i] == NULL) {
 				continue;
 			}

@@ -656,6 +656,15 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 						: WINDOW_MAXIMIZED);
 				return;
 			}
+			// The minimize button is the infobar's cell asked from the other
+			// end: the window leaves the screen and the bar keeps a cell that
+			// brings it back. A tiled window is the layout's and stays, which
+			// `client_set_minimized()` says in the log
+			if (part == TITLEBAR_PART_MINIMIZE) {
+				wm->titlebar_click_client = 0;
+				client_set_minimized(wm, bar, true);
+				return;
+			}
 			bool twice = wm->titlebar_click_client == bar->id
 				&& time_msec - wm->titlebar_click_time < 400;
 			// The pair is spent once it fires: the next press is a first press
@@ -911,6 +920,12 @@ void workspace_switch(struct wm *wm, int index) {
 	}
 	wm->previous_workspace = from;
 	wm->workspace = index;
+	// The cells are the minimized windows of the workspace on screen: the ones
+	// that just left are not its any more, and the ones coming in bring theirs
+	// back. Nothing else would say so — a cell list built only when a window is
+	// minimized or restored is a list that outlives the workspace it was built
+	// for
+	infobar_taskbar(wm);
 	// Seen: the critical message that was waiting for this workspace has been
 	// read. The dots are placed below, with this one lit and no longer urgent
 	wm->workspace_urgent[index - 1] = false;

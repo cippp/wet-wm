@@ -180,11 +180,14 @@ titlebar = float
 # default), so a file that does not name one follows `font`.
 # titlebar_height = 24
 
-# The two buttons at the bar's right end, coloured rather than drawn: close
-# first, then max. At rest a button is that colour held back, with the bar
-# showing through it; the pointer over it is what brings the colour out.
+# The three buttons at the bar's right end, coloured rather than drawn: close
+# first, then max, then minimize. At rest a button is that colour held back,
+# with the bar showing through it; the pointer over it is what brings the colour
+# out. Minimize is the infobar's cell by another name: it needs a bar to come
+# back from, and a tiled window stays where it is.
 # titlebar_close_color = #c05050
 # titlebar_max_color = #4f9d5a
+# titlebar_minimize_color = #c0a050
 
 # A band of light across the bar when its window arrives and when it takes the
 # focus, in ms, default 0 (off). White at 30%, a third of the bar long, running

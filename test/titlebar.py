@@ -2,10 +2,11 @@
 """The title bar: the strip above a floating window, and what it does.
 
 A floating window has no cell to be dragged by and no name on it, so this WM
-draws one: the window's title, a close button and a max button at the right end,
-and the rest of the strip is the handle. `titlebar = float` (the default) gives
-it to the floating windows only, `all` to the tiled ones too, and `none` is the
-border alone — the picture this compositor had before there was a bar.
+draws one: the window's title, a close button, a max button and a minimize one at
+the right end, and the rest of the strip is the handle. `titlebar = float` (the
+default) gives it to the floating windows only, `all` to the tiled ones too, and
+`none` is the border alone — the picture this compositor had before there was a
+bar.
 
 The bar is outside the window's box, the way the border is: the window keeps the
 place and size the layout gave it, and the bar is drawn above, which is why the
@@ -18,7 +19,7 @@ What the scenario asserts, one property each:
   and the window's own first row is still the window;
 * the bar's background is the focused border's colour, so the focus is said in
   one place and not two;
-* the two buttons are at the right end, close last, in the colours the file
+* the three buttons are at the right end, close last, in the colours the file
   gives them — held back at rest, and the one under the pointer is the colour
   itself, which a rebuild of the bar does not take back;
 * a colour with an alpha is read as `#RRGGBBAA` and drawn blended with what is
@@ -33,6 +34,8 @@ What the scenario asserts, one property each:
 * a press near a window's right edge resizes it without a key — the invisible
   band — and the window grows by the pointer's travel;
 * the close button closes the window;
+* the minimize button is the infobar's cell asked from the other end: the
+  window leaves the screen, the focus leaves it, and the bar keeps a cell;
 * `titlebar_height` moves the bar's top edge and nothing else;
 * `titlebar = none` is the border alone: the pixels above the window are the
   backdrop, and the window's first row is its own;
@@ -44,7 +47,8 @@ Mutations caught: the bar drawn over the window instead of above it (the
 window's first row would be the bar's colour); the bar's colour not following
 the focus (an unfocused window's bar is still the focused one); the strip not
 being a handle (the drag moves nothing); the double click ignored (the window
-stays `normal`); the band left out (the window keeps its width); the closebutton wired to nothing; the bar left for a resize after the float key; a button
+stays `normal`); the band left out (the window keeps its width); the close button wired to nothing; the minimize button wired to the max one or to
+nothing; the bar left for a resize after the float key; a button
 that keeps its full colour with no pointer on it; a button that never takes its colour under the pointer; a rebuild that forgets the pointer; the alpha read as part of the colour instead of the top byte; the height read from
 the font instead of the file; and `none` still drawing a bar.
 
@@ -77,10 +81,15 @@ FOCUSED = (0, 84, 120)
 UNFOCUSED = (68, 68, 68)
 CLOSE = (192, 80, 80)
 MAX = (79, 157, 90)
+MINIMIZE = (192, 160, 80)
 
 WIN_W, WIN_H = 300, 200
 WIN_X, WIN_Y = 100, 100
 BAR = 30
+# A button's side: the bar's height less the air it keeps at its top and bottom
+# (`button_side()`: TITLEBAR_PAD is 6). Three of them sit at the right end, close
+# at the corner, then max, then minimize
+SIDE = BAR - 12
 
 CONFIG = """\
 layout = float
@@ -89,6 +98,8 @@ rule = umbrella-toplevel * float
 border = 0
 gaps = 0
 out_gaps = 0
+# The plate at the bottom: the minimize button is the infobar's cell asked from
+# the bar's end, so a session with no bar has no way back and refuses to
 blur = 0 0
 shadow = 0
 radius = 0
@@ -97,6 +108,7 @@ titlebar = %s
 titlebar_height = %d
 titlebar_close_color = #c05050
 titlebar_max_color = #4f9d5a
+titlebar_minimize_color = #c0a050
 """
 
 
@@ -105,9 +117,9 @@ def expect(condition, message):
         raise fx.ScenarioError("titlebar: " + message)
 
 
-def write_config(path, mode="float", height=BAR):
+def write_config(path, mode="float", height=BAR, extra=""):
     with open(path, "w") as file:
-        file.write(CONFIG % (mode, height))
+        file.write(CONFIG % (mode, height) + extra)
     os.environ["WET_CONFIG"] = path
 
 
@@ -120,6 +132,17 @@ def clients(compositor):
     with open(os.path.join(compositor.runtime, "wet", "state")) as file:
         return [line for line in file.read().splitlines()
                 if line.startswith("client ")]
+
+
+def geom_of(lines, client):
+    """The `geom` of one window in a state dump, as (position, size)."""
+    for line in lines:
+        fields = line.split()
+        if int(fields[1]) != client or "geom" not in fields:
+            continue
+        at = fields.index("geom")
+        return fields[at + 1], fields[at + 2]
+    return None
 
 
 def client_words(compositor):
@@ -143,7 +166,7 @@ def bar_right(image):
     """Where the bar under the window at WIN_X ends, found in the picture: the
     rightmost pixel of the bar's row that is the bar or one of its buttons."""
     row = WIN_Y - BAR // 2
-    bar = (FOCUSED, CLOSE, MAX, rest(CLOSE), rest(MAX))
+    bar = (FOCUSED, CLOSE, MAX, MINIMIZE, rest(CLOSE), rest(MAX), rest(MINIMIZE))
     for x in range(WIDTH - 1, WIN_X, -1):
         if fx.pixel(image, x, row) in bar:
             return x
@@ -164,7 +187,7 @@ def ink_in(image, box):
     for y in range(top, bottom):
         for x in range(left, right):
             colour = fx.pixel(image, x, y)
-            if colour not in (FOCUSED, CLOSE, MAX):
+            if colour not in (FOCUSED, CLOSE, MAX, MINIMIZE):
                 count += 1
     return count
 
@@ -199,13 +222,16 @@ def main():
         check_pixel(image, WIN_X + WIN_W + 2, WIN_Y - BAR // 2, "past the bar",
                     want=BACKGROUND)
 
-        # The buttons, at the right end: close last, then max — in their own
-        # colours, held back until the pointer is on them
-        close = (WIN_X + WIN_W - 5, WIN_Y - BAR // 2)
-        max = (WIN_X + WIN_W - BAR - 5, WIN_Y - BAR // 2)
+        # The buttons, at the right end: close last, then max, then minimize —
+        # in their own colours, held back until the pointer is on them
+        close = (WIN_X + WIN_W - SIDE // 2, WIN_Y - BAR // 2)
+        max = (WIN_X + WIN_W - SIDE - SIDE // 2, WIN_Y - BAR // 2)
+        minimize = (WIN_X + WIN_W - 2 * SIDE - SIDE // 2, WIN_Y - BAR // 2)
         check_pixel(image, close[0], close[1], "close at rest",
                     want=rest(CLOSE))
         check_pixel(image, max[0], max[1], "max at rest", want=rest(MAX))
+        check_pixel(image, minimize[0], minimize[1], "minimize at rest",
+                    want=rest(MINIMIZE))
 
         # The pointer makes one button its colour and leaves the other one be:
         # the pair is what tells a press where to go, not only a drawing
@@ -221,6 +247,21 @@ def main():
                     want=CLOSE)
         check_pixel(image, max[0], max[1], "max while close is hovered",
                     want=rest(MAX))
+        check_pixel(image, minimize[0], minimize[1],
+                    "minimize while close is hovered", want=rest(MINIMIZE))
+
+        compositor.ok("pointer_motion %d %d" % minimize)
+        image = frame(compositor)
+        check_pixel(image, minimize[0], minimize[1],
+                    "minimize under the pointer", want=MINIMIZE)
+        check_pixel(image, close[0], close[1], "close while minimize is hovered",
+                    want=rest(CLOSE))
+
+        # ...and back on close, which is where the next checks leave it
+        compositor.ok("pointer_motion %d %d" % close)
+        image = frame(compositor)
+        check_pixel(image, close[0], close[1], "close under the pointer again",
+                    want=CLOSE)
 
         # A window that keeps drawing has its bar rebuilt around the pointer —
         # a corner change here stands in for the commits a terminal makes while
@@ -310,8 +351,13 @@ def main():
         image = frame(compositor)
         check_pixel(image, WIN_X + WIN_W + 40, WIN_Y + 100,
                     "the window grown by the band", want=RED)
-        check_pixel(image, WIN_X + WIN_W + 4, WIN_Y - BAR // 2, "the bar with it",
-                    want=FOCUSED)
+        # The bar grew with it: its right end is past where the window used to
+        # end, and the bar's own colour is read clear of the buttons there
+        grown = bar_right(image)
+        expect(grown >= WIN_X + WIN_W + 40,
+               "the bar did not grow with the window: it ends at %d" % grown)
+        check_pixel(image, grown - 3 * SIDE - 5, WIN_Y - BAR // 2,
+                    "the bar with it", want=FOCUSED)
 
         # The close button closes the window. Where it is depends on how wide
         # the window came out of the resize, so the bar's right end is read from
@@ -364,6 +410,43 @@ def main():
         image = frame(compositor)
         check_pixel(image, WIN_X + 150, WIN_Y - BAR // 2,
                     "an unfocused window's bar", want=UNFOCUSED)
+
+        # The minimize button is the infobar's cell asked from the other end: a
+        # press takes the window off the screen and the focus off it, and the
+        # box it had is kept, because that box is what the cell brings back.
+        # The other window goes out of the way first: it is as wide as this one
+        # and its bar is at the same height, so it covers the bar being read
+        # The plate comes with this window: the minimize button is the infobar's
+        # cell asked from the bar's end, so a session with no bar has no way back
+        # and refuses to minimize — which `client_set_minimized()` says in the
+        # log. It reserves its room, so nothing is laid out under it
+        write_config(path, extra="infobar = bottom\ninfobar_space = 1\n")
+        compositor.ok("reload")
+        compositor.ok("move 2 500 300")
+        compositor.ok("focus 1")
+        image = frame(compositor)
+        check_pixel(image, WIN_X + 150, WIN_Y + 100, "the window before it goes",
+                    want=RED)
+        before = clients(compositor)
+        # The window came out of the resize wider, so the button is found from
+        # the bar's right end: three sides in from it is minimize's middle
+        right = bar_right(image)
+        expect(right > WIN_X + 100, "the bar has no right end: %d" % right)
+        at = (right + 1 - 3 * SIDE + SIDE // 2, WIN_Y - BAR // 2)
+        compositor.ok("pointer_press %d %d left" % at)
+        compositor.ok("pointer_release left")
+        image = frame(compositor)
+        check_pixel(image, WIN_X + 150, WIN_Y + 100,
+                    "the minimized window's place", want=BACKGROUND)
+        check_pixel(image, WIN_X + 150, WIN_Y - BAR // 2,
+                    "the bar of the minimized window", want=BACKGROUND)
+        focus = compositor.ok("focused")
+        expect(focus and focus[0] != "focused 1",
+               "the minimized window kept the focus: %r" % (focus,))
+        after = clients(compositor)
+        expect(geom_of(after, 1) == geom_of(before, 1),
+               "minimizing from the bar moved the window's box: %r to %r"
+               % (geom_of(before, 1), geom_of(after, 1)))
 
     # `titlebar = all`: a tiled window gets the bar too, above its tile
     with open(path, "w") as file:

@@ -13,7 +13,9 @@ a data directory of its own (`XDG_DATA_HOME`) has an entry for the client's
 must be the picture's colour. The entry is then removed, and the second window's
 cell must be the square, which is the case a bar cannot avoid.
 
-The end is the cells' other half: both windows minimized, then the pointer rests
+The end is the cells' other half: the cells are the workspace's (another
+workspace's bar carries none, and the one it belongs to gets its back), both
+windows minimized, then the pointer rests
 on a cell. Its picture is the application's, and both windows have the same one,
 so the whole title is what a hover adds — after a delay, and gone the moment the
 pointer leaves or the press comes. The titles differ in length, so the two
@@ -401,6 +403,27 @@ def main():
                 raise fx.ScenarioError("the title outlived the cell it hung from")
             if plate_left(frame) != plate_with(frame, 1):
                 raise fx.ScenarioError("the cell of the closed window stayed")
+
+            # The cell belongs to the workspace it was minimized on: another
+            # workspace's bar has none, because a cell is a press that brings a
+            # window back to the screen it is on — and a window that is not on
+            # this screen is not brought back to it
+            compositor.ok("key super+2")
+            compositor.ok("settle")
+            time.sleep(0.3)
+            frame = compositor.dump("-")
+            if plate_left(frame) != plate_with(frame, 0):
+                raise fx.ScenarioError(
+                    "another workspace's bar carries the cell: %d, not %d"
+                    % (plate_left(frame), plate_with(frame, 0)))
+            compositor.ok("key super+1")
+            compositor.ok("settle")
+            time.sleep(0.3)
+            frame = compositor.dump("-")
+            if plate_left(frame) != plate_with(frame, 1):
+                raise fx.ScenarioError(
+                    "the cell did not come back with its workspace: %d, not %d"
+                    % (plate_left(frame), plate_with(frame, 1)))
 
             # The press on the cell is a new intent too: the title goes and the
             # window it named comes back. The row is one cell now, and the plate

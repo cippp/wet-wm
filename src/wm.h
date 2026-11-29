@@ -93,6 +93,9 @@
  * bounds how far the GPU may fall behind: the benchmark waits for the frame that
  * used it, so the queue cannot grow while the numbers are being taken. */
 #define PERF_TIMERS 4
+/* The title bar's buttons at its right end: close, max and minimize, in the
+ * order they are drawn away from that end */
+#define TITLEBAR_BUTTONS 3
 
 struct wm;
 struct modules;
@@ -407,14 +410,15 @@ struct client {
 	// again, which is what a slide does on every frame (client_frame_follow())
 	struct frame_shape frame_shape;
 
-	// The title bar: its background, the line of text in it and the two buttons
-	// (close, max) at its right end. The nodes live in the window's group, above
-	// the window itself and behind the border, and they are rebuilt with the
-	// rest of the decorations; the text is redrawn on its own when the window
-	// renames itself, because a browser does that on every page
+	// The title bar: its background, the line of text in it and the buttons
+	// (close, max, minimize, in that order from the bar's right end) at its
+	// right end. The nodes live in the window's group, above the window itself
+	// and behind the border, and they are rebuilt with the rest of the
+	// decorations; the text is redrawn on its own when the window renames
+	// itself, because a browser does that on every page
 	struct wlr_scene_rect *titlebar;
 	struct wlr_scene_buffer *titlebar_text_node;
-	struct wlr_scene_rect *titlebar_button[2];
+	struct wlr_scene_rect *titlebar_button[TITLEBAR_BUTTONS];
 	// The title the text node was drawn from, so a rename that says the same
 	// thing does not redraw it — and whether it was drawn for the focused state
 	// or the other one, which is a different colour
@@ -1184,12 +1188,13 @@ struct wm {
 	enum placement placement;
 	// Where a title bar of the WM's own is drawn (`titlebar` in the file), how
 	// tall it is (0 is the font's line plus the bar's padding) and the colours
-	// of its two buttons. The background is `border_focus`/`border_unfocused`
+	// of its three buttons. The background is `border_focus`/`border_unfocused`
 	// and the text is that same colour dimmed: the focus is said once
 	enum titlebar titlebar;
 	int titlebar_height;
 	uint32_t titlebar_close_color;
 	uint32_t titlebar_max_color;
+	uint32_t titlebar_minimize_color;
 	// The focused window's border as a gradient: the angle in degrees (CSS's
 	// convention, 0 is bottom to top, 90 is left to right) and the two stops,
 	// 0xRRGGBB. An unfocused window keeps a solid colour: the gradient is what
@@ -1488,11 +1493,15 @@ int client_border(struct client *client);
 int client_titlebar(struct client *client);
 
 /* titlebar.c */
+/* The buttons at the bar's right end, in the order they are drawn from it:
+ * close at the corner, then max, then minimize. `titlebar_button_part()` and
+ * `titlebar_button_index()` are the two directions of that one order */
 enum titlebar_part {
 	TITLEBAR_PART_NONE,
 	TITLEBAR_PART_BODY,
 	TITLEBAR_PART_CLOSE,
 	TITLEBAR_PART_MAX,
+	TITLEBAR_PART_MINIMIZE,
 };
 void client_titlebar_build(struct client *client);
 // The bar's box changed and nothing else about it did: the same nodes, moved and

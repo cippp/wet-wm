@@ -175,7 +175,7 @@ void client_clear_effects(struct client *client) {
 		wlr_scene_node_destroy(&client->titlebar->node);
 		client->titlebar = NULL;
 	}
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
 		if (client->titlebar_button[i] != NULL) {
 			wlr_scene_node_destroy(&client->titlebar_button[i]->node);
 			client->titlebar_button[i] = NULL;
