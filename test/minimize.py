@@ -7,22 +7,26 @@ application's icon if the theme has one, the launcher's lifted square if it does
 not. A press on that cell brings the window back in the box it had, and the
 plate goes back to the dots.
 
+Two windows, one run each, so that both pictures are the one cell on the plate:
+a data directory of its own (`XDG_DATA_HOME`) has an entry for the client's
+`app_id` with an `Icon=`, and the theme holds that picture — so the first cell
+must be the picture's colour. The entry is then removed, and the second window's
+cell must be the square, which is the case a bar cannot avoid.
+
 What it catches: a `minimize` that leaves the scene node on (the window is still
 drawn), a cell that appears but whose press does nothing, a window that comes
-back in another box, and a `client_visible()` that does not know about the state
-(the focus stays on a window nobody can see, or the tile of the other window
-counts it).
-
-The window's picture: the test client's `app_id` is `wet-min`, which no
-`.desktop` file names, so the cell is the square and the test looks for the
-square's colour. That is the case a bar cannot avoid, and the icon path is the
-one the launcher already drew.
+back in another box, a `client_visible()` that does not know about the state
+(the focus stays on a window nobody can see), a cell that ignores the icon the
+entry names, and one that shows a picture where there is none.
 """
 
 import os
+import shutil
+import struct
 import sys
 import tempfile
 import time
+import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", "umbrella", "test"))
@@ -43,8 +47,59 @@ BADGE = ICON // 2 + DOT
 # One cell: the gap before the row, the square, and the gap after it
 CELL = ICON // 2 + ICON + ICON // 2
 PLATE = (29, 32, 33)
+# The plate lifted a shade (`bar_slot_colour()`: 18% of the way to white)
+SLOT = (70, 72, 73)
+# The picture in the theme: nothing else on the screen is this colour
+PICTURE = (0, 255, 255)
 
-CONFIG = "infobar = bottom\nlayout = tile\nborder = 0\nanimations = 0\n"
+# The client's `app_id`, which is what the entry is looked up by
+APP_ID = "umbrella-toplevel"
+
+CONFIG = ("infobar = bottom\nlayout = tile\nborder = 0\nanimations = 0\n"
+          "icon_theme = hicolor\nicon_size = %d\n" % ICON)
+
+
+def write_png(path, colour, size):
+    """A square of one colour: the smallest picture an icon theme can hold."""
+    raw = b"".join(b"\x00" + bytes(colour) * size for _ in range(size))
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff))
+
+    with open(path, "wb") as file:
+        file.write(b"\x89PNG\r\n\x1a\n"
+                   + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2,
+                                                0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress(raw))
+                   + chunk(b"IEND", b""))
+
+
+def data_home():
+    """A data directory with one entry, for the client, and one picture."""
+    home = tempfile.mkdtemp(prefix="wet-min-")
+    apps = os.path.join(home, "applications")
+    os.makedirs(apps)
+    with open(os.path.join(apps, APP_ID + ".desktop"), "w") as file:
+        file.write("[Desktop Entry]\n"
+                   "Type=Application\n"
+                   "Name=Wet Minimize\n"
+                   "Exec=true\n"
+                   "Icon=wet-min\n")
+    theme = os.path.join(home, "icons", "hicolor")
+    os.makedirs(os.path.join(theme, "24x24", "apps"))
+    with open(os.path.join(theme, "index.theme"), "w") as file:
+        file.write("[Icon Theme]\n"
+                   "Name=hicolor\n"
+                   "Directories=24x24/apps\n"
+                   "\n"
+                   "[24x24/apps]\n"
+                   "Size=24\n"
+                   "Type=Fixed\n"
+                   "Context=Applications\n")
+    write_png(os.path.join(theme, "24x24", "apps", "wet-min.png"), PICTURE,
+              ICON)
+    return os.path.join(apps, APP_ID + ".desktop")
 
 
 def plate_left(frame):
@@ -54,6 +109,11 @@ def plate_left(frame):
             return x
     raise fx.ScenarioError("no infobar plate at the bottom: row %d is empty"
                            % y)
+
+
+def plate_with(frame, cells):
+    """The plate's left edge with `cells` cells on it, as the row places it."""
+    return (WIDTH - (DOTS + cells * CELL + BADGE + 2 * PADDING)) // 2
 
 
 def client_lines(compositor):
@@ -90,6 +150,53 @@ def cell_centre(plate):
     return x, y
 
 
+def nothing_drawn_in(frame, colour, what):
+    for x in range(0, WIDTH, 4):
+        for y in range(0, HEIGHT, 4):
+            if pixel(frame, x, y) == colour:
+                raise fx.ScenarioError("%s is still drawn at %s" % (what, (x, y)))
+
+
+def minimize(compositor, client, other_colour):
+    """`mod+n` on a window, and the checks the cell has to pass as it appears."""
+    before = box_of(compositor, client)
+    compositor.ok("focus %d" % client)
+    compositor.ok("settle")
+    compositor.ok("key super+n")
+    compositor.ok("settle")
+    time.sleep(0.3)
+
+    frame = compositor.dump("-")
+    if plate_left(frame) != plate_with(frame, 1):
+        raise fx.ScenarioError(
+            "the minimized window left no cell: the plate starts at %d"
+            % plate_left(frame))
+    if focused(compositor) == client:
+        raise fx.ScenarioError("the minimized window kept the focus")
+    if box_of(compositor, client) != before:
+        raise fx.ScenarioError("minimizing moved the window's own box")
+    nothing_drawn_in(frame, other_colour, "the minimized window")
+    return frame
+
+
+def restore(compositor, client, before):
+    """A press on the cell: the window back, in its box, focused."""
+    frame = compositor.dump("-")
+    centre = cell_centre(plate_left(frame))
+    compositor.ok("pointer_motion %d %d" % centre)
+    compositor.ok("pointer_press %d %d left" % centre)
+    compositor.ok("settle")
+    time.sleep(0.3)
+    frame = compositor.dump("-")
+    if plate_left(frame) != plate_with(frame, 0):
+        raise fx.ScenarioError("the cell stayed on the plate after the press")
+    if focused(compositor) != client:
+        raise fx.ScenarioError("the press on the cell did not focus the "
+                               "window: %d" % focused(compositor))
+    if box_of(compositor, client) != before:
+        raise fx.ScenarioError("the window came back in another box")
+
+
 def main():
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
@@ -97,71 +204,64 @@ def main():
         file.write(CONFIG)
     os.environ["WET_CONFIG"] = path
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
-        compositor.spawn_client("%s --size 300x200 --color 0000ff" % CLIENT)
-        compositor.ok("wait_mapped 1")
-        compositor.spawn_client("%s --size 300x200 --color ff0000" % CLIENT)
-        compositor.ok("wait_mapped 2")
-        # Both floats: a tiled window is the layout's and is not minimized
-        compositor.ok("layout float")
-        compositor.ok("settle")
-        time.sleep(0.3)
+    entry = data_home()
+    home = os.path.dirname(os.path.dirname(entry))
+    previous = {name: os.environ.get(name)
+                for name in ("XDG_DATA_HOME", "XDG_DATA_DIRS")}
+    os.environ["XDG_DATA_HOME"] = home
+    os.environ["XDG_DATA_DIRS"] = "/nonexistent"
+    try:
+        with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+            compositor.spawn_client("%s --size 300x200 --color 0000ff" % CLIENT)
+            compositor.ok("wait_mapped 1")
+            compositor.spawn_client("%s --size 300x200 --color ff0000" % CLIENT)
+            compositor.ok("wait_mapped 2")
+            # Both floats: a tiled window is the layout's and is not minimized
+            compositor.ok("layout float")
+            compositor.ok("settle")
+            time.sleep(0.3)
 
-        frame = compositor.dump("-")
-        if plate_left(frame) != (WIDTH - (DOTS + BADGE + 2 * PADDING)) // 2:
-            raise fx.ScenarioError("the plate carries a cell before any window "
-                                   "was minimized")
-        lines = client_lines(compositor)
-        if len(lines) != 2:
-            raise fx.ScenarioError("the state has %d windows" % len(lines))
-        was = box_of(compositor, 1)
-        other = box_of(compositor, 2)
+            frame = compositor.dump("-")
+            if plate_left(frame) != plate_with(frame, 0):
+                raise fx.ScenarioError("the plate carries a cell before any "
+                                       "window was minimized")
+            if len(client_lines(compositor)) != 2:
+                raise fx.ScenarioError("the state has %d windows"
+                                       % len(client_lines(compositor)))
+            first = box_of(compositor, 1)
+            second = box_of(compositor, 2)
 
-        compositor.ok("focus 1")
-        compositor.ok("settle")
-        compositor.ok("key super+n")
-        compositor.ok("settle")
-        time.sleep(0.3)
+            # The entry names a picture and the theme has it: the cell is that
+            # picture, not the square under it
+            frame = minimize(compositor, 1, (0, 0, 255))
+            centre = cell_centre(plate_left(frame))
+            if pixel(frame, *centre) != PICTURE:
+                raise fx.ScenarioError(
+                    "the cell has no icon from the entry: %s at %s"
+                    % (pixel(frame, *centre), centre))
+            if box_of(compositor, 2) != second:
+                raise fx.ScenarioError("minimizing took the other window's room")
+            restore(compositor, 1, first)
 
-        # The window is not drawn, and the focus went to the other one: a
-        # keyboard on a surface nobody can see is the bug this pins
-        frame = compositor.dump("-")
-        if plate_left(frame) != (WIDTH - (DOTS + CELL + BADGE + 2 * PADDING)) // 2:
-            raise fx.ScenarioError(
-                "the minimized window left no cell: the plate starts at %d"
-                % plate_left(frame))
-        if focused(compositor) == 1:
-            raise fx.ScenarioError("the minimized window kept the focus")
-        if box_of(compositor, 1) != was:
-            raise fx.ScenarioError("minimizing moved the window's own box")
-        if box_of(compositor, 2) != other:
-            raise fx.ScenarioError("minimizing took the other window's room")
-        blue = None
-        for x in range(0, WIDTH, 4):
-            for y in range(0, HEIGHT, 4):
-                if pixel(frame, x, y) == (0, 0, 255):
-                    blue = (x, y)
-                    break
-            if blue is not None:
-                break
-        if blue is not None:
-            raise fx.ScenarioError("the minimized window is still drawn at %s"
-                                   % (blue,))
-
-        # The press brings it back, in the box it had, focused
-        centre = cell_centre(plate_left(frame))
-        compositor.ok("pointer_motion %d %d" % centre)
-        compositor.ok("pointer_press %d %d left" % centre)
-        compositor.ok("settle")
-        time.sleep(0.3)
-        frame = compositor.dump("-")
-        if plate_left(frame) != (WIDTH - (DOTS + BADGE + 2 * PADDING)) // 2:
-            raise fx.ScenarioError("the cell stayed on the plate after the press")
-        if focused(compositor) != 1:
-            raise fx.ScenarioError("the press on the cell did not focus the "
-                                   "window: %d" % focused(compositor))
-        if box_of(compositor, 1) != was:
-            raise fx.ScenarioError("the window came back in another box")
+            # No entry any more: the theme cannot answer, and a cell nobody can
+            # see is a window nobody can bring back
+            os.unlink(entry)
+            frame = minimize(compositor, 2, (255, 0, 0))
+            centre = cell_centre(plate_left(frame))
+            if pixel(frame, *centre) != SLOT:
+                raise fx.ScenarioError(
+                    "the cell without an entry is %s at %s, not the slot"
+                    % (pixel(frame, *centre), centre))
+            if box_of(compositor, 1) != first:
+                raise fx.ScenarioError("minimizing took the other window's room")
+            restore(compositor, 2, second)
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        shutil.rmtree(home, ignore_errors=True)
 
     print("minimize: a float goes into a cell of the infobar and comes back")
     return 0
