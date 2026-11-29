@@ -168,6 +168,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->titlebar_close_color = config->titlebar_close_color;
 	wm->titlebar_max_color = config->titlebar_max_color;
 	wm->titlebar_minimize_color = config->titlebar_minimize_color;
+	wm->titlebar_flash = config->titlebar_flash;
 	// The pointer's theme: a manager is one theme at one size, so a change is a
 	// new one — before the input exists the manager is made from these values,
 	// and a reload makes it again

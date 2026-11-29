@@ -466,6 +466,28 @@ def main():
         check_pixel(image, WIDTH // 2, HEIGHT - 5, "the tile's bottom row",
                     want=RED)
 
+        # A press on the minimize button of a tiled window changes nothing —
+        # the tile is the layout's — so the button says so itself: its own
+        # colour for `titlebar_flash` ms (300 by default) and then back to the
+        # pointer's answer. The pointer leaves at once, so what the second read
+        # is looking at is the flash and not a hover
+        side = BAR - 12
+        minimize = (WIDTH - 2 * side - side // 2, BAR // 2)
+        compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+        image = frame(compositor)
+        check_pixel(image, minimize[0], minimize[1],
+                    "the tiled window's minimize at rest", want=rest(MINIMIZE))
+        compositor.ok("pointer_press %d %d left" % minimize)
+        compositor.ok("pointer_release left")
+        compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+        image = frame(compositor)
+        check_pixel(image, minimize[0], minimize[1],
+                    "the button that refused, pointer gone", want=MINIMIZE)
+        time.sleep(0.45)
+        image = frame(compositor)
+        check_pixel(image, minimize[0], minimize[1], "after the flash",
+                    want=rest(MINIMIZE))
+
     # Super+f: the bar follows what the window is, not what its box is. A tiled
     # window has none, and the key that makes it floating is the only thing that
     # changed — the box it keeps is the box it had, so nothing resized it, and a

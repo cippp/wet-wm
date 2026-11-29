@@ -419,6 +419,13 @@ struct client {
 	struct wlr_scene_rect *titlebar;
 	struct wlr_scene_buffer *titlebar_text_node;
 	struct wlr_scene_rect *titlebar_button[TITLEBAR_BUTTONS];
+	// A button that answered a press it could not carry out: which one, and
+	// since when. It shows its own colour for `titlebar_flash` ms and then goes
+	// back to the one the pointer left it in, so a press that did nothing says
+	// why without a plate or a sound
+	int titlebar_flash_button;
+	bool titlebar_flash_running;
+	int64_t titlebar_flash_start_ms;
 	// The title the text node was drawn from, so a rename that says the same
 	// thing does not redraw it — and whether it was drawn for the focused state
 	// or the other one, which is a different colour
@@ -1195,6 +1202,9 @@ struct wm {
 	uint32_t titlebar_close_color;
 	uint32_t titlebar_max_color;
 	uint32_t titlebar_minimize_color;
+	// How long a button that refused a press shows it, in ms: 0 is a button
+	// that stays as quiet as it did before there was one
+	int titlebar_flash;
 	// The focused window's border as a gradient: the angle in degrees (CSS's
 	// convention, 0 is bottom to top, 90 is left to right) and the two stops,
 	// 0xRRGGBB. An unfocused window keeps a solid colour: the gradient is what
@@ -1451,7 +1461,11 @@ bool client_visible(struct wm *wm, struct client *client);
 void client_set_urgent(struct wm *wm, struct client *client, bool urgent);
 // The window goes off the screen (or comes back): a float only, and only while
 // there is a bar to bring it back from
-void client_set_minimized(struct wm *wm, struct client *client,
+/* Whether the window is minimized now: a tiled window is the layout's, a
+ * session with no infobar has no way back, and the bar's ceiling is its own —
+ * each of those says so in the log and answers false, which is what a press on
+ * the title bar's minimize button flashes for */
+bool client_set_minimized(struct wm *wm, struct client *client,
 		bool minimized);
 void client_schedule_configure(struct client *client);
 bool cursor_manager_apply(struct wm *wm);
@@ -1517,6 +1531,12 @@ void client_titlebar_sweep(struct client *client);
 // Every band that is still moving, on the animation clock: the caller keeps
 // drawing frames while this says true
 bool titlebar_sweep_update(struct wm *wm);
+// A button that could not do what it was pressed for (the minimize one, on a
+// tiled window or with no infobar) shows its own colour for
+// `titlebar_flash` ms: the press is answered instead of looking ignored
+void client_titlebar_flash(struct client *client, enum titlebar_part part);
+// Every flash that has not run out, on the same clock: true while one is
+bool titlebar_flash_update(struct wm *wm);
 // The colour a sweep's band is drawn with, in the form the scene rects take:
 // white at 30%, premultiplied. A plain `{ 1, 1, 1, 0.30 }` is not a light over
 // the plate, it is a white slab on top of it, because the scene blends what it

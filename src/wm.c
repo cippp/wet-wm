@@ -662,7 +662,12 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 			// `client_set_minimized()` says in the log
 			if (part == TITLEBAR_PART_MINIMIZE) {
 				wm->titlebar_click_client = 0;
-				client_set_minimized(wm, bar, true);
+				// A press the window cannot honour — a tile, no infobar, a
+				// bar with no room left — answers on the button itself for
+				// `titlebar_flash` ms, or the click would look lost
+				if (!client_set_minimized(wm, bar, true)) {
+					client_titlebar_flash(bar, part);
+				}
 				return;
 			}
 			bool twice = wm->titlebar_click_client == bar->id

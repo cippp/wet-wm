@@ -25,10 +25,11 @@ bool client_visible(struct wm *wm, struct client *client) {
  * Only a float: a tiled window's box is the layout's answer, and taking it out of
  * the tile is what `send` to another workspace already is. And only with a bar to
  * come back from — with `infobar` off there would be no way back at all. */
-void client_set_minimized(struct wm *wm, struct client *client, bool minimized) {
+bool client_set_minimized(struct wm *wm, struct client *client,
+		bool minimized) {
 	if (client == NULL || !client->mapped
 			|| client->minimized == minimized) {
-		return;
+		return client != NULL && client->minimized == minimized;
 	}
 	if (minimized) {
 		// A window is the layout's unless it floats: its own flag, or a
@@ -37,18 +38,18 @@ void client_set_minimized(struct wm *wm, struct client *client, bool minimized) 
 				!= LAYOUT_FLOAT) {
 			wlr_log(WLR_DEBUG, "wet: client %d is tiled, so it is not "
 				"minimized: the tile is the layout's", client->id);
-			return;
+			return false;
 		}
 		if (!wm->config.infobar_shown) {
 			wlr_log(WLR_INFO, "wet: no infobar, so there is no way back "
 				"for a minimized window");
-			return;
+			return false;
 		}
 		if (wm->infobar.taskbar_count >= INFOBAR_TASKBAR) {
 			wlr_log(WLR_INFO, "wet: the bar is full of minimized windows "
 				"(%d), so client %d stays where it is",
 				INFOBAR_TASKBAR, client->id);
-			return;
+			return false;
 		}
 	}
 	client->minimized = minimized;
@@ -62,6 +63,7 @@ void client_set_minimized(struct wm *wm, struct client *client, bool minimized) 
 	}
 	foreign_toplevel_update(client);
 	infobar_taskbar(wm);
+	return true;
 }
 
 /* A window asked to be brought forward while it was not on screen: it is not

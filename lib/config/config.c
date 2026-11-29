@@ -259,6 +259,11 @@ static const struct key keys[] = {
 			offsetof(struct config, titlebar_minimize_color), 0, 0, 0,
 			0xffc0a050, 0, "titlebar_minimize_color = <#RRGGBB[AA]>", false,
 			true },
+	// A press the bar cannot carry out answers on the button: a minimize on a
+	// tile, or with no infobar to come back from, shows the button's own colour
+	// for this long and then lets it go back to the pointer's answer
+	{ "titlebar_flash", KEY_INT, offsetof(struct config, titlebar_flash), 0,
+			0, 2000, 300, 0, "titlebar_flash = <ms 0..2000>", false, true },
 	// The bar answering the focus, in the bar's own terms: one band of light
 	// running from one end of it to the other, which is what says the window
 	// arrived or took the keyboard without a height to animate. One rect per

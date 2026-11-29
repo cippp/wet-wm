@@ -16,6 +16,7 @@
 
 static void titlebar_sweep_build(struct client *client);
 static void titlebar_sweep_place(struct client *client);
+static void titlebar_paint_buttons(struct client *client);
 
 /* The air above and below the line, and the inset of the buttons from the bar's
  * edges. The bar's height is the font's line plus twice this, unless the file
@@ -170,15 +171,27 @@ static int button_side(int height) {
 
 /* How much of its colour a button shows when the pointer is not on it: the bar
  * underneath is what the rest of it is, so the button is there and in its own
- * colour, just quieter. The pointer is what makes it the colour the file gave */
+ * colour, just quieter. The pointer is what makes it the colour the file gave —
+ * and so is a press the button cannot carry out, for `titlebar_flash` ms */
 #define TITLEBAR_BUTTON_REST 0x99
 
-static void titlebar_button_appearance(struct wm *wm, int index, bool hovered,
+/* Whether a button is drawn in its full colour: the pointer on it, or the flash
+ * a press it refused started. The flash outlives the pointer, which is the
+ * point: the answer has to be readable after the click has gone */
+static bool titlebar_button_lit(const struct client *client, int index) {
+	if (client->titlebar_hover == index) {
+		return true;
+	}
+	return client->titlebar_flash_running
+		&& client->titlebar_flash_button == index;
+}
+
+static void titlebar_button_appearance(struct wm *wm, int index, bool lit,
 		float out[4]) {
 	const uint32_t colours[TITLEBAR_BUTTONS] = { wm->titlebar_close_color,
 		wm->titlebar_max_color, wm->titlebar_minimize_color };
 	color_rgba(colours[index], out);
-	if (!hovered) {
+	if (!lit) {
 		// The scene blends premultiplied colours: an alpha on its own would add
 		// the button's full colour on top of the bar and fade the bar under it,
 		// which is brighter, not quieter
@@ -205,7 +218,7 @@ static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 			break;
 		}
 		float colour[4];
-		titlebar_button_appearance(wm, i, client->titlebar_hover == i,
+		titlebar_button_appearance(wm, i, titlebar_button_lit(client, i),
 			colour);
 		client->titlebar_button[i] = wlr_scene_rect_create(client->group,
 			side, side, colour);
@@ -532,13 +545,57 @@ void titlebar_hover_update(struct wm *wm, double lx, double ly) {
 			continue;
 		}
 		client->titlebar_hover = hover;
-		for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
-			if (client->titlebar_button[i] == NULL) {
-				continue;
-			}
-			float colour[4];
-			titlebar_button_appearance(wm, i, hover == i, colour);
-			wlr_scene_rect_set_color(client->titlebar_button[i], colour);
-		}
+		titlebar_paint_buttons(client);
 	}
+}
+
+/* Every button in the colour the pointer and the flash leave it in */
+static void titlebar_paint_buttons(struct client *client) {
+	struct wm *wm = client->wm;
+	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
+		if (client->titlebar_button[i] == NULL) {
+			continue;
+		}
+		float colour[4];
+		titlebar_button_appearance(wm, i, titlebar_button_lit(client, i),
+			colour);
+		wlr_scene_rect_set_color(client->titlebar_button[i], colour);
+	}
+}
+
+void client_titlebar_flash(struct client *client, enum titlebar_part part) {
+	if (client == NULL || client->wm->config.titlebar_flash <= 0) {
+		return;
+	}
+	int index = titlebar_button_index(part);
+	if (index < 0 || client_titlebar(client) <= 0
+			|| client->titlebar_button[index] == NULL) {
+		return;
+	}
+	client->titlebar_flash_button = index;
+	client->titlebar_flash_running = true;
+	client->titlebar_flash_start_ms = animation_now(client->wm);
+	titlebar_paint_buttons(client);
+}
+
+bool titlebar_flash_update(struct wm *wm) {
+	if (wm->config.titlebar_flash <= 0) {
+		return false;
+	}
+	const int64_t now = animation_now(wm);
+	bool running = false;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client->titlebar_flash_running) {
+			continue;
+		}
+		if (now - client->titlebar_flash_start_ms
+				>= wm->config.titlebar_flash) {
+			client->titlebar_flash_running = false;
+			titlebar_paint_buttons(client);
+			continue;
+		}
+		running = true;
+	}
+	return running;
 }

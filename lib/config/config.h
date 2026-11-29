@@ -431,6 +431,10 @@ struct config {
 	// the focus, in ms: 0 is a bar that says nothing with light, which is what
 	// it did before
 	int titlebar_sweep;
+	// How long a button that could not do what it was pressed for shows it, in
+	// ms: the minimize one on a tile or with no infobar. 0 is a button that
+	// says nothing beyond the log line
+	int titlebar_flash;
 	// The pointer: the theme's name (empty is the system's) and its size in px
 	char cursor_theme[CURSOR_THEME];
 	int cursor_size;
