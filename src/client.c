@@ -25,32 +25,49 @@ bool client_visible(struct wm *wm, struct client *client) {
  * Only a float: a tiled window's box is the layout's answer, and taking it out of
  * the tile is what `send` to another workspace already is. And only with a bar to
  * come back from — with `infobar` off there would be no way back at all. */
+/* Whether a press that minimizes this window would get anywhere, without
+ * saying anything about it: the bar draws the button only when the answer is
+ * yes, so the menu of buttons is this window's answer and not a table. It is
+ * one predicate for the two callers — the press and the bar — because a button
+ * offered and then refused is worse than a button that was not there. */
+bool client_can_minimize(struct wm *wm, struct client *client) {
+	if (client == NULL || !client->mapped) {
+		return false;
+	}
+	// A window is the layout's unless it floats: its own flag, or a workspace
+	// laid out floating, which arrange() leaves alone too
+	if (!client->floating && wm->workspaces[client->workspace - 1].layout
+			!= LAYOUT_FLOAT) {
+		return false;
+	}
+	if (!wm->config.infobar_shown) {
+		return false;
+	}
+	return wm->infobar.taskbar_count < INFOBAR_TASKBAR;
+}
+
 bool client_set_minimized(struct wm *wm, struct client *client,
 		bool minimized) {
 	if (client == NULL || !client->mapped
 			|| client->minimized == minimized) {
 		return client != NULL && client->minimized == minimized;
 	}
-	if (minimized) {
-		// A window is the layout's unless it floats: its own flag, or a
-		// workspace laid out floating, which arrange() leaves alone too
+	if (minimized && !client_can_minimize(wm, client)) {
+		// Why it did not happen, for the key and for the channel: the bar's
+		// button is not drawn at all in this state
 		if (!client->floating && wm->workspaces[client->workspace - 1].layout
 				!= LAYOUT_FLOAT) {
 			wlr_log(WLR_DEBUG, "wet: client %d is tiled, so it is not "
 				"minimized: the tile is the layout's", client->id);
-			return false;
-		}
-		if (!wm->config.infobar_shown) {
+		} else if (!wm->config.infobar_shown) {
 			wlr_log(WLR_INFO, "wet: no infobar, so there is no way back "
 				"for a minimized window");
-			return false;
-		}
-		if (wm->infobar.taskbar_count >= INFOBAR_TASKBAR) {
+		} else {
 			wlr_log(WLR_INFO, "wet: the bar is full of minimized windows "
 				"(%d), so client %d stays where it is",
 				INFOBAR_TASKBAR, client->id);
-			return false;
 		}
+		return false;
 	}
 	client->minimized = minimized;
 	// The window's own effects are the group's children, so they go with it

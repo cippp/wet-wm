@@ -98,8 +98,6 @@ rule = umbrella-toplevel * float
 border = 0
 gaps = 0
 out_gaps = 0
-# The plate at the bottom: the minimize button is the infobar's cell asked from
-# the bar's end, so a session with no bar has no way back and refuses to
 blur = 0 0
 shadow = 0
 radius = 0
@@ -195,7 +193,10 @@ def ink_in(image, box):
 def main():
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
-    write_config(path)
+    # The plate at the bottom, because the minimize button is the infobar's
+    # cell asked from the bar's end: with no bar there is no way back, so the
+    # button is not drawn at all and the bar would have two
+    write_config(path, extra="infobar = bottom\n")
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test", "-d"]) as compositor:
         compositor.spawn_client("%s --size %dx%d --color ff0000 --log-toplevels"
@@ -466,27 +467,23 @@ def main():
         check_pixel(image, WIDTH // 2, HEIGHT - 5, "the tile's bottom row",
                     want=RED)
 
-        # A press on the minimize button of a tiled window changes nothing —
-        # the tile is the layout's — so the button says so itself: its own
-        # colour for `titlebar_flash` ms (300 by default) and then back to the
-        # pointer's answer. The pointer leaves at once, so what the second read
-        # is looking at is the flash and not a hover
+        # A tiled window's bar has two buttons and not three: minimize is for a
+        # window that can leave the screen and come back from a cell of the
+        # infobar, and a tile cannot — so the button is not drawn at all, and the
+        # two that are keep the corner. A button that was there and did nothing
+        # would be worse than a button that is not
         side = BAR - 12
-        minimize = (WIDTH - 2 * side - side // 2, BAR // 2)
+        close_at = (WIDTH - side // 2, BAR // 2)
+        max_at = (WIDTH - side - side // 2, BAR // 2)
+        third = (WIDTH - 2 * side - side // 2, BAR // 2)
         compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
         image = frame(compositor)
-        check_pixel(image, minimize[0], minimize[1],
-                    "the tiled window's minimize at rest", want=rest(MINIMIZE))
-        compositor.ok("pointer_press %d %d left" % minimize)
-        compositor.ok("pointer_release left")
-        compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
-        image = frame(compositor)
-        check_pixel(image, minimize[0], minimize[1],
-                    "the button that refused, pointer gone", want=MINIMIZE)
-        time.sleep(0.45)
-        image = frame(compositor)
-        check_pixel(image, minimize[0], minimize[1], "after the flash",
-                    want=rest(MINIMIZE))
+        check_pixel(image, close_at[0], close_at[1],
+                    "the tiled window's close", want=rest(CLOSE))
+        check_pixel(image, max_at[0], max_at[1], "the tiled window's max",
+                    want=rest(MAX))
+        check_pixel(image, third[0], third[1],
+                    "where minimize would be on a tile", want=FOCUSED)
 
     # Super+f: the bar follows what the window is, not what its box is. A tiled
     # window has none, and the key that makes it floating is the only thing that

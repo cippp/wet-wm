@@ -563,11 +563,8 @@ bool animation_update(struct wm *wm) {
 	// The light a title bar answers a focus with is a rect moved along the bar,
 	// so it needs neither pass either
 	const bool sweeping = titlebar_sweep_update(wm);
-	// A button that refused a press is a colour with a deadline, so it is a
-	// frame's business too — and with `titlebar_flash = 0` there is none
-	const bool flashing = titlebar_flash_update(wm);
 	if (!wm->animation_supported) {
-		return quiet || ring || sliding || sweeping || flashing;
+		return quiet || ring || sliding || sweeping;
 	}
 
 	const int64_t now = animation_now(wm);
@@ -635,7 +632,7 @@ bool animation_update(struct wm *wm) {
 		animation_set_slot(wm, fading->node, true, &parameters);
 		running = true;
 	}
-	return running || quiet || sliding || sweeping || flashing;
+	return running || quiet || sliding || sweeping;
 }
 
 /*

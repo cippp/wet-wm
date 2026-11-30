@@ -171,19 +171,18 @@ static int button_side(int height) {
 
 /* How much of its colour a button shows when the pointer is not on it: the bar
  * underneath is what the rest of it is, so the button is there and in its own
- * colour, just quieter. The pointer is what makes it the colour the file gave —
- * and so is a press the button cannot carry out, for `titlebar_flash` ms */
+ * colour, just quieter. The pointer is what makes it the colour the file gave */
 #define TITLEBAR_BUTTON_REST 0x99
 
-/* Whether a button is drawn in its full colour: the pointer on it, or the flash
- * a press it refused started. The flash outlives the pointer, which is the
- * point: the answer has to be readable after the click has gone */
-static bool titlebar_button_lit(const struct client *client, int index) {
-	if (client->titlebar_hover == index) {
+/* Whether a button is drawn at all. Close and max always do something; minimize
+ * only moves a window that can leave the screen and come back from the bar, and
+ * `client_can_minimize()` is that answer — the same one the press asks, so a
+ * button that is offered is a button that works */
+static bool titlebar_button_shown(struct client *client, int index) {
+	if (titlebar_button_part(index) != TITLEBAR_PART_MINIMIZE) {
 		return true;
 	}
-	return client->titlebar_flash_running
-		&& client->titlebar_flash_button == index;
+	return client_can_minimize(client->wm, client);
 }
 
 static void titlebar_button_appearance(struct wm *wm, int index, bool lit,
@@ -213,12 +212,15 @@ static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 	int side = button_side(box.height);
 	int top = box.y + (box.height - side) / 2;
 	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
+		if (!titlebar_button_shown(client, i)) {
+			continue;
+		}
 		int x = box.width - (i + 1) * side;
 		if (x < 0) {
 			break;
 		}
 		float colour[4];
-		titlebar_button_appearance(wm, i, titlebar_button_lit(client, i),
+		titlebar_button_appearance(wm, i, client->titlebar_hover == i,
 			colour);
 		client->titlebar_button[i] = wlr_scene_rect_create(client->group,
 			side, side, colour);
@@ -234,7 +236,8 @@ static void titlebar_place_buttons(struct client *client, struct wlr_box box) {
 	int side = button_side(box.height);
 	int top = box.y + (box.height - side) / 2;
 	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
-		if (client->titlebar_button[i] == NULL) {
+		if (client->titlebar_button[i] == NULL
+				|| !titlebar_button_shown(client, i)) {
 			continue;
 		}
 		wlr_scene_node_set_position(&client->titlebar_button[i]->node,
@@ -549,7 +552,7 @@ void titlebar_hover_update(struct wm *wm, double lx, double ly) {
 	}
 }
 
-/* Every button in the colour the pointer and the flash leave it in */
+/* Every button in the colour the pointer leaves it in */
 static void titlebar_paint_buttons(struct client *client) {
 	struct wm *wm = client->wm;
 	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
@@ -557,45 +560,9 @@ static void titlebar_paint_buttons(struct client *client) {
 			continue;
 		}
 		float colour[4];
-		titlebar_button_appearance(wm, i, titlebar_button_lit(client, i),
+		titlebar_button_appearance(wm, i, client->titlebar_hover == i,
 			colour);
 		wlr_scene_rect_set_color(client->titlebar_button[i], colour);
 	}
 }
 
-void client_titlebar_flash(struct client *client, enum titlebar_part part) {
-	if (client == NULL || client->wm->config.titlebar_flash <= 0) {
-		return;
-	}
-	int index = titlebar_button_index(part);
-	if (index < 0 || client_titlebar(client) <= 0
-			|| client->titlebar_button[index] == NULL) {
-		return;
-	}
-	client->titlebar_flash_button = index;
-	client->titlebar_flash_running = true;
-	client->titlebar_flash_start_ms = animation_now(client->wm);
-	titlebar_paint_buttons(client);
-}
-
-bool titlebar_flash_update(struct wm *wm) {
-	if (wm->config.titlebar_flash <= 0) {
-		return false;
-	}
-	const int64_t now = animation_now(wm);
-	bool running = false;
-	struct client *client;
-	wl_list_for_each(client, &wm->clients, link) {
-		if (!client->titlebar_flash_running) {
-			continue;
-		}
-		if (now - client->titlebar_flash_start_ms
-				>= wm->config.titlebar_flash) {
-			client->titlebar_flash_running = false;
-			titlebar_paint_buttons(client);
-			continue;
-		}
-		running = true;
-	}
-	return running;
-}

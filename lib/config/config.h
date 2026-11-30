@@ -437,7 +437,6 @@ struct config {
 	// How long a button that could not do what it was pressed for shows it, in
 	// ms: the minimize one on a tile or with no infobar. 0 is a button that
 	// says nothing beyond the log line
-	int titlebar_flash;
 	// How long the idle inhibitor keeps the screen awake before going out by
 	// itself, in ms; 0 is a switch that stays where it was put
 	int idle_inhibit;

@@ -189,11 +189,10 @@ titlebar = float
 # titlebar_max_color = #4f9d5a
 # titlebar_minimize_color = #c0a050
 #
-# A press the button cannot carry out — minimize on a tiled window, or with no
-# infobar to come back from — lights it in its own colour for this many ms, so
-# the click is answered instead of looking lost. Default 300, 0..2000, and 0 is
-# a button that says it only in the log.
-# titlebar_flash = 300
+# The minimize button is drawn only when a press on it would work: the window
+# floats (or the workspace lays out floating) and the infobar is on, since the
+# cell on the plate is the way back. On a tiled window — or with `infobar` off —
+# the bar has two buttons, close and max, and the key's refusal is a log line.
 
 # A band of light across the bar when its window arrives and when it takes the
 # focus, in ms, default 0 (off). White at 30%, a third of the bar long, running
