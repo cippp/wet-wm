@@ -927,10 +927,15 @@ void workspace_switch(struct wm *wm, int index) {
 		// what brings it back — `client_set_minimized()` is. Without the
 		// `!minimized` here the window is drawn again by a round trip and
 		// nothing else knows it: no bar, no input, a picture of a window
-		wlr_scene_node_set_enabled(&client->group->node,
-			client->mapped && !client->minimized
-			&& (client->workspace == index
-				|| client->workspace == from));
+		const bool shown = client->mapped && !client->minimized
+			&& (client->workspace == index || client->workspace == from);
+		wlr_scene_node_set_enabled(&client->group->node, shown);
+		if (!shown) {
+			// Off the screen from here, and a window with no frame callback
+			// does not draw: the configure it has in flight is an ack that
+			// never comes, and the count would keep the next command waiting
+			client_arrange_abandon(client);
+		}
 	}
 	wm->previous_workspace = from;
 	wm->workspace = index;
@@ -1020,6 +1025,8 @@ void workspace_move(struct wm *wm, struct client *client, int index) {
 	client->workspace = index;
 	if (index != wm->workspace) {
 		wlr_scene_node_set_enabled(&client->group->node, false);
+		// Sent away is off the screen: see client_arrange_abandon()
+		client_arrange_abandon(client);
 	}
 	if (was_focused) {
 		wm_set_focus(wm, workspace_top(wm));

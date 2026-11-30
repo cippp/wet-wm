@@ -256,6 +256,7 @@ void cmd_card(struct control *control, int argc, char **argv, void *data) {
 
 	// The window is the card now; hiding the group hides its effects with it
 	wlr_scene_node_set_enabled(&client->group->node, false);
+	client_arrange_abandon(client);
 	if (!card_build(wm, client)) {
 		// Nothing was drawn yet, so there is no card to make
 		card_clear(wm);

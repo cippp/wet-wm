@@ -268,6 +268,7 @@ if test_client != ''
 		'titlebar', 'titlebar_sweep', 'csd_frame', 'bar', 'infobar',
 		'infobar_space',
 		'minimize', 'minimize_workspace', 'idle',
+		'arrange_reply',
 		'presentation',
 		'bar_glow',
 		'bar_off_output',

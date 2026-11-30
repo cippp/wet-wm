@@ -248,6 +248,7 @@ void client_animation_leave(struct client *client, struct wlr_box from,
 		// is what it was — the next arrange builds it around the box the layout
 		// will give
 		wlr_scene_node_set_enabled(&client->group->node, false);
+		client_arrange_abandon(client);
 		return;
 	}
 	client->anim.leaving = true;
@@ -267,6 +268,7 @@ void client_animation_stop(struct client *client) {
 		// would be work nobody sees
 		client->anim.leaving = false;
 		wlr_scene_node_set_enabled(&client->group->node, false);
+		client_arrange_abandon(client);
 		damage_box(client, last);
 		// ...and the corner it slid to is a picture of a screen going away,
 		// not where the window is. The node goes back to the box it slid from,

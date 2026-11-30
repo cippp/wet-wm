@@ -1458,6 +1458,9 @@ void restack(struct wm *wm);
 
 /* client.c */
 bool client_visible(struct wm *wm, struct client *client);
+// The window is off the screen before it acked the configure the layout gave it:
+// the ack is dropped, or the arrange the commands wait for never settles
+void client_arrange_abandon(struct client *client);
 // The window is (or is no longer) one that asked for the screen while it was
 // on another workspace: the infobar's cell follows
 void client_set_urgent(struct wm *wm, struct client *client, bool urgent);

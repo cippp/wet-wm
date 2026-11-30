@@ -73,6 +73,11 @@ bool client_set_minimized(struct wm *wm, struct client *client,
 	// The window's own effects are the group's children, so they go with it
 	wlr_scene_node_set_enabled(&client->group->node,
 		client_visible(wm, client));
+	if (minimized) {
+		// The cell is its only picture now, so nothing will ack the configure
+		// it had in flight: see client_arrange_abandon()
+		client_arrange_abandon(client);
+	}
 	if (minimized && wm->focused == client->id) {
 		// The keyboard cannot stay on a surface nobody can see: it goes to
 		// the next window of the workspace, or nowhere
@@ -568,6 +573,30 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
 		maximized ? WINDOW_MAXIMIZED : WINDOW_NORMAL);
 }
 
+/* A window that leaves the screen will not ack the configure the layout sent
+ * it: a client that gets no frame callback stops drawing, so the commit
+ * `handle_client_commit()` waits for never comes and the count never reaches
+ * zero — and `layout`, `key` and `workspace` all answer when it does. The
+ * pending ack goes with the window: it is arranged again when it comes back,
+ * in the box it has then, and a configure for a box nobody is looking at
+ * answers nobody.
+ *
+ * Every place a living window leaves the scene calls this: the workspace it
+ * left, the one it was sent to, the bar's cell (minimize) and the slide that
+ * ends off screen. */
+void client_arrange_abandon(struct client *client) {
+	struct wm *wm = client->wm;
+	if (!client->arrange_pending) {
+		return;
+	}
+	client->arrange_pending = false;
+	if (--wm->arrange_pending == 0 && wm->arrange_reply_pending) {
+		wm->arrange_reply_pending = false;
+		control_reply_ok(wm->control, wm->arrange_reply);
+		control_reply_send(wm->control);
+	}
+}
+
 /* Every commit of the client's surface, counted, so that `wait_committed` can
  * answer at the next one. The scene's own listener was registered first, so the
  * damage of the commit has already been applied when this runs. */
@@ -817,16 +846,8 @@ static void client_destroy(struct client *client) {
 		wl_list_remove(&successor->link);
 		wl_list_insert(&wm->clients, &successor->link);
 	}
-	if (client->arrange_pending) {
-		// Nothing will ack that configure now; the command cannot wait for it
-		client->arrange_pending = false;
-		if (--client->wm->arrange_pending == 0 &&
-				client->wm->arrange_reply_pending) {
-			client->wm->arrange_reply_pending = false;
-			control_reply_ok(client->wm->control, client->wm->arrange_reply);
-			control_reply_send(client->wm->control);
-		}
-	}
+	// Nothing will ack that configure now; the command cannot wait for it
+	client_arrange_abandon(client);
 	if (!client->wm->shutting_down
 			&& current_workspace(client->wm)->layout != LAYOUT_FLOAT) {
 		// The space it had is the space the others share now
