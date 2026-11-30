@@ -48,9 +48,13 @@ PLATE = (29, 32, 33)
 # left than the dots alone
 BADGE = ICON // 2 + DOT
 
-# The plate of dots and the badge, centred: its width is the dots, the badge and
-# the padding
-DOTS_PLATE_X = (WIDTH - (DOTS + BADGE + 2 * PADDING)) // 2
+# ...and the idle inhibitor's dot after it, with the same gap and size: the
+# plate's right end is two dots, not one
+IDLE = ICON // 2 + DOT
+
+# The plate of dots and the two dots at its right end, centred: its width is the
+# dots, the badge, the inhibitor's dot and the padding
+DOTS_PLATE_X = (WIDTH - (DOTS + BADGE + IDLE + 2 * PADDING)) // 2
 
 
 def dot_centre(index):
@@ -255,7 +259,7 @@ def autohide(compositor):
 
 def calendar_slot():
     """The centre of a 64 px module slot after the dots, on the bottom."""
-    plate = (WIDTH - (DOTS + BADGE + ICON // 2 + 64 + 2 * PADDING)) // 2
+    plate = (WIDTH - (DOTS + BADGE + IDLE + ICON // 2 + 64 + 2 * PADDING)) // 2
     x = plate + PADDING + DOTS + ICON // 2
     return x + 32, HEIGHT - THICKNESS // 2
 
@@ -444,7 +448,7 @@ JUMP = JUMP_WIDTH + ICON // 2
 
 def cell_left():
     """Where the plate starts when it carries the urgent cell."""
-    return (WIDTH - (DOTS + JUMP + BADGE + 2 * PADDING)) // 2
+    return (WIDTH - (DOTS + JUMP + BADGE + IDLE + 2 * PADDING)) // 2
 
 
 def ink(frame, left):
@@ -657,7 +661,7 @@ def main():
                                % (short, long))
     # The dots and the padding plus the gap and the slot: a plate that starts
     # anywhere else is not the slot's width
-    want = (WIDTH - (DOTS + BADGE + ICON // 2 + 80 + 2 * PADDING)) // 2
+    want = (WIDTH - (DOTS + BADGE + IDLE + ICON // 2 + 80 + 2 * PADDING)) // 2
     if short != want:
         raise fx.ScenarioError("an 80 px slot puts the plate at %d, not %d"
                                % (short, want))

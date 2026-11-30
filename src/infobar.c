@@ -69,6 +69,12 @@ static int infobar_history_length(const struct wm *wm) {
 	return wm->config.icon_size / 2 + infobar_dot_size(wm);
 }
 
+/* The idle inhibitor's dot, after the badge and the same gap away from it, so
+ * the two dots at the plate's right end read as two and not as one wide one */
+static int infobar_idle_length(const struct wm *wm) {
+	return wm->config.icon_size / 2 + infobar_dot_size(wm);
+}
+
 /* The cell of the window that asked for the screen from another workspace: a
  * fixed width, so the dots and the slots do not move when a longer name arrives,
  * cut with an ellipsis when the name does not fit — the same rule as a module
@@ -133,7 +139,7 @@ static void infobar_plate_box(const struct wm *wm, const struct output *output,
 	int thickness = infobar_thickness(wm);
 	int length = infobar_dots_length(wm) + infobar_jump_length(wm)
 		+ infobar_taskbar_length(wm) + infobar_modules_length(wm)
-		+ infobar_history_length(wm) + 2 * padding;
+		+ infobar_history_length(wm) + infobar_idle_length(wm) + 2 * padding;
 	*out = output->box;
 	out->height = thickness;
 	out->width = length;
@@ -165,6 +171,22 @@ static void infobar_history_box(const struct wm *wm, const struct output *output
 	out->x = plate.x + bar_padding(wm) + infobar_dots_length(wm)
 		+ infobar_jump_length(wm) + infobar_taskbar_length(wm)
 		+ infobar_modules_length(wm) + wm->config.icon_size / 2;
+	out->y = plate.y + (plate.height - size) / 2;
+	out->width = size;
+	out->height = size;
+}
+
+/* The idle inhibitor's dot, after the badge: the badge's own gap and size, so
+ * the two are told apart by the gap and not by their shape */
+static void infobar_idle_box(const struct wm *wm, const struct output *output,
+		struct wlr_box *out) {
+	struct wlr_box plate;
+	infobar_plate_box(wm, output, &plate);
+	int size = infobar_dot_size(wm);
+	out->x = plate.x + bar_padding(wm) + infobar_dots_length(wm)
+		+ infobar_jump_length(wm) + infobar_taskbar_length(wm)
+		+ infobar_modules_length(wm) + wm->config.icon_size / 2 + size
+		+ wm->config.icon_size / 2;
 	out->y = plate.y + (plate.height - size) / 2;
 	out->width = size;
 	out->height = size;
@@ -467,6 +489,7 @@ static void infobar_dots_place(struct wm *wm, struct output *output) {
 }
 
 static void infobar_history_place(struct wm *wm, struct output *output);
+static void infobar_idle_place(struct wm *wm, struct output *output);
 
 /* The cell is placed last and drawn from the one line every screen shares, like
  * a module's slot: the plate's length already counted it */
@@ -498,6 +521,7 @@ void infobar_output_place(struct wm *wm, struct output *output) {
 	infobar_taskbar_place(wm, output);
 	infobar_modules_place(wm, output);
 	infobar_history_place(wm, output);
+	infobar_idle_place(wm, output);
 }
 
 /* The badge's colour is the list's state: the critical colour when a message
@@ -520,6 +544,20 @@ static void infobar_history_place(struct wm *wm, struct output *output) {
 		wlr_scene_rect_set_color(node,
 			wm->history.unseen ? dot_lit : dot_rest);
 	}
+}
+
+/* The inhibitor's dot is lit or dim and nothing else: it is a switch, not a
+ * count, so there is no third colour to read */
+static void infobar_idle_place(struct wm *wm, struct output *output) {
+	struct wlr_scene_rect *node = output->infobar_idle;
+	if (node == NULL) {
+		return;
+	}
+	struct wlr_box box;
+	infobar_idle_box(wm, output, &box);
+	wlr_scene_rect_set_size(node, box.width, box.height);
+	wlr_scene_node_set_position(&node->node, box.x, box.y);
+	wlr_scene_rect_set_color(node, wm->idle_inhibited ? dot_lit : dot_rest);
 }
 
 bool infobar_output_add(struct wm *wm, struct output *output) {
@@ -553,6 +591,12 @@ bool infobar_output_add(struct wm *wm, struct output *output) {
 	}
 	output->infobar_history = wlr_scene_rect_create(tree, 0, 0, dot_rest);
 	if (output->infobar_history == NULL) {
+		infobar_output_remove(output);
+		return false;
+	}
+	output->infobar_idle = wlr_scene_rect_create(tree, 0, 0,
+		wm->idle_inhibited ? dot_lit : dot_rest);
+	if (output->infobar_idle == NULL) {
 		infobar_output_remove(output);
 		return false;
 	}
@@ -610,6 +654,7 @@ void infobar_output_remove(struct output *output) {
 	}
 	output->infobar_plate = NULL;
 	output->infobar_history = NULL;
+	output->infobar_idle = NULL;
 	output->infobar_jump = NULL;
 	for (int i = 0; i < INFOBAR_TASKBAR; i++) {
 		output->infobar_taskbar[i] = NULL;
@@ -700,6 +745,15 @@ void infobar_history(struct wm *wm) {
 	wl_list_for_each(output, &wm->outputs, link) {
 		if (output->infobar_tree != NULL) {
 			infobar_history_place(wm, output);
+		}
+	}
+}
+
+void infobar_idle(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree != NULL) {
+			infobar_idle_place(wm, output);
 		}
 	}
 }
@@ -1086,6 +1140,15 @@ bool infobar_click(struct wm *wm, double x, double y) {
 					return true;
 				}
 			}
+		}
+		// The idle inhibitor's dot after the badge: the switch, the same one
+		// `inhibit_idle` moves
+		struct wlr_box idle;
+		infobar_idle_box(wm, output, &idle);
+		if (wlr_box_contains_point(&idle, x, y)) {
+			calendar_close(wm);
+			idle_inhibit_toggle(wm);
+			return true;
 		}
 		// The notification badge at the plate's right end: the list is opened
 		// over it, and the calendar (the other popup in the same place) goes

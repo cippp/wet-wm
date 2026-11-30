@@ -74,6 +74,11 @@ void infobar_workspaces(struct wm *wm);
  * was. Called when a message goes into the list and when the list is opened */
 void infobar_history(struct wm *wm);
 
+/* The idle inhibitor's dot, on every screen: lit while the switch is on, dim
+ * while it is not. Called when the switch moves, from the key and from the dot
+ * itself, so a press on the dot is the same press as the binding */
+void infobar_idle(struct wm *wm);
+
 /* A window started or stopped asking for the screen from another workspace: the
  * cell between the dots and the slots says which one, and the press on it is
  * `workspace_switch()` plus a focus — the screen goes to the window. Its name is

@@ -65,6 +65,7 @@
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
+#include <wlr/types/wlr_idle_notify_v1.h>
 #include <wlr/types/wlr_server_decoration.h>
 #include <wlr/xwayland/xwayland.h>
 #include <wlr/util/log.h>
@@ -153,6 +154,10 @@ struct output {
 	// nothing arrived since it was opened, lit when something did, critical when
 	// one of those was. A press on it opens the list
 	struct wlr_scene_rect *infobar_history;
+	// The idle inhibitor's dot, after the badge: lit while the switch is on. A
+	// press on it moves the switch, so the state has a place on the screen and
+	// not only a key
+	struct wlr_scene_rect *infobar_idle;
 	// One line of text per module, after the dots. NULL while a module has
 	// nothing to show, which is a slot that draws nothing
 	struct wlr_scene_buffer *infobar_module[INFOBAR_MODULES];
@@ -687,6 +692,13 @@ struct wm {
 	struct wlr_scene_output_layout *scene_layout;
 	struct wlr_output_layout *output_layout;
 	struct wlr_seat *seat;
+	// `ext-idle-notify-v1`, and the switch that keeps it quiet: the notifier
+	// itself, the timer that puts the switch out again, and whether it is on.
+	// The notifier is ours to feed — a compositor that never calls
+	// `idle_activity()` is one where nothing ever goes idle
+	struct wlr_idle_notifier_v1 *idle_notifier;
+	struct wl_event_source *idle_timer;
+	bool idle_inhibited;
 	struct clipboard clipboard;
 	struct activation activation;
 	struct cursor_shape cursor_shape;
@@ -1871,6 +1883,15 @@ void seat_scroll(struct wm *wm, uint32_t time_msec,
 // a reload, since the numbers are the keyboard's and not the file's
 void keyboards_repeat_apply(struct wm *wm);
 void handle_cursor_frame(struct wl_listener *listener, void *data);
+// `ext-idle-notify-v1`: the global, and the one place that says "somebody
+// touched something" — every input path calls this, and a client that asked
+// for an idle notification gets its clock back to zero
+bool idle_init(struct wm *wm);
+void idle_activity(struct wm *wm);
+// The switch the bar's dot and `inhibit_idle` both move: on keeps every idle
+// notification quiet, and it goes out by itself after `idle_inhibit` ms
+void idle_inhibit_toggle(struct wm *wm);
+void idle_inhibit_set(struct wm *wm, bool on);
 void workspace_switch(struct wm *wm, int index);
 void workspace_move(struct wm *wm, struct client *client, int index);
 // The config's rules, applied to a window: at map, and once more if the title

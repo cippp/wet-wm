@@ -385,6 +385,11 @@ int main(int argc, char **argv) {
 		wlr_log(WLR_ERROR, "wet: cannot create the seat");
 		goto error_allocator;
 	}
+	// ext-idle-notify-v1, which is what a locker's daemon asks for: the global
+	// and the timer the inhibitor goes out on (src/idle.c)
+	if (!idle_init(&wm)) {
+		goto error_allocator;
+	}
 	if (!wm_mode) {
 		// The fixture has no input device, but the channel drives input: the seat
 		// says it has a keyboard and a pointer, so a client asks for them and

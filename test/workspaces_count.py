@@ -73,10 +73,12 @@ def plate_span(frame):
 # The notification badge at the plate's right end (src/infobar.c): the gap the
 # modules use and a dot of its own, part of the plate in every session
 BADGE = ICON // 2 + DOT
+# ...and the idle inhibitor's dot after it, the same gap and size
+IDLE = ICON // 2 + DOT
 
 
 def plate_length(count):
-    return count * DOT + (count - 1) * DOT_GAP + BADGE + 2 * PADDING
+    return count * DOT + (count - 1) * DOT_GAP + BADGE + IDLE + 2 * PADDING
 
 
 def dot_left(count):

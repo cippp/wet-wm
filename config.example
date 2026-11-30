@@ -300,6 +300,13 @@ icon_size = 24
 # infobar = top
 # infobar_space = 1
 # infobar_color = #1d2021cc
+#
+# The idle inhibitor's switch keeps the session awake: no ext-idle-notify-v1
+# notification fires while it is on, so a daemon that blanks or locks waits. How
+# long it stays on before putting itself out, in ms: 30 minutes by default,
+# 0 is a switch that stays where it was put. The dot at the plate's right end
+# (after the notification badge) shows it, and `inhibit_idle` is the key.
+# idle_inhibit = 1800000
 
 # How many workspaces the session has, 1..9: the digits the keyboard's
 # `workspace`/`send` keys go up to, the dots the infobar draws, the wheel's row
@@ -522,6 +529,11 @@ mod = super
 #                       layout's, so `send` to another workspace is the way to
 #                       put one out of sight; with `infobar` off there is no
 #                       cell and no way back, so the window stays
+#   inhibit_idle        the session's idle inhibitor on, or off again: no
+#                       ext-idle-notify-v1 notification fires while it is on,
+#                       so a daemon that blanks or locks the screen waits. It
+#                       goes out by itself after `idle_inhibit` ms. The same
+#                       switch as the infobar's second dot from the right
 #   zoom                the focused window takes the master column, and when it
 #                       holds it, the next one does
 #   layout <name>       tile, float or monocle, on this workspace

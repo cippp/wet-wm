@@ -64,13 +64,14 @@ POPUP_BOTTOM = HEIGHT - THICKNESS - 2
 
 
 def plate_length(wm_count=9):
+    # Two dots at the right end: the history badge and the idle inhibitor's
     return (wm_count * DOT + (wm_count - 1) * DOT // 2 + BADGE_GAP + DOT
-            + 2 * PADDING)
+            + BADGE_GAP + DOT + 2 * PADDING)
 
 
 def badge_centre():
     dots = 9 * DOT + 8 * (ICON // 6)
-    length = dots + BADGE_GAP + DOT + 2 * PADDING
+    length = dots + BADGE_GAP + DOT + BADGE_GAP + DOT + 2 * PADDING
     x = (WIDTH - length) // 2 + PADDING + dots + BADGE_GAP + DOT // 2
     y = HEIGHT - THICKNESS + (THICKNESS - DOT) // 2 + DOT // 2
     return x, y

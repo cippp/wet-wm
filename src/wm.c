@@ -579,6 +579,9 @@ static void pointer_edges_update(struct wm *wm, double lx, double ly) {
  * compositor's own drag and not the client's press. */
 void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		enum wl_pointer_button_state state) {
+	// Any button at all is somebody using the session, which is what an idle
+	// notification's clock has to hear about
+	idle_activity(wm);
 	wlr_log(WLR_DEBUG, "wet: button %u %s at %.0f,%.0f over client %d",
 		button, state == WL_POINTER_BUTTON_STATE_PRESSED ? "down" : "up",
 		wm->pointer_x, wm->pointer_y, wm->pointer_client);
@@ -780,6 +783,7 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 void handle_cursor_motion(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, cursor_motion);
 	struct wlr_pointer_motion_event *event = data;
+	idle_activity(wm);
 	wlr_cursor_move(wm->cursor, &event->pointer->base, event->delta_x,
 		event->delta_y);
 	process_cursor_motion(wm, event->time_msec);
@@ -789,6 +793,7 @@ void handle_cursor_motion_absolute(struct wl_listener *listener,
 		void *data) {
 	struct wm *wm = wl_container_of(listener, wm, cursor_motion_absolute);
 	struct wlr_pointer_motion_absolute_event *event = data;
+	idle_activity(wm);
 	wlr_cursor_warp_absolute(wm->cursor, &event->pointer->base, event->x,
 		event->y);
 	process_cursor_motion(wm, event->time_msec);
@@ -839,6 +844,7 @@ void seat_scroll(struct wm *wm, uint32_t time_msec,
 void handle_cursor_axis(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, cursor_axis);
 	struct wlr_pointer_axis_event *event = data;
+	idle_activity(wm);
 	seat_scroll(wm, event->time_msec, event->orientation, event->delta,
 		event->delta_discrete, event->source, event->relative_direction);
 }
@@ -1398,6 +1404,11 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 		// is the way back, so the state and the bar move together
 		client_set_minimized(wm, find_client(wm, wm->focused), true);
 		break;
+	case BIND_INHIBIT_IDLE:
+		// The same switch as the infobar's dot, for a session whose bar is off
+		// or whose hand is on the keys (src/idle.c)
+		idle_inhibit_toggle(wm);
+		break;
 	case BIND_RELOAD: {
 		char err[256];
 		if (!config_reload(wm, err, sizeof(err))) {
@@ -1476,6 +1487,7 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 	struct wlr_keyboard_key_event *event = data;
 	struct wlr_keyboard *wlr_keyboard = keyboard->wlr_keyboard;
 
+	idle_activity(wm);
 	wlr_log(WLR_DEBUG, "wet: key %u %s", event->keycode,
 		event->state == WL_KEYBOARD_KEY_STATE_PRESSED ? "down" : "up");
 

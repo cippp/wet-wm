@@ -53,6 +53,8 @@ DOT = ICON // 3
 DOT_GAP = ICON // 6
 DOTS = 9 * DOT + 8 * DOT_GAP
 BADGE = ICON // 2 + DOT
+# The idle inhibitor's dot after the badge, the same size and gap
+IDLE = ICON // 2 + DOT
 # One cell: the gap before the row, the square, and the gap after it
 CELL = ICON // 2 + ICON + ICON // 2
 PLATE = (29, 32, 33)
@@ -134,7 +136,7 @@ def taskbar_length(cells):
 
 def plate_with(frame, cells):
     """The plate's left edge with `cells` cells on it, as the row places it."""
-    return (WIDTH - (DOTS + taskbar_length(cells) + BADGE
+    return (WIDTH - (DOTS + taskbar_length(cells) + BADGE + IDLE
                      + 2 * PADDING)) // 2
 
 

@@ -207,6 +207,9 @@ enum binding_action {
 	BIND_MAXIMIZE,
 	// The focused window goes off the screen and into a cell of the infobar
 	BIND_MINIMIZE,
+	// The idle inhibitor on, or off again: the same switch as the infobar's
+	// dot, because a dot on a bar that may be off is not the only way to it
+	BIND_INHIBIT_IDLE,
 	BIND_SETMFACT,
 	BIND_INCNMASTER,
 	BIND_ZOOM,
@@ -296,7 +299,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 80
+#define CONFIG_KEY_MAX 88
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -435,6 +438,9 @@ struct config {
 	// ms: the minimize one on a tile or with no infobar. 0 is a button that
 	// says nothing beyond the log line
 	int titlebar_flash;
+	// How long the idle inhibitor keeps the screen awake before going out by
+	// itself, in ms; 0 is a switch that stays where it was put
+	int idle_inhibit;
 	// The pointer: the theme's name (empty is the system's) and its size in px
 	char cursor_theme[CURSOR_THEME];
 	int cursor_size;

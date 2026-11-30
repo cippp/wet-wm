@@ -152,6 +152,12 @@ static const struct key keys[] = {
 	// the effect off, as every other 0 is
 	{ "notify_timeout", KEY_INT, offsetof(struct config, notify_timeout), 0, 0,
 			60000, 4000, 0, "notify_timeout = <ms 0..60000>", false, true },
+	// The idle inhibitor the bar's dot and `inhibit_idle` put on: a screen that
+	// stays awake is one somebody may forget, so it goes out on its own unless
+	// the file says it may stay. 0 is a switch that stays where it was put
+	{ "idle_inhibit", KEY_INT, offsetof(struct config, idle_inhibit), 0, 0,
+			86400000, 1800000, 0, "idle_inhibit = <ms 0..86400000>", false,
+			true },
 	// The plate a message is drawn on, and its letters — a dark plate and light
 	// letters are what every toast looks like, so the file that says nothing
 	// keeps them. `urgency = 2` on the bus is the one a person must not miss:
@@ -823,6 +829,7 @@ static const struct action actions[] = {
 		{ "fullscreen", BIND_FULLSCREEN, 0 },
 		{ "maximize", BIND_MAXIMIZE, 0 },
 		{ "minimize", BIND_MINIMIZE, 0 },
+		{ "inhibit_idle", BIND_INHIBIT_IDLE, 0 },
 		{ "zoom", BIND_ZOOM, 0 },
 		{ "setmfact", BIND_SETMFACT, 3 },
 		{ "incnmaster", BIND_INCNMASTER, 3 },
