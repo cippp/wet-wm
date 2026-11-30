@@ -79,12 +79,13 @@ jobs:
       # a device the runner does not have. Examples and the fork's own tests are
       # not built — this job builds the library wet-wm links with.
       - name: Build the wlroots fork
+        working-directory: wlrain
         run: |
-          meson setup wlrain/build \
+          meson setup build \
             --wrap-mode=forcefallback \
             -Drenderers=gles2 -Dexamples=false -Dtests=false \
             -Dlibdrm:intel=disabled
-          ninja -C wlrain/build
+          ninja -C build
 
       - name: Build wet-wm
         working-directory: wet-wm
