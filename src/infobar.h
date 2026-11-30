@@ -99,6 +99,11 @@ void infobar_taskbar(struct wm *wm);
 bool infobar_taskbar_cell(struct wm *wm, struct client *client,
 		struct wlr_box *out);
 
+/* One frame of the cells' pop: a window that just landed in its cell makes the
+ * icon and the slot swell a little past their size and settle back. True while
+ * one is still on its way, so the frame loop keeps drawing */
+bool infobar_taskbar_update(struct wm *wm);
+
 /*
  * The pointer moved: a cell of the row under it rests there for a moment and
  * then says the whole title of the window it stands for, in a plate of ours

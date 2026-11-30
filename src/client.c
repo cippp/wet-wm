@@ -79,6 +79,9 @@ bool client_set_minimized(struct wm *wm, struct client *client,
 	bool has_cell = !minimized && infobar_taskbar_cell(wm, client, &cell);
 
 	client->minimized = minimized;
+	// A pop belongs to the cell just landed in; a state change is a new gesture
+	// and the cell it belonged to is gone or about to appear
+	client->taskbar_pop_ms = 0;
 	if (minimized) {
 		// The cell is its only picture now, so nothing will ack the configure
 		// it had in flight: see client_arrange_abandon()

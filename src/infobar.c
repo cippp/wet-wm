@@ -101,6 +101,29 @@ static int infobar_taskbar_gap(const struct wm *wm) {
 	return gap < 2 ? 2 : gap;
 }
 
+/* How much a cell grows at the top of its pop, as a factor of its size: the
+ * icon answers the window that just landed in it, a little past its rest size
+ * and back, like the launcher's swell */
+#define TASKBAR_POP_GROW 0.25
+
+/* Where a cell's pop stands: 0 at rest and at the end, a quarter of its size at
+ * the top. A parabola is enough for one swell and needs no library; the clock is
+ * the animation clock, so a scenario that pins it lands on a known size. */
+static double infobar_taskbar_pop(const struct client *client, int64_t now) {
+	if (client == NULL || client->taskbar_pop_ms == 0) {
+		return 0.0;
+	}
+	int duration = client->wm->animation_ms[ANIMATION_MINIMIZE];
+	if (duration <= 0) {
+		return 0.0;
+	}
+	double t = (double)(now - client->taskbar_pop_ms) / duration;
+	if (t <= 0.0 || t >= 1.0) {
+		return 0.0;
+	}
+	return 4.0 * t * (1.0 - t);
+}
+
 static int infobar_taskbar_length(const struct wm *wm) {
 	int count = wm->infobar.taskbar_count;
 	if (count == 0) {
@@ -480,6 +503,16 @@ static void infobar_taskbar_place(struct wm *wm, struct output *output) {
 		}
 		struct wlr_box box;
 		infobar_taskbar_box(wm, output, i, &box);
+		// The pop is drawn around the cell, not in it: the slot and the icon
+		// keep their middle and grow out of it, and the plate does not move
+		double amp = infobar_taskbar_pop(client, animation_now(wm));
+		int size = (int)(box.width * (1.0 + TASKBAR_POP_GROW * amp) + 0.5);
+		if (size > box.width) {
+			box.x -= (size - box.width) / 2;
+			box.y -= (size - box.height) / 2;
+			box.width = size;
+			box.height = size;
+		}
 		if (slot != NULL) {
 			wlr_scene_rect_set_size(slot, box.width, box.height);
 			wlr_scene_node_set_position(&slot->node, box.x, box.y);
@@ -489,6 +522,42 @@ static void infobar_taskbar_place(struct wm *wm, struct output *output) {
 			wlr_scene_node_set_position(&icon->node, box.x, box.y);
 		}
 	}
+}
+
+/* One frame of the cells' pops. The window that lands in a cell starts one
+ * (`client_animation_stop()`), and this moves the cells until it is over; the
+ * work is a size and a position per cell and the clock is the same one the
+ * slide used. Returns whether any pop is still on its way, so the frame loop
+ * keeps drawing. */
+bool infobar_taskbar_update(struct wm *wm) {
+	const int64_t now = animation_now(wm);
+	bool active = false, changed = false;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->taskbar_pop_ms == 0) {
+			continue;
+		}
+		changed = true;
+		const int duration = wm->animation_ms[ANIMATION_MINIMIZE];
+		if (!client->minimized || duration <= 0
+				|| now - client->taskbar_pop_ms >= duration) {
+			// The last frame of the pop is the cell at rest, and a cell that
+			// is gone has nothing to leave behind
+			client->taskbar_pop_ms = 0;
+			continue;
+		}
+		active = true;
+	}
+	if (!changed) {
+		return false;
+	}
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->infobar_tree != NULL) {
+			infobar_taskbar_place(wm, output);
+		}
+	}
+	return active;
 }
 
 static void infobar_dots_place(struct wm *wm, struct output *output) {

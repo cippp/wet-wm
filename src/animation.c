@@ -4,6 +4,8 @@
  */
 #include "wm.h"
 
+#include "infobar.h"
+
 /* The open animation: the window fades in from black. At progress 1 this is the
  * frame the window has with no animation at all, which is why the slot is taken
  * off at that point instead of being drawn with a no-op program. */
@@ -307,6 +309,11 @@ void client_animation_stop(struct client *client) {
 		wlr_scene_node_set_enabled(&client->group->node, false);
 		client_arrange_abandon(client);
 		damage_box(client, last);
+		if (client->minimized) {
+			// The window has landed in its cell: the icon answers it with the
+			// same clock, on the same duration, a little past its size
+			client->taskbar_pop_ms = animation_now(client->wm);
+		}
 		// ...and the corner it slid to is a picture of a screen going away,
 		// not where the window is. The node goes back to the box it slid from,
 		// because that box is what the rest of the compositor reads while the
@@ -599,11 +606,14 @@ bool animation_update(struct wm *wm) {
 	// The windows on their way to a new box: no renderer pass needed, the scene
 	// draws them where they are told
 	const bool sliding = client_animation_update(wm);
+	// The cell a window just landed in: the icon is a buffer and a rect moved
+	// around their middle, so it needs neither pass either
+	const bool popping = infobar_taskbar_update(wm);
 	// The light a title bar answers a focus with is a rect moved along the bar,
 	// so it needs neither pass either
 	const bool sweeping = titlebar_sweep_update(wm);
 	if (!wm->animation_supported) {
-		return quiet || ring || sliding || sweeping;
+		return quiet || ring || sliding || popping || sweeping;
 	}
 
 	const int64_t now = animation_now(wm);
@@ -671,7 +681,7 @@ bool animation_update(struct wm *wm) {
 		animation_set_slot(wm, fading->node, true, &parameters);
 		running = true;
 	}
-	return running || quiet || sliding || sweeping;
+	return running || quiet || sliding || popping || sweeping;
 }
 
 /*

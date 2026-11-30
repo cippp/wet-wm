@@ -17,6 +17,9 @@ command took:
   cell (the slide is eased, so most of the walk is behind it);
 * at the end it is not drawn anywhere and `animate` reports nothing, while the
   cell and the window's own box (`state`) are what they always were;
+* the icon in that cell answers the landing with a swell of `animations[minimize]`
+  (nothing outside its rest square on the landing frame, something at the top of
+  the pop, the plate again when it is over);
 * the press on the cell starts the other walk: `animate` names it, half way the
   window is on screen in a box between the cell and its own, and at the end it
   is whole, in its box, and nothing is sliding.
@@ -194,6 +197,26 @@ def minimize_and_restore(compositor):
                                % (compositor.ok("animate"),))
     if state_box(compositor, 1) != box:
         raise fx.ScenarioError("minimizing moved the window's own box")
+
+    # The cell's icon answers the landing: nothing outside its rest square on
+    # the frame it lands, something on the frame the pop is at its top, and the
+    # plate again when the pop is over
+    plate = plate_left(frame)
+    centre = cell_centre(plate)
+    side = (centre[0] - ICON // 2 - 2, centre[1])
+    if pixel(frame, *side) != PLATE:
+        raise fx.ScenarioError("the cell is popped before the window lands: "
+                               "%s at %s" % (pixel(frame, *side), side))
+
+    compositor.ok("animation_clock %d" % (5000 + DURATION + DURATION // 2))
+    compositor.ok("settle")
+    if pixel(compositor.dump("-"), *side) == PLATE:
+        raise fx.ScenarioError("the cell did not pop when the window landed")
+
+    compositor.ok("animation_clock %d" % (5000 + 2 * DURATION))
+    compositor.ok("settle")
+    if pixel(compositor.dump("-"), *side) != PLATE:
+        raise fx.ScenarioError("the cell's pop did not settle back")
 
     # The cell brings it back, and the walk starts on the press's frame
     centre = cell_centre(plate_left(frame))
