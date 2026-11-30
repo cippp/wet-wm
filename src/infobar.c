@@ -222,6 +222,35 @@ static void infobar_taskbar_box(const struct wm *wm, const struct output *output
 	out->height = size;
 }
 
+/* The cell a minimized window has on its screen's bar, which is where the slide
+ * into (and out of) the cell goes. False when the window has no cell — it is not
+ * minimized, it is minimized on another workspace, the bar is off, or the row is
+ * full — which is the same set of answers `infobar_taskbar()` builds the row
+ * from. Called on both sides of the state change: a minimize asks after the row
+ * has grown its cell, a restore before the row gives it up. */
+bool infobar_taskbar_cell(struct wm *wm, struct client *client,
+		struct wlr_box *out) {
+	if (!wm->config.infobar_shown) {
+		return false;
+	}
+	int index = -1;
+	for (int i = 0; i < wm->infobar.taskbar_count; i++) {
+		if (wm->infobar.taskbar_client[i] == client->id) {
+			index = i;
+			break;
+		}
+	}
+	if (index < 0) {
+		return false;
+	}
+	struct output *output = output_of_client(wm, client);
+	if (output == NULL || output->infobar_tree == NULL) {
+		return false;
+	}
+	infobar_taskbar_box(wm, output, index, out);
+	return true;
+}
+
 static void infobar_module_box(const struct wm *wm, const struct output *output,
 		int index, struct wlr_box *out) {
 	struct wlr_box plate;

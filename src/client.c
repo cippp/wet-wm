@@ -69,10 +69,16 @@ bool client_set_minimized(struct wm *wm, struct client *client,
 		}
 		return false;
 	}
+	// The box the window is drawn in, read before anything moves: where a
+	// minimize starts and where a restore ends. A window that is away has its
+	// node at the box it kept, so the answer is the box it comes back to
+	struct wlr_box box = drawn_box(client);
+	// The cell is the other end of the slide. A restore reads it before the row
+	// gives it up; a minimize reads it after the row has grown it
+	struct wlr_box cell;
+	bool has_cell = !minimized && infobar_taskbar_cell(wm, client, &cell);
+
 	client->minimized = minimized;
-	// The window's own effects are the group's children, so they go with it
-	wlr_scene_node_set_enabled(&client->group->node,
-		client_visible(wm, client));
 	if (minimized) {
 		// The cell is its only picture now, so nothing will ack the configure
 		// it had in flight: see client_arrange_abandon()
@@ -85,6 +91,27 @@ bool client_set_minimized(struct wm *wm, struct client *client,
 	}
 	foreign_toplevel_update(client);
 	infobar_taskbar(wm);
+
+	if (minimized) {
+		has_cell = infobar_taskbar_cell(wm, client, &cell);
+		// The window is drawn on its way into the cell, and the cell is what
+		// stays: the slide stops on a frame nobody can tell from the cell. No
+		// cell, or no animation, and the group goes on this frame instead
+		if (!has_cell || !client_animation_minimize(client, box, cell)) {
+			wlr_scene_node_set_enabled(&client->group->node, false);
+		}
+		return true;
+	}
+
+	// Coming back: the group is off the scene and is put on it for the slide
+	// to grow from the cell's square
+	wlr_scene_node_set_enabled(&client->group->node, true);
+	if (!has_cell || !client_animation_restore(client, cell, box)) {
+		// Nothing to slide from: the window is back at once, with the frame
+		// built for the box it has (a minimize that had an animation left it
+		// built around the cell)
+		client_apply_effects(client);
+	}
 	return true;
 }
 

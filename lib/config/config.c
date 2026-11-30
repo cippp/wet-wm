@@ -62,8 +62,8 @@ enum key_type {
 	// `radius`: one int for all four corners. A shorthand for `corner_radii`,
 	// so the dump writes the general key and never this one
 	KEY_RADIUS,
-	// `animations`, and `animations[<open|close|slide|opacity>]`: the duration
-	// every animation runs at, or the one for a single effect
+	// `animations`, and `animations[<open|close|slide|minimize|focus|bar>]`:
+	// the duration every animation runs at, or the one for a single effect
 	KEY_ANIMATIONS,
 	// `off`, or an angle in degrees in the second cell
 	KEY_GRADIENT,
@@ -505,7 +505,7 @@ static const struct key keys[] = {
 			"<cover|contain|stretch|tile> <picture>", false, true },
 	{ "animations", KEY_ANIMATIONS, offsetof(struct config, animations_ms), 0, 0,
 			10000, 0, 0, "animations = <ms 0..10000>, or animations[<open|close|"
-			"slide|focus>] = <ms>", true, true },
+			"slide|minimize|focus|bar>] = <ms>", true, true },
 	{ "exec", KEY_EXEC, 0, 0, 0, 0, 0, 0,
 			"exec = <command of at most 127 characters>", false, true },
 	{ "monitor", KEY_MONITOR, 0, 0, 0, 0, 0, 0,
@@ -1470,6 +1470,7 @@ static const char *const animation_names[ANIMATION_COUNT] = {
 	[ANIMATION_OPEN] = "open",
 	[ANIMATION_CLOSE] = "close",
 	[ANIMATION_SLIDE] = "slide",
+	[ANIMATION_MINIMIZE] = "minimize",
 	[ANIMATION_FOCUS] = "focus",
 	[ANIMATION_BAR] = "bar",
 };

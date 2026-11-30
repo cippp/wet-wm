@@ -204,10 +204,9 @@ static void animation_apply(struct client *client, struct wlr_box box) {
  * the state the window has, so a window going fullscreen drops its ring and its
  * bar at the first frame — the screen has no frame around it — and one leaving
  * fullscreen has them from the first frame, growing back with it. */
-void client_animation_start(struct client *client, struct wlr_box from,
-		struct wlr_box to) {
+static void animation_start(struct client *client, struct wlr_box from,
+		struct wlr_box to, int duration) {
 	struct wm *wm = client->wm;
-	int duration = wm->animation_ms[ANIMATION_SLIDE];
 	if (duration <= 0 || !wm->animation_supported
 			|| client->group == NULL || !client->mapped) {
 		return;
@@ -231,6 +230,12 @@ void client_animation_start(struct client *client, struct wlr_box from,
 	animation_apply(client, from);
 }
 
+void client_animation_start(struct client *client, struct wlr_box from,
+		struct wlr_box to) {
+	animation_start(client, from, to,
+		client->wm->animation_ms[ANIMATION_SLIDE]);
+}
+
 /* A window leaving the screen with the workspace it was on: the slide it would
  * have to any box, with the one difference that at the end it is not drawn. The
  * windows of a workspace that is not shown are out of the scene, so a switch has
@@ -241,8 +246,8 @@ void client_animation_leave(struct client *client, struct wlr_box from,
 	if (client->group == NULL) {
 		return;
 	}
-	client_animation_start(client, client->anim.running ? client->anim.shown
-		: from, to);
+	animation_start(client, client->anim.running ? client->anim.shown
+		: from, to, client->wm->animation_ms[ANIMATION_SLIDE]);
 	if (!client->anim.running) {
 		// A renderer or a config with no slide: it is gone now, and the frame
 		// is what it was — the next arrange builds it around the box the layout
@@ -252,6 +257,38 @@ void client_animation_leave(struct client *client, struct wlr_box from,
 		return;
 	}
 	client->anim.leaving = true;
+}
+
+/* A window going into its infobar cell: the slide reaches the cell and the
+ * window is not drawn there — the cell's icon is the picture that stays. It is
+ * the same end as a window leaving with its workspace (off the scene, the node
+ * back in the box it left), with the cell as the box it goes to. */
+bool client_animation_minimize(struct client *client, struct wlr_box from,
+		struct wlr_box to) {
+	if (client->group == NULL) {
+		return false;
+	}
+	animation_start(client, client->anim.running ? client->anim.shown
+		: from, to, client->wm->animation_ms[ANIMATION_MINIMIZE]);
+	if (!client->anim.running) {
+		// No animation: the window is off the screen now, and the cell is
+		// its only picture
+		wlr_scene_node_set_enabled(&client->group->node, false);
+		client_arrange_abandon(client);
+		return false;
+	}
+	client->anim.leaving = true;
+	return true;
+}
+
+/* The other half: the window grows out of the cell, from the square it was
+ * drawn in (the cell's box, read before the row gave it up) to the box it kept
+ * while it was away. */
+bool client_animation_restore(struct client *client, struct wlr_box from,
+		struct wlr_box to) {
+	animation_start(client, client->anim.running ? client->anim.shown
+		: from, to, client->wm->animation_ms[ANIMATION_MINIMIZE]);
+	return client->anim.running;
 }
 
 /* The slide is over, or never was: the window is where it was going, the content

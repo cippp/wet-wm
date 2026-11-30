@@ -459,13 +459,16 @@ animations = 200
 focus_transition = mix
 
 # The same duration is every animation the WM starts: `open` (the fade in),
-# `close` (the fade out), `slide` (a window the layout gives a new box), `focus`
-# (everything the focus moves: the ring's colour and the theater mode's dimming,
-# which is one transition and so one duration) and `bar` (the launcher sliding
-# out of its edge, and back in). One of them takes its own line, and only that
-# one: everything else goes on following `animations`, wherever in the file that
+# `close` (the fade out), `slide` (a window the layout gives a new box),
+# `minimize` (a window shrinking into its infobar cell, and back out of it; 0 is
+# the window gone on the frame it is asked), `focus` (everything the focus
+# moves: the ring's colour and the theater mode's dimming, which is one
+# transition and so one duration) and `bar` (the launcher sliding out of its
+# edge, and back in). One of them takes its own line, and only that one:
+# everything else goes on following `animations`, wherever in the file that
 # line is.
 # animations[slide] = 0
+# animations[minimize] = 150
 # animations[bar] = 120
 
 # A name for a workspace. The number is the key; the name is what a person

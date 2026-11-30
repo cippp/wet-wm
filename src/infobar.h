@@ -27,6 +27,8 @@
 
 struct wm;
 struct output;
+struct client;
+struct wlr_box;
 
 /* Build the bar from the config on every output: also the reload path, where
  * the old plate goes and the new one is drawn. Nothing for a file with no
@@ -91,6 +93,11 @@ void infobar_urgent(struct wm *wm);
  * cells are rebuilt from the client list, so a window that is restored or that
  * goes away takes its cell without anybody holding an index */
 void infobar_taskbar(struct wm *wm);
+
+/* The box of a minimized window's cell on its screen's bar: the target of the
+ * minimize slide and the start of the restore one. False when it has no cell */
+bool infobar_taskbar_cell(struct wm *wm, struct client *client,
+		struct wlr_box *out);
 
 /*
  * The pointer moved: a cell of the row under it rests there for a moment and

@@ -1827,6 +1827,12 @@ void client_animation_stop(struct client *client);
 // the group is not drawn — nothing has to be arranged to get it out of the way
 void client_animation_leave(struct client *client, struct wlr_box from,
 		struct wlr_box to);
+// A window going into its infobar cell (and the other way out): a slide the
+// length of `animations[minimize]`, ending off the scene on the way in
+bool client_animation_minimize(struct client *client, struct wlr_box from,
+		struct wlr_box to);
+bool client_animation_restore(struct client *client, struct wlr_box from,
+		struct wlr_box to);
 bool client_animation_update(struct wm *wm);
 
 /* control.c */

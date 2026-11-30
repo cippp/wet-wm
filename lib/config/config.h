@@ -150,13 +150,15 @@ struct infobar_module_list {
  * shadow outside it. A tiled window is framed by its tile either way: the tile
  * is what the layout promised. */
 /* The animations `animations` is the duration of, in the order the dump writes
- * them. They are the four places a ramp is started from: a window mapping, one
- * closing, one whose box the layout moves, and one whose strength changes with
- * the focus (or with the theater mode) */
+ * them. They are the places a ramp is started from: a window mapping, one
+ * closing, one whose box the layout moves, the same box walk into (and out of)
+ * the infobar's cell when a window is minimized, and one whose strength changes
+ * with the focus (or with the theater mode) */
 enum animation_kind {
 	ANIMATION_OPEN,
 	ANIMATION_CLOSE,
 	ANIMATION_SLIDE,
+	ANIMATION_MINIMIZE,
 	ANIMATION_FOCUS,
 	// The launcher bar sliding in and out at its edge
 	ANIMATION_BAR,
