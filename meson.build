@@ -267,7 +267,7 @@ if test_client != ''
 		'input', 'monitor_description', 'monitor_position', 'placement',
 		'titlebar', 'titlebar_sweep', 'csd_frame', 'bar', 'infobar',
 		'infobar_space',
-		'minimize', 'idle',
+		'minimize', 'minimize_workspace', 'idle',
 		'presentation',
 		'bar_glow',
 		'bar_off_output',

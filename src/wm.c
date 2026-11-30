@@ -921,9 +921,15 @@ void workspace_switch(struct wm *wm, int index) {
 	wl_list_for_each(client, &wm->clients, link) {
 		// The windows of both workspaces stay in the scene: the ones that are
 		// leaving slide out of it, and are taken out when they are off screen
-		// (`client_animation_leave()`), not on the frame the switch happens
+		// (`client_animation_leave()`), not on the frame the switch happens.
+		// A minimized window is nobody's: the cell in the bar is its only
+		// picture until it comes back, and switching away and back is not
+		// what brings it back — `client_set_minimized()` is. Without the
+		// `!minimized` here the window is drawn again by a round trip and
+		// nothing else knows it: no bar, no input, a picture of a window
 		wlr_scene_node_set_enabled(&client->group->node,
-			client->mapped && (client->workspace == index
+			client->mapped && !client->minimized
+			&& (client->workspace == index
 				|| client->workspace == from));
 	}
 	wm->previous_workspace = from;
