@@ -93,6 +93,12 @@ jobs:
       - name: Build the wlroots fork
         working-directory: wlrain
         run: |
+          # A redirect into libdisplay-info's own tree, for a test dependency
+          # this build does not use. Meson validates it on a fresh checkout
+          # before any subproject is downloaded, and then stops on a file that
+          # only exists after that download; the dependency is not needed with
+          # the libinput backend, so the redirect goes.
+          rm -f subprojects/v4l-utils.wrap
           meson setup build \
             --wrap-mode=forcefallback \
             -Drenderers=gles2,vulkan -Dbackends=libinput -Dsession=enabled \
