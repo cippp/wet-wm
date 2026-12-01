@@ -287,6 +287,7 @@ if test_client != ''
 		'border_unfocused',
 		'frame_geometry', 'shoot', 'peek', 'background_effect_partial', 'monitor_mode', 'popup_unconstrain', 'popup_submenu',
 		'layer_input', 'popup_panel', 'popup_corner', 'text_input_focus',
+		'idle_actions',
 		'layer_notification', 'notify_dbus', 'notify_history',
 		'maximize_early', 'float_ontop',
 		'default_binds', 'shadow_options', 'send_follow', 'send_tile', 'new_window',

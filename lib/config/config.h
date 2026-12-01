@@ -286,6 +286,18 @@ enum layout {
 };
 /* How many settings the key table declares. Only the parallel `origin` array
  * below is sized by it: the table is the count, and a row is one setting. */
+
+/* How many `idle` lines a config file may have, and how long one of their
+ * commands may be (the same room a binding's has: both go through /bin/sh) */
+#define MAX_IDLE_TIMERS 8
+
+/* One `idle = <ms> <command>` line: what runs when nothing has happened for
+ * `timeout` ms, in the order the file gives them */
+struct idle_timer_config {
+	int timeout;
+	char command[BINDING_COMMAND];
+};
+
 /* The two ways a window without the focus is drawn. `NONE` is the default: the
  * key that turns either one on is the line in the file */
 enum opacity_mode {
@@ -595,6 +607,13 @@ struct config {
 	// file gives them
 	char autostart[MAX_AUTOSTART][BINDING_COMMAND];
 	int autostart_count;
+	// `idle` lines: a command each, run once when the session has been quiet
+	// for that long. No line is an idle timer at all, which is the default
+	struct idle_timer_config idle[MAX_IDLE_TIMERS];
+	int idle_count;
+	// `idle_dpms`: how long the session is quiet before the screens go dark,
+	// in ms. 0 is the screens staying on, which is the default
+	int idle_dpms;
 	// `monitor = <name> off`: the outputs that are to stay dark, one line each.
 	// The set, not a copy of the WM's: `lib/monitor` owns the names and the rules
 	struct monitor_names monitors_off;

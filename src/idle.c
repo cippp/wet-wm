@@ -1,5 +1,6 @@
 /*
- * `ext-idle-notify-v1`, and the one switch that keeps it quiet.
+ * `ext-idle-notify-v1`, `idle-inhibit-unstable-v1`, the session's own clock,
+ * and the one switch that keeps all of it quiet.
  *
  * The protocol is the compositor's to feed: a client asks for an idle
  * notification after N ms and this side calls
@@ -9,23 +10,65 @@
  * is a daemon's business: `swayidle` and the lockers talk to this global rather
  * than to a compositor that grew its own screensaver.
  *
- * The inhibitor is the switch `inhibit_idle` and the infobar's dot move. It is
+ * The clock in the config is the other half, and it is why this file is longer
+ * than a global and a callback. `idle = <ms> <command>` is a line that runs a
+ * program once, after that much quiet — a locker, a notification, anything —
+ * and `idle_dpms = <ms>` puts the panels out. Both are the *session's* answer,
+ * not a daemon's, so there is no second program with its own idea of what
+ * counts as activity: every keystroke, click and pointer move here is
+ * `idle_activity()`, and it restarts the clock and brings the panels back.
+ *
+ * What quiets the clock is `idle-inhibit-unstable-v1` — a client that says it
+ * must not go idle (a video player, a browser tab) — and the switch below,
+ * `inhibit_idle`, which is the person's own answer. Only a *visible* inhibitor
+ * counts: a minimized window is nobody's. The switch is
  * `wlr_idle_notifier_v1_set_inhibited()`, which is every notification quiet and
- * not one client's object: the person said "not now", and that is the session's
- * answer, not a program's. A screen kept awake is also a screen somebody forgets,
- * so `idle_inhibit` ms later the timer puts it out — the log says so, and the
- * dot goes back to dim.
+ * not one client's object; a screen kept awake is also a screen somebody
+ * forgets, so `idle_inhibit` ms later the timer puts it out — the log says so,
+ * and the bar's dot goes back to dim.
+ *
+ * Not here, and on purpose: nothing watches PipeWire. A player that says it is
+ * playing but never takes an inhibitor (mpv in a tty, a browser's `video` tag
+ * behind another window) does not hold the session awake. That is the one thing
+ * `mwc` did that this file does not, and it is a TODO with its arguments.
  */
 
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #include <wayland-server-core.h>
 #include <wayland-util.h>
+#include <wlr/config.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_idle_inhibit_v1.h>
 #include <wlr/types/wlr_idle_notify_v1.h>
+#include <wlr/types/wlr_layer_shell_v1.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_shell.h>
 
 #include "infobar.h"
 #include "wm.h"
+
+/* One line of the config: the timeout, and either the command it runs or the
+ * note that it is the panels going out */
+struct idle_timer {
+	struct wl_list link;
+	struct wm *wm;
+	struct wl_event_source *source;
+	int timeout;
+	char command[BINDING_COMMAND];
+	bool dpms;
+};
+
+/* A client's inhibitor, kept so that the timers can ask whether any of them is
+ * still on a surface that is drawn */
+struct idle_inhibitor {
+	struct wl_list link;
+	struct wlr_idle_inhibitor_v1 *inhibitor;
+	struct wl_listener destroy;
+};
 
 /* The timer: nothing to look at on the screen, only the switch it puts out */
 static int handle_idle_expiry(void *data) {
@@ -39,11 +82,264 @@ static int handle_idle_expiry(void *data) {
 	return 0;
 }
 
+/* Whether a surface an inhibitor was made on is on screen: its window is mapped,
+ * on the workspace on screen and not minimized, or it is a panel that is mapped.
+ * A surface from another client's tree (a popup's, say) is found by its root. */
+static bool inhibitor_surface_visible(struct wm *wm,
+		struct wlr_surface *surface) {
+	if (surface == NULL) {
+		return false;
+	}
+	struct wlr_surface *root = wlr_surface_get_root_surface(surface);
+
+	struct wlr_xdg_surface *xdg =
+		wlr_xdg_surface_try_from_wlr_surface(root);
+	if (xdg != NULL) {
+		if (xdg->toplevel == NULL) {
+			return false;
+		}
+		struct client *client;
+		wl_list_for_each(client, &wm->clients, link) {
+			if (client->toplevel == xdg->toplevel) {
+				return client_visible(wm, client);
+			}
+		}
+		return false;
+	}
+
+	struct wlr_layer_surface_v1 *layer =
+		wlr_layer_surface_v1_try_from_wlr_surface(root);
+	if (layer != NULL) {
+		struct layer_surface *known;
+		wl_list_for_each(known, &wm->layer_surfaces, link) {
+			if (known->layer_surface == layer) {
+				return known->mapped;
+			}
+		}
+		return false;
+	}
+
+	// An X11 window, which has no xdg toplevel to compare
+#if WLR_HAS_XWAYLAND
+	struct wlr_xwayland_surface *x11 =
+		wlr_xwayland_surface_try_from_wlr_surface(root);
+	if (x11 != NULL) {
+		struct client *client;
+		wl_list_for_each(client, &wm->clients, link) {
+			if (client->x11 == x11) {
+				return client_visible(wm, client);
+			}
+		}
+	}
+#endif
+	return false;
+}
+
+static bool idle_inhibitor_visible(struct wm *wm) {
+	struct idle_inhibitor *watch;
+	wl_list_for_each(watch, &wm->idle_inhibitors, link) {
+		if (inhibitor_surface_visible(wm,
+				watch->inhibitor->surface)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Whether the timers are to stay quiet: the person's switch, or a client that
+ * is drawn and asked not to go idle */
+static bool idle_quiet(struct wm *wm) {
+	return wm->idle_inhibited || idle_inhibitor_visible(wm);
+}
+
+/* A fullscreen window is somebody watching something: the panels stay on, the
+ * way they stay on for a video the client never inhibited */
+static bool fullscreen_shown(struct wm *wm) {
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->state == WINDOW_FULLSCREEN && client_visible(wm, client)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* The panels out, or back. A screen the file switched off (`monitor ... off`)
+ * is not ours to wake: it has no scene output and no place in the layout, and
+ * `monitor on` is what brings it back. */
+static void idle_dpms_set(struct wm *wm, bool dark) {
+	if (wm->idle_dark == dark) {
+		return;
+	}
+	wm->idle_dark = dark;
+
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->off) {
+			continue;
+		}
+		if (dark) {
+			struct wlr_output_state state;
+			wlr_output_state_init(&state);
+			wlr_output_state_set_enabled(&state, false);
+			if (!wlr_output_commit_state(output->wlr_output, &state)) {
+				wlr_log(WLR_ERROR, "wet: cannot put out the output %s",
+					output->wlr_output->name);
+			}
+			wlr_output_state_finish(&state);
+			output->idle_dark = true;
+			continue;
+		}
+		if (!output->idle_dark) {
+			continue;
+		}
+		output->idle_dark = false;
+		output_enable(wm, output);
+		// What the panel holds is the frame it was put out on: the whole
+		// screen is drawn again, or a client that scrolled meanwhile shows
+		// what it looked like before
+		if (output->scene_output != NULL) {
+			pixman_region32_t damage;
+			pixman_region32_init_rect(&damage, output->box.x, output->box.y,
+				(unsigned)output->box.width, (unsigned)output->box.height);
+			wlr_scene_output_damage(output->scene_output, &damage);
+			pixman_region32_fini(&damage);
+		}
+	}
+
+	wlr_log(WLR_INFO, "wet: idle: the screens are %s", dark ? "dark" : "back");
+}
+
+static int idle_timer_expire(void *data) {
+	struct idle_timer *timer = data;
+	struct wm *wm = timer->wm;
+
+	// Somebody asked for quiet: the clock starts again instead of letting go
+	// the moment the inhibitor does, which is what makes a video that ends
+	// leave the screens on until the person has been away for the whole
+	// timeout
+	if (idle_quiet(wm)) {
+		wl_event_source_timer_update(timer->source, timer->timeout);
+		return 0;
+	}
+	if (timer->dpms) {
+		if (fullscreen_shown(wm)) {
+			wl_event_source_timer_update(timer->source, timer->timeout);
+			return 0;
+		}
+		idle_dpms_set(wm, true);
+		return 0;
+	}
+	if (timer->command[0] != '\0') {
+		spawn_command(timer->command);
+	}
+	return 0;
+}
+
+/* The timers, from the config: one per line, armed as they are made. Called at
+ * startup and on a reload, and a reload that takes `idle_dpms` away brings the
+ * screens back — the file is the whole answer to what the session does when it
+ * is quiet. */
+void idle_reload(struct wm *wm) {
+	struct idle_timer *timer, *next;
+	wl_list_for_each_safe(timer, next, &wm->idle_timers, link) {
+		wl_list_remove(&timer->link);
+		wl_event_source_remove(timer->source);
+		free(timer);
+	}
+	wl_list_init(&wm->idle_timers);
+
+	for (int i = 0; i < wm->config.idle_count; i++) {
+		const struct idle_timer_config *line = &wm->config.idle[i];
+		timer = calloc(1, sizeof(*timer));
+		if (timer == NULL) {
+			continue;
+		}
+		timer->wm = wm;
+		timer->timeout = line->timeout;
+		snprintf(timer->command, sizeof(timer->command), "%s", line->command);
+		timer->source = wl_event_loop_add_timer(
+			wl_display_get_event_loop(wm->display), idle_timer_expire, timer);
+		if (timer->source == NULL) {
+			free(timer);
+			continue;
+		}
+		wl_list_insert(wm->idle_timers.prev, &timer->link);
+		wl_event_source_timer_update(timer->source, timer->timeout);
+	}
+
+	if (wm->config.idle_dpms > 0) {
+		timer = calloc(1, sizeof(*timer));
+		if (timer != NULL) {
+			timer->wm = wm;
+			timer->timeout = wm->config.idle_dpms;
+			timer->dpms = true;
+			timer->source = wl_event_loop_add_timer(
+				wl_display_get_event_loop(wm->display), idle_timer_expire,
+				timer);
+			if (timer->source == NULL) {
+				free(timer);
+			} else {
+				wl_list_insert(wm->idle_timers.prev, &timer->link);
+				wl_event_source_timer_update(timer->source, timer->timeout);
+			}
+		}
+	} else {
+		// No line, no dark screens: a reload that drops the key gives back the
+		// desktop it was hiding
+		idle_dpms_set(wm, false);
+	}
+}
+
+static void handle_inhibitor_destroy(struct wl_listener *listener, void *data) {
+	struct idle_inhibitor *watch =
+		wl_container_of(listener, watch, destroy);
+	wl_list_remove(&watch->link);
+	wl_list_remove(&watch->destroy.link);
+	free(watch);
+}
+
+/* The manager goes with the display, and wlroots asserts that nobody is left
+ * listening to it: the listener above is taken off here, before the assert */
+static void handle_inhibit_destroy(struct wl_listener *listener, void *data) {
+	struct wm *wm = wl_container_of(listener, wm, idle_inhibit_destroy);
+	wl_list_remove(&wm->idle_new_inhibitor.link);
+	wl_list_remove(&wm->idle_inhibit_destroy.link);
+}
+
+static void handle_new_inhibitor(struct wl_listener *listener, void *data) {
+	struct wm *wm = wl_container_of(listener, wm, idle_new_inhibitor);
+	struct wlr_idle_inhibitor_v1 *inhibitor = data;
+
+	struct idle_inhibitor *watch = calloc(1, sizeof(*watch));
+	if (watch == NULL) {
+		return;
+	}
+	watch->inhibitor = inhibitor;
+	watch->destroy.notify = handle_inhibitor_destroy;
+	wl_signal_add(&inhibitor->events.destroy, &watch->destroy);
+	wl_list_insert(&wm->idle_inhibitors, &watch->link);
+}
+
 bool idle_init(struct wm *wm) {
+	wl_list_init(&wm->idle_timers);
+	wl_list_init(&wm->idle_inhibitors);
+
 	wm->idle_notifier = wlr_idle_notifier_v1_create(wm->display);
 	if (wm->idle_notifier == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot create the idle notifier");
 		return false;
+	}
+	wm->idle_inhibit = wlr_idle_inhibit_v1_create(wm->display);
+	if (wm->idle_inhibit == NULL) {
+		wlr_log(WLR_ERROR, "wet: cannot create the idle inhibitor");
+	} else {
+		wm->idle_new_inhibitor.notify = handle_new_inhibitor;
+		wl_signal_add(&wm->idle_inhibit->events.new_inhibitor,
+			&wm->idle_new_inhibitor);
+		wm->idle_inhibit_destroy.notify = handle_inhibit_destroy;
+		wl_signal_add(&wm->idle_inhibit->events.destroy,
+			&wm->idle_inhibit_destroy);
 	}
 	wm->idle_timer = wl_event_loop_add_timer(
 		wl_display_get_event_loop(wm->display), handle_idle_expiry, wm);
@@ -59,6 +355,15 @@ void idle_activity(struct wm *wm) {
 		return;
 	}
 	wlr_idle_notifier_v1_notify_activity(wm->idle_notifier, wm->seat);
+
+	// The screens come back with the first thing anybody does, and every timer
+	// starts over: the same keystroke is what both a locker and the panels wait
+	// for
+	idle_dpms_set(wm, false);
+	struct idle_timer *timer;
+	wl_list_for_each(timer, &wm->idle_timers, link) {
+		wl_event_source_timer_update(timer->source, timer->timeout);
+	}
 }
 
 void idle_inhibit_toggle(struct wm *wm) {

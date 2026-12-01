@@ -347,6 +347,10 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	}
 	background_apply(wm, &next);
 	effects_refresh(wm);
+	// The session's clock is the file's too: the timers are made again here, and
+	// a file that no longer asks for `idle_dpms` gives back the screens it put
+	// out
+	idle_reload(wm);
 	// `float_ontop` decides the stack and not the box, so a reload that flips it
 	// has nothing to lay out and still has to raise the floating windows
 	restack(wm);

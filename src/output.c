@@ -699,7 +699,7 @@ static void output_description(struct wlr_output *wlr_output, char *buffer,
 /* A headless output starts disabled, and a disabled output never asks for a
  * frame: enabling it is what makes the scene render at all. The same commit
  * brings a panel back from `monitor off`, which is why it is one function. */
-static void output_enable(struct wm *wm, struct output *output) {
+void output_enable(struct wm *wm, struct output *output) {
 	struct wlr_output *wlr_output = output->wlr_output;
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);

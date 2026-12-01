@@ -121,6 +121,8 @@ enum key_type {
 	KEY_COMMAND,
 	// `notify_sound[<0|1|2>] = <name>`: the fallback sound per urgency
 	KEY_SOUND,
+	// `idle`: a timeout and the command it runs, one line each
+	KEY_IDLE,
 };
 
 struct key {
@@ -508,6 +510,15 @@ static const struct key keys[] = {
 			"slide|minimize|focus|bar>] = <ms>", true, true },
 	{ "exec", KEY_EXEC, 0, 0, 0, 0, 0, 0,
 			"exec = <command of at most 127 characters>", false, true },
+	// The session's own clock: a command after N ms without a keystroke or a
+	// click, and the screens off after N ms — the two things a person asks a
+	// daemon like `swayidle` for, without the daemon and without a second
+	// program to keep in step with the compositor's idea of activity
+	{ "idle", KEY_IDLE, 0, 0, 0, 0, 0, 0,
+			"idle = <ms 1..86400000> <command of at most 127 characters>",
+			false, true },
+	{ "idle_dpms", KEY_INT, offsetof(struct config, idle_dpms), 0, 0,
+			86400000, 0, 0, "idle_dpms = <ms 0..86400000>", false, true },
 	{ "monitor", KEY_MONITOR, 0, 0, 0, 0, 0, 0,
 			"monitor = <output name> off, or <output name|\"<description>\"> "
 			"<WxH>[@<Hz>] [scale <0.5..4>] "
@@ -649,6 +660,7 @@ void config_defaults(struct config *config) {
 		case KEY_INFO_MODULE:
 		case KEY_BIND:
 		case KEY_EXEC:
+		case KEY_IDLE:
 		case KEY_MONITOR:
 		case KEY_RULE:
 		case KEY_NAMES:
@@ -1970,6 +1982,32 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		snprintf(config->autostart[config->autostart_count++],
 				BINDING_COMMAND, "%s", value);
 		return true;
+	case KEY_IDLE: {
+		// `<ms> <command>`: the number first, because it is the part a typo
+		// is caught in, and the rest of the line is the command unquoted —
+		// `swaylock -f -c 000000` is what a person writes, not a word
+		int timeout = 0, used = 0;
+		if (sscanf(value, "%d%n", &timeout, &used) != 1
+				|| timeout < 1 || timeout > 86400000) {
+			break;
+		}
+		const char *command = value + used;
+		while (*command == ' ' || *command == '\t') {
+			command++;
+		}
+		if (*command == '\0' || strlen(command) >= BINDING_COMMAND) {
+			break;
+		}
+		if (config->idle_count == MAX_IDLE_TIMERS) {
+			snprintf(err, errlen, "more than %d idle lines", MAX_IDLE_TIMERS);
+			return false;
+		}
+		struct idle_timer_config *timer =
+			&config->idle[config->idle_count++];
+		timer->timeout = timeout;
+		snprintf(timer->command, BINDING_COMMAND, "%s", command);
+		return true;
+	}
 	case KEY_MONITOR: {
 		// `<name> off`: the panel that is on the other side of the room, and
 		// the words are the ones the channel's `monitor` takes. `on` is what a
@@ -2701,6 +2739,12 @@ void config_dump(const struct config *config,
 		case KEY_EXEC:
 			for (int e = 0; e < config->autostart_count; e++) {
 				fprintf(out, "exec = %s\n", config->autostart[e]);
+			}
+			break;
+		case KEY_IDLE:
+			for (int t = 0; t < config->idle_count; t++) {
+				fprintf(out, "idle = %d %s\n", config->idle[t].timeout,
+						config->idle[t].command);
 			}
 			break;
 		case KEY_MONITOR:

@@ -306,6 +306,20 @@ icon_size = 24
 # 0 is a switch that stays where it was put. The dot at the plate's right end
 # (after the notification badge) shows it, and `inhibit_idle` is the key.
 # idle_inhibit = 1800000
+#
+# The session's own clock, so that no daemon has to keep one: a command run once
+# after N ms without a keystroke, click or pointer move, one line each (the
+# locker, a message, anything). Any input starts every timer over. A client's
+# `zwp_idle_inhibitor_v1` (a video player) and the switch above hold them, and a
+# fullscreen window holds `idle_dpms`.
+# idle = 600000 swaylock -f -c 000000
+# idle = 900000 notify-send "still here?"
+#
+# ...and the panels out after N ms of quiet, which is the DPMS commit and not a
+# screen blanked with a black rectangle: the first keystroke asks the connector
+# for a frame again and the desktop is the one that was left. 0 is no DPMS at
+# all, which is the default.
+# idle_dpms = 660000
 
 # How many workspaces the session has, 1..9: the digits the keyboard's
 # `workspace`/`send` keys go up to, the dots the infobar draws, the wheel's row

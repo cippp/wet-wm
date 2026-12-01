@@ -180,6 +180,10 @@ struct output {
 	// and out of the scene, so nothing is drawn on it and the pointer cannot
 	// reach it, and still here — `on` puts it back in its place in the order
 	bool off;
+	// Put out by `idle_dpms` and not by the file: the panel is dark, and the
+	// scene and the layout are exactly as they were, so the first keystroke
+	// gives back the same desktop
+	bool idle_dark;
 
 	// A place a client gave the screen (wlr-output-management's `--pos`): the
 	// order places the other screens around this one instead of moving it. A
@@ -696,6 +700,20 @@ struct wm {
 	struct wlr_idle_notifier_v1 *idle_notifier;
 	struct wl_event_source *idle_timer;
 	bool idle_inhibited;
+	// `idle-inhibit-unstable-v1`: a client that says it must not go idle (a
+	// video, a browser tab). Only a *visible* one counts — a minimized window
+	// is nobody's — and it quiets the timers below like the switch above does
+	struct wlr_idle_inhibit_manager_v1 *idle_inhibit;
+	struct wl_list idle_inhibitors; // idle_inhibitor.link
+	struct wl_listener idle_new_inhibitor;
+	// wlroots asserts that nothing listens to the manager when the display goes:
+	// this is the listener that takes the other one off
+	struct wl_listener idle_inhibit_destroy;
+	// The session's own clock (`idle` and `idle_dpms` in the file): one timer
+	// per line, in the order the file gives them, and whether the screens are
+	// out because one of them fired
+	struct wl_list idle_timers; // idle_timer.link
+	bool idle_dark;
 	struct clipboard clipboard;
 	struct activation activation;
 	struct cursor_shape cursor_shape;
@@ -1415,6 +1433,9 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output);
 void handle_new_output(struct wl_listener *listener, void *data);
 // `monitor <name> off`: out of the layout and out of the scene, still here
 bool output_set_off(struct wm *wm, struct output *output, bool off);
+// The other way a screen comes back: a mode commit with the mode it has, which
+// is what a panel coming out of `monitor off` or out of `idle_dpms` needs
+void output_enable(struct wm *wm, struct output *output);
 
 /* The screens over the socket (src/output_management.c): the global, the
  * configuration a client reads, and what a client's configuration does. Publishes
@@ -1889,6 +1910,10 @@ void handle_cursor_frame(struct wl_listener *listener, void *data);
 // for an idle notification gets its clock back to zero
 bool idle_init(struct wm *wm);
 void idle_activity(struct wm *wm);
+// The file's `idle` and `idle_dpms` lines, made into timers: at startup and on
+// a reload, which is also where a screen the idle timer put out comes back if
+// the file no longer asks for it
+void idle_reload(struct wm *wm);
 // The switch the bar's dot and `inhibit_idle` both move: on keeps every idle
 // notification quiet, and it goes out by itself after `idle_inhibit` ms
 void idle_inhibit_toggle(struct wm *wm);
