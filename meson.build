@@ -20,9 +20,9 @@ wayland_server_dep = dependency('wayland-server')
 pixman_dep = dependency('pixman-1')
 xkbcommon_dep = dependency('xkbcommon')
 # Text for the WM's own messages: fcft is the rasterizer a bar in this family of
-# compositors uses, and it is the only consumer of a font here. `auto` builds it
-# when the library is there; without it the message is a log line, which is what
-# this WM had before it could draw one
+# compositors uses, and it is the only consumer of a font here. `enabled` is the
+# default; `disabled` turns the message into a log line, which is what this WM
+# had before it could draw one
 text_opt = get_option('text')
 if text_opt.disabled()
 	# declare_dependency() answers found() with true, so the option is checked
@@ -36,9 +36,9 @@ if fcft_dep.found() and not text_opt.disabled()
 	add_project_arguments('-DHAVE_FCFT', language: 'c')
 endif
 
-# Only for a backdrop from a file. `-Dwallpaper=enabled` makes the decoders
-# required, `disabled` never looks for them (so the dependencies leave the build),
-# and `auto` takes the ones that are there — the compositor builds either way, and
+# Only for a backdrop from a file. `-Dwallpaper=enabled` (the default) makes the
+# decoders required, `disabled` never looks for them (so the dependencies leave
+# the build), and `auto` takes the ones that are there — with `disabled`,
 # `background_image()` says the build cannot read the picture instead of drawing
 # nothing. The option keeps its name: it is about the picture, and nobody has to
 # relearn it
@@ -70,12 +70,11 @@ if jpeg_dep.found() and not wallpaper_opt.disabled()
 	add_project_arguments('-DHAVE_LIBJPEG', language: 'c')
 endif
 
-# The session bus, for the notifications a bar or a script sends. `auto` takes
-# libdbus-1 when it is there — the protocol library, not a daemon and not
-# libsystemd, which a session on another init does not have — and without it the
-# toast is drawn by the channel's `notify` only, which is what this WM had
-# before. Optional in the build and optional in the session: a bus that is not
-# there is a log line
+# The session bus, for the notifications a bar or a script sends. `enabled` is
+# the default and takes libdbus-1 — the protocol library, not a daemon and not
+# libsystemd, which a session on another init does not have; `disabled` leaves
+# the toast to the channel's `notify` only, which is what this WM had before.
+# Optional in the session either way: a bus that is not there is a log line
 dbus_opt = get_option('dbus')
 if dbus_opt.disabled()
 	dbus_dep = declare_dependency()
