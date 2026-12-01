@@ -1067,6 +1067,9 @@ void popup_apply_effects(struct popup_watch *watch) {
 	}
 	wlr_scene_blur_set_should_only_blur_bottom_layer(watch->blur,
 		wm->blur_cache);
+	// The corners are the windows': a square sheet of blurred backdrop under a
+	// rounded menu is a corner the client's own rounding does not cover
+	wlr_scene_blur_set_corner_radii(watch->blur, wm->corner_radii);
 	popup_update_blur(watch);
 }
 
@@ -1270,6 +1273,9 @@ void effects_refresh_frames(struct wm *wm) {
 void effects_refresh(struct wm *wm) {
 	wlr_scene_set_blur_data(wm->scene, wm->blur_passes, wm->blur_radius, 0.0f,
 		1.0f, 1.0f, 1.0f);
+	// The scene draws the popups' content, so their corners are its setting and
+	// not a walk of ours; the blur behind them is the node above
+	wlr_scene_set_popup_corner_radii(wm->scene, wm->corner_radii);
 
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
