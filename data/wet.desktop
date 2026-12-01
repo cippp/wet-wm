@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=wet
+Comment=A wlroots compositor with optional blur, shadows and animations
+Exec=wet
+Type=Application
+DesktopNames=wet

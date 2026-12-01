@@ -1,4 +1,11 @@
 option(
+	'umbrella_dir',
+	type: 'string',
+	value: '',
+	description: 'Directory of the umbrella tree (the control channel and the layer-shell XML); empty takes subprojects/umbrella, then ../umbrella',
+)
+
+option(
 	'test_client',
 	type: 'string',
 	value: '',
@@ -8,15 +15,15 @@ option(
 option(
 	'text',
 	type: 'feature',
-	value: 'auto',
-	description: 'Text for the WM own messages, through fcft (auto: use it when it is found; disabled: the message is a log line and nothing is drawn)',
+	value: 'enabled',
+	description: 'Text for the WM own messages, through fcft (enabled: install fcft-devel; disabled: the message is a log line and nothing is drawn)',
 )
 
 option(
 	'wallpaper',
 	type: 'feature',
-	value: 'auto',
-	description: 'Picture decoders for a background: libpng for .png, libjpeg-turbo for .jpg and .jpeg (auto: each is used when it is found; disabled: a colour, a checker or a gradient only, and neither library in the build)',
+	value: 'enabled',
+	description: 'Picture decoders for a background: libpng for .png, libjpeg-turbo for .jpg and .jpeg (enabled: install libpng-devel and libjpeg-turbo-devel; disabled: a colour, a checker or a gradient only, and neither library in the build)',
 )
 
 option(
@@ -29,6 +36,6 @@ option(
 option(
 	'dbus',
 	type: 'feature',
-	value: 'auto',
-	description: 'Notifications on the session bus, org.freedesktop.Notifications (auto: use libdbus-1 when it is found; disabled: the channel command is the only way in, and no libdbus-1 in the build)',
+	value: 'enabled',
+	description: 'Notifications on the session bus, org.freedesktop.Notifications (enabled: install dbus-devel; disabled: the channel command is the only way in, and no libdbus-1 in the build)',
 )

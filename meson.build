@@ -15,7 +15,7 @@ project(
 
 cc = meson.get_compiler('c')
 
-wlroots_dep = dependency('wlroots-0.21')
+wlroots_dep = dependency('wlrain-0.21')
 wayland_server_dep = dependency('wayland-server')
 pixman_dep = dependency('pixman-1')
 xkbcommon_dep = dependency('xkbcommon')
@@ -29,7 +29,8 @@ if text_opt.disabled()
 	# again below — a disabled dependency is not in the build at all
 	fcft_dep = declare_dependency()
 else
-	fcft_dep = dependency('fcft', required: text_opt.enabled())
+	fcft_dep = dependency('fcft', required: text_opt.enabled(),
+		not_found_message: 'Required for the WM own messages: install "fcft-devel", or pass "-Dtext=disabled".')
 endif
 if fcft_dep.found() and not text_opt.disabled()
 	add_project_arguments('-DHAVE_FCFT', language: 'c')
@@ -46,10 +47,12 @@ if wallpaper_opt.disabled()
 	png_dep = declare_dependency()
 	jpeg_dep = declare_dependency()
 else
-	png_dep = dependency('libpng', required: wallpaper_opt.enabled())
+	png_dep = dependency('libpng', required: wallpaper_opt.enabled(),
+		not_found_message: 'Required for a .png backdrop: install "libpng-devel", or pass "-Dwallpaper=disabled".')
 	# JPEG is decoded by libjpeg (libjpeg-turbo everywhere), but a build that
 	# only has libpng still reads the pictures it was configured with
-	jpeg_dep = dependency('libjpeg', required: wallpaper_opt.enabled())
+	jpeg_dep = dependency('libjpeg', required: wallpaper_opt.enabled(),
+		not_found_message: 'Required for a .jpg backdrop: install "libjpeg-turbo-devel", or pass "-Dwallpaper=disabled".')
 endif
 
 add_project_arguments(
@@ -77,7 +80,8 @@ dbus_opt = get_option('dbus')
 if dbus_opt.disabled()
 	dbus_dep = declare_dependency()
 else
-	dbus_dep = dependency('dbus-1', required: dbus_opt.enabled())
+	dbus_dep = dependency('dbus-1', required: dbus_opt.enabled(),
+		not_found_message: 'Required for the session bus: install "dbus-devel", or pass "-Ddbus=disabled".')
 endif
 if dbus_dep.found() and not dbus_opt.disabled()
 	add_project_arguments('-DHAVE_DBUS', language: 'c')
@@ -87,7 +91,24 @@ endif
 # lives in umbrella because that is where it was written and where its own tests
 # are; the sources are compiled here directly rather than through a subproject,
 # so the two builds cannot drift into two versions of the protocol.
-control_dir = '../umbrella/lib/control'
+#
+# The release tarball carries that tree under subprojects/umbrella, because a
+# package cannot reach the checkout beside it; `-Dumbrella_dir` is for a
+# package that keeps the two somewhere else.
+fs = import('fs')
+umbrella_opt = get_option('umbrella_dir')
+if umbrella_opt != ''
+	umbrella_dir = umbrella_opt
+elif fs.is_dir(meson.current_source_dir() / 'subprojects' / 'umbrella')
+	umbrella_dir = 'subprojects/umbrella'
+else
+	umbrella_dir = '../umbrella'
+endif
+umbrella_path = meson.current_source_dir() / umbrella_dir
+# include_directories() wants a path relative to the source directory, and
+# umbrella_dir can be an absolute -D value
+umbrella_rel = fs.relative_to(umbrella_path, meson.current_source_dir())
+control_dir = umbrella_path / 'lib/control'
 control_sources = files(
 	control_dir / 'control.c',
 )
@@ -103,7 +124,7 @@ wayland_scanner = find_program(
 	wayland_scanner_dep.get_variable('wayland_scanner'),
 	native: true,
 )
-layer_shell_xml = files('../umbrella/protocols/wlr-layer-shell-unstable-v1.xml')
+layer_shell_xml = files(umbrella_path / 'protocols/wlr-layer-shell-unstable-v1.xml')
 layer_shell_server_header = custom_target(
 	'wlr-layer-shell-server-header',
 	input: layer_shell_xml,
@@ -168,11 +189,18 @@ wet_exe = executable(
 	layer_shell_server_header,
 	control_sources,
 	include_directories: include_directories('src', 'lib', 'lib/monitor',
-		'lib/config', 'lib/background', 'lib/icon', control_dir),
+		'lib/config', 'lib/background', 'lib/icon',
+		umbrella_rel / 'lib/control'),
 	link_with: [lib_monitor, lib_config, lib_desktop],
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
 		background_dep, icon_dep, fcft_dep, dbus_dep],
+	install: true,
 )
+
+install_data('config.example',
+	install_dir: get_option('datadir') / 'wet')
+install_data('data/wet.desktop',
+	install_dir: get_option('datadir') / 'wayland-sessions')
 
 # The unit tests: no output, no client, no renderer — a compositor build without
 # `-Dtest_client` still runs these, which is the point of the split
