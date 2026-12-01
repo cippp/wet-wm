@@ -99,8 +99,11 @@ jobs:
           # Only the four libraries below are older than the fork's floors on
           # noble; their pins are what need Meson 1.4. A global
           # --wrap-mode=forcefallback would also hide the system xwayland.pc,
-          # and there is no xserver.wrap to fall back to.
+          # and there is no xserver.wrap to fall back to. The project sets
+          # wrap_mode=nodownload by default, so downloads are turned back on
+          # for the forced pins alone.
           meson setup build \
+            --wrap-mode=default \
             --force-fallback-for=wayland,wayland-protocols,libdrm,libxkbcommon,pixman \
             -Drenderers=gles2,vulkan -Dbackends=libinput -Dsession=enabled \
             -Dxcb-errors=disabled -Dexamples=false -Dtests=false \
