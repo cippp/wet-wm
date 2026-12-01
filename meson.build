@@ -3,7 +3,7 @@ project(
 	'c',
 	version: '0.1.0',
 	license: 'MIT',
-	meson_version: '>=1.0.0',
+	meson_version: '>=1.3.0',
 	default_options: [
 		# c23, like wlroots: its logging macros use __VA_OPT__, and with an
 		# older standard a wlr_log() call without arguments is a pedantic error
@@ -92,15 +92,15 @@ endif
 # are; the sources are compiled here directly rather than through a subproject,
 # so the two builds cannot drift into two versions of the protocol.
 #
-# The release tarball carries that tree under subprojects/umbrella, because a
+# The release tarball carries that tree under vendor/umbrella, because a
 # package cannot reach the checkout beside it; `-Dumbrella_dir` is for a
 # package that keeps the two somewhere else.
 fs = import('fs')
 umbrella_opt = get_option('umbrella_dir')
 if umbrella_opt != ''
 	umbrella_dir = umbrella_opt
-elif fs.is_dir(meson.current_source_dir() / 'subprojects' / 'umbrella')
-	umbrella_dir = 'subprojects/umbrella'
+elif fs.is_dir(meson.current_source_dir() / 'vendor' / 'umbrella')
+	umbrella_dir = 'vendor/umbrella'
 else
 	umbrella_dir = '../umbrella'
 endif
