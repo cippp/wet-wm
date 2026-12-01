@@ -1,5 +1,3 @@
-%global debug_package %{nil}
-
 Name:           wet-wm
 Version:        0.1.0
 Release:        1%{?dist}
@@ -35,11 +33,17 @@ and every one of them is off at 0.
 %autosetup -n %{name}-%{version}
 
 %build
-%meson
+# The tree builds with -Werror in a checkout; RPM's hardening flags add -O2, and
+# GCC 16 then warns about a couple of uninitialised paths the compiler cannot
+# follow. A distribution build does not get to choose the warning set.
+%meson -Dwerror=false
 %meson_build
 
 %install
 %meson_install
+
+%check
+%meson_test
 
 %files
 %license LICENSE
