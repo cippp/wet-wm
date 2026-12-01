@@ -96,8 +96,12 @@ jobs:
       - name: Build the wlroots fork
         working-directory: wlrain
         run: |
+          # Only the four libraries below are older than the fork's floors on
+          # noble; their pins are what need Meson 1.4. A global
+          # --wrap-mode=forcefallback would also hide the system xwayland.pc,
+          # and there is no xserver.wrap to fall back to.
           meson setup build \
-            --wrap-mode=forcefallback \
+            --force-fallback-for=wayland,wayland-protocols,libdrm,libxkbcommon,pixman \
             -Drenderers=gles2,vulkan -Dbackends=libinput -Dsession=enabled \
             -Dxcb-errors=disabled -Dexamples=false -Dtests=false \
             -Dlibdrm:intel=disabled -Dlibdrm:radeon=disabled \
