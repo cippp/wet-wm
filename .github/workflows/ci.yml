@@ -8,6 +8,10 @@ on:
 jobs:
   unit:
     runs-on: ubuntu-24.04
+    env:
+      # The WM is C23; noble's default GCC 13 does not accept -std=c23, and
+      # Meson refuses the value before the compiler ever sees it.
+      CC: gcc-14
     steps:
       # The wlroots fork and the control channel's home are private, and the
       # default GITHUB_TOKEN only reads this repository. Each dependency is
@@ -55,7 +59,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential meson ninja-build pkg-config python3 \
+            build-essential gcc-14 meson ninja-build pkg-config python3 \
             libwayland-dev wayland-protocols libpixman-1-dev libdrm-dev \
             libxkbcommon-dev libinput-dev libudev-dev libseat-dev \
             libdisplay-info-dev libliftoff-dev libegl-dev libgles-dev \
