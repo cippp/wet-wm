@@ -376,6 +376,14 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	if (output->background_tree != NULL) {
 		wlr_scene_node_destroy(&output->background_tree->node);
 	}
+	// The bar and the infobar are trees of their own, not children of the
+	// background, and a screen that is destroyed — a cable out, a resume that
+	// makes the DRM backend build its outputs again — leaves them in the scene
+	// at the place and with the content they had. The next screen draws its own
+	// over them: two plates at two widths, and a clock frozen at the time the
+	// panel went away
+	bar_output_remove(output);
+	infobar_output_remove(output);
 	wl_list_remove(&output->request_state.link);
 	if (output->retry != NULL) {
 		wl_event_source_remove(output->retry);
@@ -390,8 +398,11 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	if (wm->shutting_down) {
 		return;
 	}
-	// Whatever is left closes the gap, so the desktop still starts at 0,0
+	// Whatever is left closes the gap, so the desktop still starts at 0,0,
+	// and its bars are placed again for the box it now has: a plate centred on
+	// the box it had before the screen went away would hang off the edge
 	layout_place_outputs(wm);
+	outputs_places_refresh(wm);
 	output_management_publish(wm);
 	// The screen that went away might have been the only one drawing: a panel
 	// that is still here and was switched off comes back, or the session is left
