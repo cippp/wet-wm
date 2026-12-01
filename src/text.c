@@ -164,8 +164,10 @@ static pixman_color_t colour(uint32_t argb) {
 }
 
 /* One glyph over the buffer, at the pen: a solid fill masked by the glyph's own
- * alpha, which is also what makes a colour emoji come out as itself
- * (`is_color_glyph`: the picture is the source, not the mask) */
+ * alpha, which is also what makes a colour emoji come out as itself (the
+ * picture is the source, not the mask). The format says which it is: fcft
+ * rasterizes a mask as A8 and a colour glyph as ARGB32; asking the picture
+ * keeps this working with fcft releases before `is_color_glyph` existed. */
 static void text_draw_glyph(struct fcft_font *font, pixman_image_t *image,
 		pixman_image_t *fill, const struct fcft_glyph *glyph, int pen,
 		int top) {
@@ -174,7 +176,7 @@ static void text_draw_glyph(struct fcft_font *font, pixman_image_t *image,
 	}
 	int x = pen + glyph->x;
 	int y = top + font->ascent - glyph->y;
-	if (glyph->is_color_glyph) {
+	if (pixman_image_get_format(glyph->pix) != PIXMAN_a8) {
 		pixman_image_composite32(PIXMAN_OP_OVER, glyph->pix, NULL, image,
 			0, 0, 0, 0, x, y, glyph->width, glyph->height);
 	} else {
