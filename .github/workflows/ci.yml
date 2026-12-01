@@ -64,6 +64,11 @@ jobs:
             libfontconfig-dev libfreetype-dev libharfbuzz-dev \
             libutf8proc-dev libfcft-dev libdbus-1-dev libglib2.0-dev \
             libpng-dev libjpeg-dev \
+            xwayland libxcb1-dev libxcb-composite0-dev libxcb-dri3-dev \
+            libxcb-present-dev libxcb-render0-dev libxcb-render-util0-dev \
+            libxcb-res0-dev libxcb-shape0-dev libxcb-shm0-dev \
+            libxcb-xfixes0-dev libxcb-xinput-dev libxcb-ewmh-dev \
+            libxcb-icccm4-dev \
             python3-numpy python3-pil python3-yaml
 
       # The pinned fallbacks want Meson 1.4; the runner has 1.3.2, and a bare
@@ -75,17 +80,35 @@ jobs:
             "meson>=1.4.0"
           meson --version
 
-      # Only the renderer wet-wm is tested through here: the Vulkan half needs
-      # a device the runner does not have. Examples and the fork's own tests are
-      # not built — this job builds the library wet-wm links with.
+      # Both renderers, like the local build: the fork's fx animation code
+      # calls the Vulkan half unconditionally, so a gles2-only library does not
+      # link. The libinput backend keeps libdisplay-info out of the build —
+      # Ubuntu's 0.1.1 is below the fork's 0.2.0 floor, and its fallback's
+      # v4l-utils redirect cannot resolve on a fresh checkout. XWayland is
+      # enabled because wet-wm always links it; examples and the fork's own
+      # tests are not built.
+      #
+      # The libdrm drivers are off: the library only needs the core, and the
+      # driver halves carry warnings newer compilers reject under -Werror.
       - name: Build the wlroots fork
         working-directory: wlrain
         run: |
           meson setup build \
             --wrap-mode=forcefallback \
-            -Drenderers=gles2 -Dexamples=false -Dtests=false \
-            -Dlibdrm:intel=disabled
+            -Drenderers=gles2,vulkan -Dbackends=libinput -Dsession=enabled \
+            -Dexamples=false -Dtests=false \
+            -Dlibdrm:intel=disabled -Dlibdrm:radeon=disabled \
+            -Dlibdrm:amdgpu=disabled -Dlibdrm:nouveau=disabled \
+            -Dlibdrm:vmwgfx=disabled -Dlibdrm:tests=false
           ninja -C build
+
+      # The wayland fallback installs a wayland-scanner-uninstalled.pc with no
+      # wayland_scanner variable, and it shadows the system one; wet-wm asks for
+      # that variable. The scanner itself is the system tool either way.
+      - name: Point the scanner at the system tool
+        run: |
+          echo 'wayland_scanner=/usr/bin/wayland-scanner' \
+            >> wlrain/build/meson-uninstalled/wayland-scanner-uninstalled.pc
 
       - name: Build wet-wm
         working-directory: wet-wm
