@@ -85,6 +85,22 @@ enum titlebar {
 	TITLEBAR_NONE,
 };
 
+/* How a `rule` keeps the session's clock quiet, which is the question a video
+ * player or a game answers for itself with `zwp_idle_inhibitor_v1` and which
+ * every other client does not answer at all. `visible` is the window drawn on
+ * the workspace on screen — the same predicate a client's own inhibitor is held
+ * to, so a film behind another window is nobody's — `focus` is the window the
+ * keys go to, and `always` is the app having a window anywhere, minimized or on
+ * another workspace, which is the music player and the long build. None of the
+ * three is written on the window at map: it is a question asked when the clock
+ * would fire, because a workspace switch or a fullscreen changes the answer. */
+enum rule_inhibit {
+	RULE_INHIBIT_NONE = -1,
+	RULE_INHIBIT_VISIBLE,
+	RULE_INHIBIT_FOCUS,
+	RULE_INHIBIT_ALWAYS,
+};
+
 /* The launcher bar: the most names it can hold, and the longest name. A name is
  * the id `lib/desktop` resolves — `firefox` is `firefox.desktop` — with the
  * length it takes an id in, which is why the list is a fixed array of them */
@@ -354,6 +370,9 @@ struct rule {
 	// gets; the rest are the enum's values
 	int titlebar;
 	bool tiled_first;
+	// `inhibit_idle <visible|focus|always>`, or NONE for a rule that says
+	// nothing about the clock
+	enum rule_inhibit inhibit;
 };
 
 struct config {
@@ -711,6 +730,8 @@ bool placement_from_name(const char *name, enum placement *placement);
 const char *placement_to_name(enum placement placement);
 bool titlebar_from_name(const char *name, enum titlebar *titlebar);
 const char *titlebar_to_name(enum titlebar titlebar);
+bool rule_inhibit_from_name(const char *name, enum rule_inhibit *inhibit);
+const char *rule_inhibit_to_name(enum rule_inhibit inhibit);
 bool bar_position_from_name(const char *name, enum bar_position *position);
 const char *bar_position_to_name(enum bar_position position);
 bool frame_from_name(const char *name, enum frame_box *frame);

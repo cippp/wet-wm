@@ -526,7 +526,8 @@ static const struct key keys[] = {
 			true },
 	{ "rule", KEY_RULE, 0, 0, 0, 0, 0, 0,
 			"rule = <app_id|*> \"<title|*>\" [float|tile] "
-			"[workspace <n>] [titlebar <none|float|all>] [tiled_first]",
+			"[workspace <n>] [titlebar <none|float|all>] [tiled_first] "
+			"[inhibit_idle <visible|focus|always>]",
 			false, true },
 };
 
@@ -966,6 +967,12 @@ static const char *const titlebar_names[] = {
 	[TITLEBAR_NONE] = "none",
 };
 
+static const char *const rule_inhibit_names[] = {
+	[RULE_INHIBIT_VISIBLE] = "visible",
+	[RULE_INHIBIT_FOCUS] = "focus",
+	[RULE_INHIBIT_ALWAYS] = "always",
+};
+
 /* The edge the launcher bar stands on. `bottom` is the default because a bar
  * that appears at the pointer's edge is the one a tiling session wants: the
  * tiled windows grow downwards, and the bar is over their last row */
@@ -1087,6 +1094,27 @@ const char *titlebar_to_name(enum titlebar titlebar) {
 		return "?";
 	}
 	return titlebar_names[titlebar];
+}
+
+bool rule_inhibit_from_name(const char *name, enum rule_inhibit *inhibit) {
+	for (size_t i = 0;
+			i < sizeof(rule_inhibit_names) / sizeof(rule_inhibit_names[0]);
+			i++) {
+		if (strcmp(name, rule_inhibit_names[i]) == 0) {
+			*inhibit = (enum rule_inhibit)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *rule_inhibit_to_name(enum rule_inhibit inhibit) {
+	if (inhibit < 0
+			|| (size_t)inhibit >= sizeof(rule_inhibit_names)
+				/ sizeof(rule_inhibit_names[0])) {
+		return "?";
+	}
+	return rule_inhibit_names[inhibit];
 }
 
 bool bar_position_from_name(const char *name, enum bar_position *position) {
@@ -2124,8 +2152,8 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		// one word (an app_id has no spaces), the title is quoted because a page
 		// title is a sentence, and `*` is "anything" in either place. The
 		// actions are words too, in the order a window goes through them
-		char *tokens[8];
-		int count = rule_split((char *)value, tokens, 8);
+		char *tokens[10];
+		int count = rule_split((char *)value, tokens, 10);
 		if (count < 2) {
 			break;
 		}
@@ -2137,6 +2165,7 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			.floating = -1,
 			.workspace = 0,
 			.titlebar = -1,
+			.inhibit = RULE_INHIBIT_NONE,
 		};
 		// A rule matches a substring, not a pattern: `/a|b/` is one app_id
 		// that no window has, and a line that looks like a regular expression
@@ -2175,6 +2204,10 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 				rule.titlebar = titlebar;
 			} else if (strcmp(tokens[i], "tiled_first") == 0) {
 				rule.tiled_first = true;
+			} else if (strcmp(tokens[i], "inhibit_idle") == 0
+					&& i + 1 < count) {
+				good = rule_inhibit_from_name(tokens[++i],
+						&rule.inhibit);
 			} else {
 				good = false;
 			}
@@ -2802,6 +2835,11 @@ void config_dump(const struct config *config,
 				}
 				if (rule->tiled_first) {
 					fprintf(out, " tiled_first");
+				}
+				if (rule->inhibit != RULE_INHIBIT_NONE) {
+					fprintf(out, " inhibit_idle %s",
+							rule_inhibit_to_name(
+									rule->inhibit));
 				}
 				fprintf(out, "\n");
 			}

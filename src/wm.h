@@ -1910,6 +1910,10 @@ void handle_cursor_frame(struct wl_listener *listener, void *data);
 // for an idle notification gets its clock back to zero
 bool idle_init(struct wm *wm);
 void idle_activity(struct wm *wm);
+// Whether the session is quiet is one answer for the clock, the panels and the
+// `ext-idle-notify-v1` clients alike: called wherever it can change — a window
+// mapping, a workspace switch, a focus, a fullscreen, input. Idempotent.
+void idle_sync(struct wm *wm);
 // The file's `idle` and `idle_dpms` lines, made into timers: at startup and on
 // a reload, which is also where a screen the idle timer put out comes back if
 // the file no longer asks for it

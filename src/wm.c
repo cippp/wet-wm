@@ -78,6 +78,9 @@ static void focus_set(struct wm *wm, int id, bool raise) {
 	text_input_set_focus(wm, wm->seat->keyboard_state.focused_surface);
 	// Which window has the focus is one of the things `state` says
 	runtime_changed(wm);
+	// ...and a rule that says `inhibit_idle focus` goes with it: the session's
+	// clock is asked again now, and not when its next timer fires
+	idle_sync(wm);
 }
 
 void wm_set_focus(struct wm *wm, int id) {
@@ -2594,6 +2597,10 @@ void client_set_state(struct wm *wm, struct client *client,
 	// such step, so the state is what has nothing else to write it. The state
 	// alone: the config this window has not touched is not written again
 	runtime_state_changed(wm);
+	// A fullscreen window is the one that holds the clock on its own, and this
+	// is the only place that state changes: maximize does not, but telling the
+	// session twice for one of the two costs a comparison
+	idle_sync(wm);
 	if (wm->wm_mode) {
 		wlr_log(WLR_DEBUG, "wet: client %d state %d", client->id,
 			(int)state);
@@ -2631,6 +2638,10 @@ void arrange(struct wm *wm) {
 	// window: `state` is written here because this is where a layout change, a
 	// new window and a workspace switch all arrive
 	runtime_changed(wm);
+	// A workspace switch, a window that maps or is minimized: every one of them
+	// can change which app a rule keeps the session awake for, and this is where
+	// they all arrive (see rule_inhibits())
+	idle_sync(wm);
 	// Which windows are floating, and which workspace they are on, decides the
 	// stack and not the box, so it is settled before the boxes are handed out
 	restack(wm);		if (workspace->layout == LAYOUT_FLOAT) {

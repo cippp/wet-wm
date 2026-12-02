@@ -15,15 +15,23 @@ This one is the other half: the compositor's own clock, the one that makes
   dark under a keystroke;
 * a client with an inhibitor holds both of them, and only while it is drawn —
   `zwp_idle_inhibitor_v1` is the video player's answer, and the `inhibit_idle`
-  switch is the person's.
+  switch is the person's;
+* a `rule` that says `inhibit_idle <visible|focus|always>` is the file's answer
+  for the client that asks for nothing (mpv under another window, a game):
+  `visible` holds while the window is drawn and lets go when it leaves the
+  workspace, `always` holds from another workspace, and `focus` only while the
+  keys go there. Unlike `float`, this one is asked again on every change — a
+  workspace switch or a focus is what makes the same window stop counting.
 
-The three cases run in three compositors, because each one's point is what
+The cases run in their own compositors, because each one's point is what
 happens *after* a timeout and they would otherwise share a clock.
 
-The mutation this is for: `idle_reload()` never called from the config apply
-(no timer at all, and the file's clock is a comment), and the activity path not
+The mutations this is for: `idle_reload()` never called from the config apply
+(no timer at all, and the file's clock is a comment), the activity path not
 restarting the timers (the command fires on the old period, the panels come back
-and go dark again on schedule).
+and go dark again on schedule), and `rule_inhibits()` reading the rule once at
+map instead of when the clock asks (`visible` holds a window that left the
+workspace, `focus` holds one that lost it).
 """
 
 import os
@@ -153,8 +161,85 @@ def main():
         wait_for(lambda: dpms(compositor, output) == "off",
                  "the screens to go dark after the switch went out")
 
+    # 4. `rule ... inhibit_idle visible`: the file's answer for a client that
+    # asks for nothing. It holds while the window is drawn and lets go when the
+    # window leaves the workspace — the window itself never does anything
+    directory = tempfile.mkdtemp()
+    settings(directory, "idle_dpms = %d\n"
+             "rule = umbrella-toplevel \"*\" inhibit_idle visible\n" % DPMS_MS)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        output = compositor.outputs()[0]
+        compositor.ok("spawn_client %s --size 200x150 --color ff0000" % CLIENT)
+        compositor.ok("wait_mapped 1")
+        time.sleep(2 * DPMS_MS / 1000.0)
+        if dpms(compositor, output) != "on":
+            raise fx.ScenarioError("the screens went dark under a `visible`"
+                                   " rule")
+
+        # The window is off the screen and the rule is not: the next timeout
+        # finds nothing to watch
+        compositor.ok("workspace 2")
+        wait_for(lambda: dpms(compositor, output) == "off",
+                 "the screens to go dark once the window left the workspace")
+
+        # ...and back, with an input to wake the panels: the rule is asked again
+        # and holds them for a whole period, which a rule remembered from the
+        # map would not
+        compositor.ok("workspace 1")
+        compositor.ok("pointer_press 400 500 left")
+        compositor.ok("pointer_release left")
+        time.sleep(2 * DPMS_MS / 1000.0)
+        if dpms(compositor, output) != "on":
+            raise fx.ScenarioError("the screens went dark with the window back")
+
+    # 5. `always`: the app holds the session awake from anywhere, minimized or
+    # on another workspace — the music player and the long build
+    directory = tempfile.mkdtemp()
+    settings(directory, "idle_dpms = %d\n"
+             "rule = umbrella-toplevel \"*\" inhibit_idle always\n" % DPMS_MS)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        output = compositor.outputs()[0]
+        compositor.ok("spawn_client %s --size 200x150 --color ff0000" % CLIENT)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("workspace 2")
+        time.sleep(2 * DPMS_MS / 1000.0)
+        if dpms(compositor, output) != "on":
+            raise fx.ScenarioError("the screens went dark under an `always`"
+                                   " rule with the window on another workspace")
+
+    # 6. `focus`: only while the keys go to it, which is the window that lost
+    # the focus letting go without moving anywhere
+    directory = tempfile.mkdtemp()
+    settings(directory, "idle_dpms = %d\n"
+             "rule = umbrella-toplevel \"second\" inhibit_idle focus\n"
+             % DPMS_MS)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        output = compositor.outputs()[0]
+        compositor.ok("spawn_client %s --size 200x150 --color ff0000 "
+                      "--title first" % CLIENT)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("spawn_client %s --size 200x150 --color 00ff00 "
+                      "--title second" % CLIENT)
+        compositor.ok("wait_mapped 2")
+        # The new window has the focus, so the rule holds
+        time.sleep(2 * DPMS_MS / 1000.0)
+        if dpms(compositor, output) != "on":
+            raise fx.ScenarioError("the screens went dark under a `focus` rule"
+                                   " on the window that has the focus")
+        compositor.ok("focus 1")
+        wait_for(lambda: dpms(compositor, output) == "off",
+                 "the screens to go dark after the focus left the rule's"
+                 " window")
+        # Back, and an input to wake the panels: the rule holds again
+        compositor.ok("focus 2")
+        compositor.ok("pointer_press 400 500 left")
+        compositor.ok("pointer_release left")
+        time.sleep(2 * DPMS_MS / 1000.0)
+        if dpms(compositor, output) != "on":
+            raise fx.ScenarioError("the screens went dark with the focus back")
+
     print("idle: the command runs, the panels go dark and come back on input,"
-          " a client inhibitor and the switch hold both")
+          " a client inhibitor, the switch and a rule hold both")
 
 
 if __name__ == "__main__":

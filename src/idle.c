@@ -27,10 +27,21 @@
  * forgets, so `idle_inhibit` ms later the timer puts it out — the log says so,
  * and the bar's dot goes back to dim.
  *
- * Not here, and on purpose: nothing watches PipeWire. A player that says it is
- * playing but never takes an inhibitor (mpv in a tty, a browser's `video` tag
- * behind another window) does not hold the session awake. That is the one thing
- * `mwc` did that this file does not, and it is a TODO with its arguments.
+ * Between the two is the client that asks for nothing: mpv under another
+ * window, a game, a `<video>` in a tab. `rule = <app_id> "<title>" inhibit_idle
+ * <visible|focus|always>` is the file's answer for it, and unlike every other
+ * rule it is not applied once at map — see `rule_inhibits()`: which window is
+ * drawn, focused or fullscreen is what makes it true, and that changes without
+ * the window doing anything. The three answers are OR-ed; the switch is a
+ * fourth and still the person's, adding `idle_inhibit` ms on top of them.
+ *
+ * Not here, and on purpose: nothing watches PipeWire. `mwc` asked the sound
+ * server whether anything was playing and held the panel on that answer; the
+ * rule above is the same wish said as intent instead of deduced, so the TODO
+ * that argued about audio (`TODO.md`, §6) was closed by the rule and not by a
+ * listener. The one case left over is audio with no window of the app at all —
+ * a player sent to another workspace and minimized — and `sway-audio-idle-
+ * inhibit` in `exec` is the small answer for it.
  */
 
 #include <stdlib.h>
@@ -146,22 +157,88 @@ static bool idle_inhibitor_visible(struct wm *wm) {
 	return false;
 }
 
-/* Whether the timers are to stay quiet: the person's switch, or a client that
- * is drawn and asked not to go idle */
-static bool idle_quiet(struct wm *wm) {
-	return wm->idle_inhibited || idle_inhibitor_visible(wm);
-}
+/* Whether a rule says this window's app is to keep the session awake as the
+ * window is now. Unlike `float` and `workspace`, this is not a property written
+ * on the client at map: the workspace on screen, the focus and a fullscreen all
+ * change the answer, so the lines are read here, at the moment the clock would
+ * otherwise make its own. A handful of windows and at most MAX_RULES lines is
+ * nothing next to a timer that fires twice an hour. */
+static bool rule_inhibits(struct wm *wm, struct client *client) {
+	if (!client->mapped) {
+		return false;
+	}
+	const char *app_id = client_app_id(client);
+	const char *title = client_title(client);
 
-/* A fullscreen window is somebody watching something: the panels stay on, the
- * way they stay on for a video the client never inhibited */
-static bool fullscreen_shown(struct wm *wm) {
-	struct client *client;
-	wl_list_for_each(client, &wm->clients, link) {
-		if (client->state == WINDOW_FULLSCREEN && client_visible(wm, client)) {
+	for (int i = 0; i < wm->rules_count; i++) {
+		const struct rule *rule = &wm->rules[i];
+		if (rule->inhibit == RULE_INHIBIT_NONE) {
+			continue;
+		}
+		if (rule->app_id[0] != '\0'
+				&& strstr(app_id, rule->app_id) == NULL) {
+			continue;
+		}
+		if (rule->title[0] != '\0'
+				&& strstr(title, rule->title) == NULL) {
+			continue;
+		}
+		switch (rule->inhibit) {
+		case RULE_INHIBIT_NONE:
+			break;
+		case RULE_INHIBIT_VISIBLE:
+			if (client_visible(wm, client)) {
+				return true;
+			}
+			break;
+		case RULE_INHIBIT_FOCUS:
+			if (wm->focused == client->id) {
+				return true;
+			}
+			break;
+		case RULE_INHIBIT_ALWAYS:
+			// Mapped is all it takes: a music player on another workspace
+			// and a window minimized into the bar are the case the mode is
+			// for, and the only one of the three a person can forget
 			return true;
 		}
 	}
 	return false;
+}
+
+/* Whether the timers are to stay quiet: the person's switch, a client that is
+ * drawn and asked not to go idle, a fullscreen window (somebody watching
+ * something, which is what a film is even when its client never asked), or a
+ * rule that says so for an app. The rules are OR-ed and not "the last one
+ * wins" like `float` and `workspace`: this is a question with more than one
+ * answer that can be true at once. */
+static bool idle_quiet(struct wm *wm) {
+	if (wm->idle_inhibited || idle_inhibitor_visible(wm)) {
+		return true;
+	}
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->state == WINDOW_FULLSCREEN
+				&& client_visible(wm, client)) {
+			return true;
+		}
+		if (rule_inhibits(wm, client)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* The one answer, for both things that ask it: the session's own timers below
+ * and the `ext-idle-notify-v1` clients (a locker, a daemon). `set_inhibited()`
+ * is idempotent, so this is safe wherever the answer can change — a window
+ * mapping, a workspace switch, a focus, a fullscreen, input — and the reset of
+ * the clients' timers happens only on a real change. */
+void idle_sync(struct wm *wm) {
+	if (wm->idle_notifier == NULL) {
+		return;
+	}
+	wlr_idle_notifier_v1_set_inhibited(wm->idle_notifier, idle_quiet(wm));
 }
 
 /* The panels out, or back. A screen the file switched off (`monitor ... off`)
@@ -223,10 +300,6 @@ static int idle_timer_expire(void *data) {
 		return 0;
 	}
 	if (timer->dpms) {
-		if (fullscreen_shown(wm)) {
-			wl_event_source_timer_update(timer->source, timer->timeout);
-			return 0;
-		}
 		idle_dpms_set(wm, true);
 		return 0;
 	}
@@ -289,6 +362,9 @@ void idle_reload(struct wm *wm) {
 		// desktop it was hiding
 		idle_dpms_set(wm, false);
 	}
+	// The rules were copied into the WM before this ran, so a file that added
+	// or dropped an `inhibit_idle` line is the answer from here on
+	idle_sync(wm);
 }
 
 static void handle_inhibitor_destroy(struct wl_listener *listener, void *data) {
@@ -364,6 +440,7 @@ void idle_activity(struct wm *wm) {
 	wl_list_for_each(timer, &wm->idle_timers, link) {
 		wl_event_source_timer_update(timer->source, timer->timeout);
 	}
+	idle_sync(wm);
 }
 
 void idle_inhibit_toggle(struct wm *wm) {
@@ -378,7 +455,10 @@ void idle_inhibit_set(struct wm *wm, bool on) {
 		return;
 	}
 	wm->idle_inhibited = on;
-	wlr_idle_notifier_v1_set_inhibited(wm->idle_notifier, on);
+	// The switch is one of the answers `idle_sync()` OR-s together: the rules
+	// and a client's own inhibitor are the others, and the switch does not
+	// take them away — it adds `idle_inhibit` ms on top of them
+	idle_sync(wm);
 	// The clock only runs while the switch is on, and a file that asks for 0 is
 	// a switch that stays where it was put
 	int timeout = wm->config.idle_inhibit;

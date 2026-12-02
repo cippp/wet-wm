@@ -309,9 +309,12 @@ icon_size = 24
 #
 # The session's own clock, so that no daemon has to keep one: a command run once
 # after N ms without a keystroke, click or pointer move, one line each (the
-# locker, a message, anything). Any input starts every timer over. A client's
-# `zwp_idle_inhibitor_v1` (a video player) and the switch above hold them, and a
-# fullscreen window holds `idle_dpms`.
+# locker, a message, anything). Any input starts every timer over. What holds
+# both of them: a client's `zwp_idle_inhibitor_v1` (a video player) while its
+# window is drawn, the switch above, a fullscreen window (somebody watching
+# something, even when its client never asked), and a rule with `inhibit_idle`
+# (see below). All of them are the same answer, and a client that listens to
+# `ext-idle-notify-v1` (a locker, a daemon) is told the same thing.
 # idle = 600000 swaylock -f -c 000000
 # idle = 900000 notify-send "still here?"
 #
@@ -673,10 +676,26 @@ shot_dir = ~/Pictures
 # window that matches takes the layout and every later one floats, and the place
 # comes free again when that window closes. It is a float answer of its own, so
 # it cannot share a line with `float` or `tile`.
+#
+# `inhibit_idle <visible|focus|always>` is the app's answer to the session's
+# clock, for the client that asks for nothing: mpv under another window, a game,
+# a `<video>` in a tab. `visible` holds while the window is drawn on the
+# workspace on screen — the same test a client's own inhibitor is held to, so a
+# film behind another window is nobody's — `focus` only while the keys go to it,
+# and `always` as long as the app has a window anywhere, minimized or on another
+# workspace, which is the music player and the long build (`always` is also the
+# only one a person can forget). The three are OR-ed and not "the last one wins":
+# more than one of them can be true, and each line that is true keeps the session
+# awake. Unlike the rest of a rule, this one is not applied at map: a workspace
+# switch, a focus and a fullscreen change the answer, and the clock asks again.
+# The `inhibit_idle` switch (the bar's dot and the key) is still above all of
+# them: it adds `idle_inhibit` ms on top, and does not take a rule away.
 # rule = firefox "Private Browsing" workspace 4
 # rule = firefox "Developer Tools" float titlebar none
 # rule = firefox * tiled_first
 # rule = mpv * float
+# rule = mpv * inhibit_idle visible
+# rule = spotify * inhibit_idle always
 
 # Programs that start with the compositor, one per line, in this order. They run
 # once, when the compositor's socket exists; `reload` reads the lines again but
