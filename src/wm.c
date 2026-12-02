@@ -416,14 +416,117 @@ static void start_drag(struct wm *wm, struct client *client, struct wlr_box geo,
 		button);
 }
 
+/* Whether the layout is drawing this window in a tile right now: mapped, on the
+ * workspace on screen, not minimized, not waiting for a title, not a float of
+ * its own, and on a workspace that is not laid out floating — where every window
+ * is one whether its own flag says so or not. The two drags that belong to the
+ * layout — the reorder and the split — are asked of this and not of the window's
+ * flags alone. */
+static bool tile_normal(struct wm *wm, struct client *client) {
+	return client->mapped && !client->floating && !client->rules_wait
+		&& client->state == WINDOW_NORMAL && client_visible(wm, client)
+		&& wm->workspaces[client->workspace - 1].layout != LAYOUT_FLOAT;
+}
+
+/* Whether the drag being started is a floating window's: the file's
+ * `drag_float_mod` held with `mod`. It is the one gesture that takes a window
+ * out of the layout; without it a drag on a tile is the layout's own. */
+static bool float_drag_held(struct wm *wm) {
+	uint32_t want = wm->drag_float_mod;
+	return want != 0 && (wm->held_mods & want) == want;
+}
+
+/* The tiled window whose box holds the point: the layout's own geometry and not
+ * a hit test of the scene, because by the time this is asked the dragged window
+ * is a float sitting under the pointer — the scene would answer with the window
+ * being dropped and never with the tile it is dropped on. */
+static struct client *tile_at(struct wm *wm, struct output *output, double lx,
+		double ly, struct wlr_box *geo) {
+	struct client *found = NULL;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!tile_normal(wm, client)
+				|| output_of_client(wm, client) != output) {
+			continue;
+		}
+		// The box the layout gave it, and not the surface's: the press
+		// rearranged the tiles, and a client that has not acked its new size
+		// yet still has the old one in the buffer
+		struct wlr_box box = drawn_box(client);
+		if (box.width <= 0 || box.height <= 0
+				|| lx < box.x || lx >= box.x + box.width
+				|| ly < box.y || ly >= box.y + box.height) {
+			continue;
+		}
+		// The last one in the list is the one drawn on top of the others
+		found = client;
+		*geo = box;
+	}
+	return found;
+}
+
+/* The end of a drag that reordered the tiles: the window is the layout's again,
+ * in the place the pointer was let go of. The tiled window under the pointer is
+ * the neighbour it goes before or after — by the half of its box the pointer is
+ * in, which for a tile or a deck is the half above or below — and with nothing
+ * under it the window takes a free place in the master column when there is one
+ * and goes to the end of the list otherwise. That is `mwc`'s rule, and it is the
+ * one a drop needs: a press already made the layout take the room, so a release
+ * that did nothing would look like the layout opening the hole for nothing.
+ *
+ * The list *is* the layout's order — `tile` hands the first `nmaster` windows
+ * the master column — so inserting before a window is taking its place, in every
+ * layout at once and with nothing per-layout to write. */
+static void reorder_finish(struct wm *wm, struct client *client) {
+	if (client == NULL || !client->mapped) {
+		return;
+	}
+	struct wlr_box geo = {0};
+	struct output *output = place_output(wm, client);
+	struct client *under = tile_at(wm, output, wm->pointer_x, wm->pointer_y,
+		&geo);
+
+	// The layout's again before the list is read: what is tiled is what the
+	// counts below ask, and this window is a float for as long as the drag
+	// lasts
+	client->floating = false;
+	client->snapped = false;
+	client_set_tiled(client, true);
+
+	if (under != NULL) {
+		bool before = wm->pointer_y < geo.y + geo.height / 2;
+		wl_list_remove(&client->link);
+		wl_list_insert(before ? under->link.prev : &under->link,
+			&client->link);
+	} else {
+		int tiled = 0;
+		struct client *other;
+		wl_list_for_each(other, &wm->clients, link) {
+			if (other != client && tile_normal(wm, other)
+					&& output_of_client(wm, other) == output) {
+				tiled++;
+			}
+		}
+		wl_list_remove(&client->link);
+		if (tiled < current_workspace(wm)->nmaster) {
+			// The head of the list is the master column, and a place there
+			// is what a window dropped on nothing takes
+			wl_list_insert(&wm->clients, &client->link);
+		} else {
+			wl_list_insert(wm->clients.prev, &client->link);
+		}
+	}
+	arrange(wm);
+	client_apply_effects(client);
+}
+
 /* Whether a window is one `alt` and the right button moves the split of: a
  * tiled window in a layout that has a line to move. `tile` and `deck` draw the
  * master column at `mfact` and the rest beside it; `grid` and `monocle` have no
  * such line, so a press on their windows leaves them where the layout put them
  * rather than taking them out of it, which is the surprise this answers */
 static bool split_draggable(struct wm *wm, struct client *client) {
-	if (client->floating || client->rules_wait || !client->mapped
-			|| client->state != WINDOW_NORMAL || !client_visible(wm, client)) {
+	if (!tile_normal(wm, client)) {
 		return false;
 	}
 	enum layout layout = current_workspace(wm)->layout;
@@ -464,13 +567,27 @@ void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
 	if (client == NULL || geo.width <= 0 || geo.height <= 0) {
 		return;
 	}
-	// A tiled window is resized by the layout, not by its own edges: the press
-	// asks for the split, and the window stays in its tile
-	if (mode == CURSOR_RESIZE && split_draggable(wm, client)) {
-		wm->grabbed = client;
-		wm->cursor_mode = CURSOR_MFACT;
-		wlr_log(WLR_DEBUG, "wet: client %d moving the split (%u)",
-			client->id, button);
+	wm->reorder = false;
+	// A tiled window is the layout's: `mod` on its own reorders the tiles, or
+	// moves the split, and only `drag_float_mod` held with it takes the window
+	// out as a float — which is the picture the other two are not
+	if (!float_drag_held(wm) && tile_normal(wm, client)) {
+		// A tiled window is resized by the layout, not by its own edges: the
+		// press asks for the split, and the window stays in its tile
+		if (mode == CURSOR_RESIZE) {
+			if (split_draggable(wm, client)) {
+				wm->grabbed = client;
+				wm->cursor_mode = CURSOR_MFACT;
+				wlr_log(WLR_DEBUG, "wet: client %d moving the split"
+					" (%u)", client->id, button);
+			}
+			return;
+		}
+		// The layout's own drag: the window is lifted out for the length of
+		// it, the same picture a float drag has, and the release puts it back
+		// into the tiling order where it was dropped
+		wm->reorder = true;
+		start_drag(wm, client, geo, mode, button, false, false);
 		return;
 	}
 	bool left = mode == CURSOR_RESIZE
@@ -590,16 +707,24 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		wm->pointer_x, wm->pointer_y, wm->pointer_client);
 	if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
 		if (wm->cursor_mode != CURSOR_PASSTHROUGH) {
-			// Where a move ends is where a snap can happen; a resize keeps the
-			// edges the drag gave it
+			// Where a move ends is where a snap can happen, or where a tile
+			// goes back into the layout; a resize keeps the edges the drag
+			// gave it
 			if (wm->cursor_mode == CURSOR_MOVE) {
-				snap_finish(wm, wm->grabbed);
+				if (wm->reorder) {
+					reorder_finish(wm, wm->grabbed);
+				} else {
+					snap_finish(wm, wm->grabbed);
+				}
 			}
+			wm->reorder = false;
 			wm->cursor_mode = CURSOR_PASSTHROUGH;
 			wm->grabbed = NULL;
 			return;
 		}
-	} else if (wm->mod_held) {
+	} else if (wm->mod_held || float_drag_held(wm)) {
+		// One branch for both chords: `begin_drag()` is what says which gesture
+		// the window is on the other side of
 		if (button == BTN_LEFT) {
 			begin_drag(wm, CURSOR_MOVE, button);
 			return;
@@ -746,6 +871,7 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 	struct client *client = wm->grabbed;
 	if (client == NULL || client->group == NULL) {
 		wm->cursor_mode = CURSOR_PASSTHROUGH;
+		wm->reorder = false;
 		return;
 	}
 	// The split a tiled window was resized with: the line follows the pointer,
@@ -1454,6 +1580,7 @@ void handle_keyboard_modifiers(struct wl_listener *listener,
 	// a file that asked for `alt+ctrl` gets a drag only with both held
 	const uint32_t held = keyboard->wlr_keyboard->modifiers.depressed
 		& KEYBINDING_MODIFIERS;
+	keyboard->wm->held_mods = held;
 	const uint32_t wanted = keyboard->wm->mod_key;
 	keyboard->wm->mod_held = wanted != 0 && (held & wanted) == wanted;
 	wlr_seat_set_keyboard(keyboard->wm->seat, keyboard->wlr_keyboard);

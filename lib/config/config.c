@@ -385,6 +385,13 @@ static const struct key keys[] = {
 	{ "mod", KEY_MODIFIERS, offsetof(struct config, mod_key), 0, 0, 0,
 			WLR_MODIFIER_LOGO, 0,
 			"mod = <super|alt|ctrl|shift>, one or more", false, true },
+	// The other drag, a chord of its own: this one moves or resizes a floating
+	// window (and takes a tile out of the layout). No line is `mod` and Shift,
+	// which is what keeps the two apart without a file having to say so
+	{ "drag_float_mod", KEY_MODIFIERS,
+			offsetof(struct config, drag_float_mod), 0, 0, 0, 0, 0,
+			"drag_float_mod = <super|alt|ctrl|shift>, one or more; no line is "
+			"`mod` and Shift", false, true },
 	{ "bind", KEY_BIND, 0, 0, 0, 0, 0, 0, "bind[<chord>] = <action>", false,
 			true },
 	// The compiled keys are what a file that says nothing about keys gets. A
@@ -554,6 +561,18 @@ int config_key_line(const struct config *config, const char *name) {
 		return 0;
 	}
 	return config->origin.line[key_index(key)];
+}
+
+/* The one value that is not a literal: a file with no `drag_float_mod` gets
+ * `mod` and Shift, so that the two drags stay two wherever `mod` moves to. It
+ * is written into the config and not resolved where the config is used,
+ * because the dump writes the config back: a key written as nothing is a file
+ * it could not be read from again. Read after the last line, so `mod` has
+ * arrived. */
+static void config_resolve(struct config *config) {
+	if (config->drag_float_mod == 0) {
+		config->drag_float_mod = config->mod_key | WLR_MODIFIER_SHIFT;
+	}
 }
 
 void config_defaults(struct config *config) {
@@ -743,6 +762,10 @@ void config_defaults(struct config *config) {
 			.action = BIND_SEND, .arg = i,
 		};
 	}
+
+	// The chord that is not in the table: `mod` and Shift, which is the pair
+	// that leaves the layout's drag on `mod` alone
+	config_resolve(config);
 }
 
 /* A key's name to its keysym, the same names `key` takes: a letter, a digit,
@@ -2348,13 +2371,22 @@ bool config_parse(const char *path, struct config *config, char *err,
 	}
 	config->origin_files = 0;
 	config_file_slot(config, resolved);
-	return conf_parse_file(path, config_entry_apply, &state, err, errlen);
+	if (!conf_parse_file(path, config_entry_apply, &state, err, errlen)) {
+		return false;
+	}
+	config_resolve(config);
+	return true;
 }
 
 bool config_parse_text(const char *text, struct config *config, char *err,
 		size_t errlen, struct warnings *warnings) {
 	struct parse_state state = { .config = config, .warnings = warnings };
-	return conf_parse_text(text, false, config_entry_apply, &state, err, errlen);
+	if (!conf_parse_text(text, false, config_entry_apply, &state, err,
+			errlen)) {
+		return false;
+	}
+	config_resolve(config);
+	return true;
 }
 
 void config_location_get(struct config_location *location) {
@@ -2384,17 +2416,23 @@ bool config_parse_location(const struct config_location *location,
 		struct warnings *warnings) {
 	if (location->text[0] == '\0') {
 		// Nothing to read is the defaults, not an error
+		config_resolve(config);
 		return true;
 	}
 	if (location->inline_text) {
 		// `WET_CONFIG` on one line: a `;` ends an entry, which is the whole
 		// difference from the file form
 		struct parse_state state = { .config = config, .warnings = warnings };
-		return conf_parse_text(location->text, true, config_entry_apply,
-				&state, err, errlen);
+		if (!conf_parse_text(location->text, true, config_entry_apply, &state,
+				err, errlen)) {
+			return false;
+		}
+		config_resolve(config);
+		return true;
 	}
 	// A file that is not there is the defaults, not an error
 	if (access(location->text, R_OK) != 0) {
+		config_resolve(config);
 		return true;
 	}
 	return config_parse(location->text, config, err, errlen, warnings);

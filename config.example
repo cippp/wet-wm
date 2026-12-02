@@ -499,7 +499,21 @@ workspace 3 = chat
 # drag is gated on. Super unless this line moves it, and the defaults move with
 # it — a file that says `mod = alt` does not also have to re-write the digits.
 # It never changes a binding this file names: those are literal.
+#
+# `mod` alone is the layout's drag: the left button on a tile reorders the tiles
+# (the window is lifted out for the length of the drag and put back into the
+# tiling order where the pointer is — before or after the tile under it or, let
+# go over nothing, into a free place in the master column and the end of the list
+# when there is none), and the right button moves the split of `tile` and `deck`
+# and does nothing in `grid` and `monocle`, where there is no line to move.
+# `drag_float_mod` is the other drag, a chord of its own: the left button moves
+# the window, the right one resizes it, a tile leaves the layout on the press,
+# and a release near an edge snaps it. No line for it is `mod` and Shift — the
+# pair that keeps the two gestures apart wherever `mod` moves to — and a chord
+# that has every key of `mod` in it makes one gesture of the two, which the log
+# says when it reads it.
 mod = super
+# drag_float_mod = super
 
 # The pointer's theme and its size. No line is the theme the system has
 # (`XCURSOR_THEME`), and 24 px is the default.

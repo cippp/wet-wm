@@ -90,8 +90,8 @@ def main():
                     "the window on the first screen", want=RED)
 
         # Dragged onto the second screen and let go next to its left edge
-        compositor.ok("pointer_press %d %d left super" % (WIDTH // 2,
-                                                          HEIGHT // 2))
+        compositor.ok("pointer_press %d %d left super shift" % (WIDTH // 2,
+                                                              HEIGHT // 2))
         compositor.ok("pointer_motion %d 300" % (WIDTH // 2 + 100))
         compositor.ok("pointer_motion %d 300" % (WIDTH + SNAP // 2))
         compositor.ok("pointer_release left")

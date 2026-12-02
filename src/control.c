@@ -413,22 +413,30 @@ void cmd_pointer_press(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
 
-	if (argc < 4 || argc > 6) {
+	if (argc < 4 || argc > 8) {
 		control_reply_err(control, argv[0],
-			"usage: %s <x> <y> <left|right|button> [super] [commit]" ,
-			argv[0]);
+			"usage: %s <x> <y> <left|right|button> [super|alt|ctrl|shift...]"
+			" [commit]", argv[0]);
 		return;
 	}
 	int lx = atoi(argv[1]), ly = atoi(argv[2]);
 	uint32_t button = parse_button(argv[3]);
-	// `super` is the word the scenarios were written with; it means the WM's
-	// modifier, which is Super unless the config's `mod` moved it. `commit`
-	// answers at the frame the click produced, armed before the click: see
-	// commit_wait_arm()
-	bool mod = false, commit = false;
+	// The words are the keys they name, and which of them is the WM's modifier
+	// is the config's `mod`: `super` is Super, which is also the default `mod`,
+	// but a file that moved it to `alt` wants `alt` held for `mod`'s drag and
+	// `super` for the other one. `commit` answers at the frame the click
+	// produced, armed before the click: see commit_wait_arm()
+	bool commit = false;
+	uint32_t mods = 0;
 	for (int i = 4; i < argc; i++) {
 		if (strcmp(argv[i], "super") == 0) {
-			mod = true;
+			mods |= WLR_MODIFIER_LOGO;
+		} else if (strcmp(argv[i], "alt") == 0) {
+			mods |= WLR_MODIFIER_ALT;
+		} else if (strcmp(argv[i], "ctrl") == 0) {
+			mods |= WLR_MODIFIER_CTRL;
+		} else if (strcmp(argv[i], "shift") == 0) {
+			mods |= WLR_MODIFIER_SHIFT;
 		} else if (strcmp(argv[i], "commit") == 0) {
 			commit = true;
 		} else {
@@ -458,9 +466,12 @@ void cmd_pointer_press(struct control *control, int argc, char **argv,
 	}
 
 	bool held = wm->mod_held;
-	wm->mod_held = mod;
+	uint32_t held_mods = wm->held_mods;
+	wm->mod_held = wm->mod_key != 0 && (mods & wm->mod_key) == wm->mod_key;
+	wm->held_mods = mods;
 	pointer_button(wm, 0, button, WL_POINTER_BUTTON_STATE_PRESSED);
 	wm->mod_held = held;
+	wm->held_mods = held_mods;
 	if (!commit) {
 		control_reply_ok(control, argv[0]);
 	}

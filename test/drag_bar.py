@@ -73,7 +73,7 @@ def main():
 
         # The press takes the master out of the layout, and the motion drags it
         # down: the bar is above the box the drag gives it
-        compositor.ok("pointer_press 200 300 left super")
+        compositor.ok("pointer_press 200 300 left super shift")
         compositor.ok("pointer_motion 200 %d" % (300 + DRAGGED_Y))
         compositor.ok("settle")
         frame = compositor.dump("-")

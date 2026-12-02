@@ -124,10 +124,10 @@ def main():
         compositor.ok("layout tile")
         expect(compositor, ALL, "the tile layout again")
 
-        # Super and the left button: the press takes the window out of the
-        # layout, and the drag that follows moves it without ever resizing it,
-        # so this configure is the only one that can say it
-        compositor.ok("pointer_press 300 300 left super")
+        # Super, `drag_float_mod` and the left button: the press takes the
+        # window out of the layout, and the drag that follows moves it without
+        # ever resizing it, so this configure is the only one that can say it
+        compositor.ok("pointer_press 300 300 left super shift")
         expect(compositor, NONE, "a window dragged out of the layout")
         compositor.ok("pointer_motion 320 340")
         compositor.ok("pointer_release left")

@@ -429,6 +429,11 @@ struct config {
 	// is gated on. Super unless the file says otherwise, and it never applies to
 	// a binding the file names
 	uint32_t mod_key;
+	// The modifiers that say a drag is a floating window's: held with `mod`, they
+	// take the window out of the layout on the press instead of reordering the
+	// tiles. Shift unless the file says otherwise, and it must not be a key of
+	// `mod`, or every drag would be the float one (the log says so)
+	uint32_t drag_float_mod;
 	struct keybinding bindings[MAX_BINDINGS];
 	int binding_count;
 

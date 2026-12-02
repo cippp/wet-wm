@@ -846,6 +846,14 @@ struct wm {
 	bool mod_held;
 	// Which modifier that is, from the config's `mod`
 	uint32_t mod_key;
+	// The modifiers held as a whole, for the drag that takes a window out of the
+	// layout: `mod` and the file's `drag_float_mod` together
+	uint32_t held_mods;
+	// Which modifier that other drag asks for, from `drag_float_mod`
+	uint32_t drag_float_mod;
+	// The drag in progress is the layout's, not a float's: on the release the
+	// window goes back into the tiling order where the pointer left it
+	bool reorder;
 	struct wl_listener new_input;
 	bool new_input_added;
 	struct wl_listener cursor_motion;

@@ -77,9 +77,11 @@ def main():
         check_pixel(frame, 600, 300, "the other half", want=RED)
         check_pixel(frame, 200, 50, "the top of the master's half", want=BLUE)
 
-        # A drag of the master to the right: a press with the modifier takes it
-        # out of the layout, and the motion is the drag
-        compositor.ok("pointer_press 200 300 left super")
+        # A drag of the master to the right: a press with the modifier and the
+        # float one (`drag_float_mod`, shift by default) takes it out of the
+        # layout, and the motion is the drag. Without the second modifier the
+        # same press reorders the tiles and the window stays one
+        compositor.ok("pointer_press 200 300 left super shift")
         compositor.ok("pointer_motion 600 300")
         compositor.ok("pointer_release left")
         compositor.ok("settle")
