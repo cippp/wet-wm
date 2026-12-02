@@ -291,6 +291,15 @@ static int idle_timer_expire(void *data) {
 	struct idle_timer *timer = data;
 	struct wm *wm = timer->wm;
 
+	// A locked session has nothing left to lock: the commands (`swaylock` and
+	// whatever a file put beside it) wait for the next quiet period instead of
+	// running every timeout over a screen that is already locked. The panels
+	// still go out — a locked screen that blanks is what a laptop does
+	if (wm->lock != NULL && !timer->dpms) {
+		wl_event_source_timer_update(timer->source, timer->timeout);
+		return 0;
+	}
+
 	// Somebody asked for quiet: the clock starts again instead of letting go
 	// the moment the inhibitor does, which is what makes a video that ends
 	// leave the screens on until the person has been away for the whole

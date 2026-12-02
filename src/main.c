@@ -73,6 +73,10 @@ void wm_fini(struct wm *wm) {
 	if (wm->capture.outputs != NULL) {
 		wl_list_remove(&wm->capture.output_capture_request.link);
 	}
+	if (wm->session_lock_manager != NULL) {
+		// The manager asserts on the way out that nothing is left listening
+		wl_list_remove(&wm->new_session_lock.link);
+	}
 	output_management_fini(wm);
 	// The bus first: its fd is this event loop's, and the loop goes with it
 	notify_bus_fini(wm);
@@ -388,6 +392,12 @@ int main(int argc, char **argv) {
 	// ext-idle-notify-v1, which is what a locker's daemon asks for: the global
 	// and the timer the inhibitor goes out on (src/idle.c)
 	if (!idle_init(&wm)) {
+		goto error_allocator;
+	}
+	// ext-session-lock-v1: the global a locker asks for, and the gate every input
+	// path below it tests (src/lock.c)
+	if (!lock_init(&wm)) {
+		wlr_log(WLR_ERROR, "wet: cannot create the session lock manager");
 		goto error_allocator;
 	}
 	if (!wm_mode) {

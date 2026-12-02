@@ -87,6 +87,11 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	// Before the commit: the parameters have to be on the slot before the pass
 	// reads them, and setting them is what damages the window for this frame.
 	// The answer says whether another frame is needed.
+	// The lock is above everything, and anything that was raised since the last
+	// frame — a window, a panel, a notification — was raised above it: the tree
+	// goes back on top before the frame is built. A tree that is on top already
+	// costs a comparison and damages nothing
+	lock_raise(wm);
 	bool animating = animation_update(wm);
 	// The bar's slide runs on the same frames, and asks for the next one the
 	// same way

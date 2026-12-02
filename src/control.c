@@ -1932,6 +1932,12 @@ static bool key_from_argv(struct control *control, int argc, char **argv,
  * answered when the windows are the size it just asked for, not before. */
 static void key_press(struct control *control, char **argv, struct wm *wm,
 		xkb_keysym_t sym, uint32_t mods) {
+	// A locked session has no bindings: the same answer a real key gets, said
+	// instead of the reply a command that ran would give
+	if (wm->lock != NULL) {
+		control_reply_err(control, argv[0], "the session is locked");
+		return;
+	}
 	if (!handle_keybinding(wm, sym, mods)) {
 		control_reply_err(control, argv[0], "%s is not handled", argv[1]);
 		return;

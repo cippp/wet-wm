@@ -524,6 +524,9 @@ void restack(struct wm *wm) {
 	// it without knowing it is there
 	bar_raise(wm);
 	infobar_raise(wm);
+	// ...and the lock, when there is one, is above all of it: its tree is the
+	// last child, and every raise above took a window or a plate over it
+	lock_raise(wm);
 }
 
 /* The box a window occupies, in the surface's own coordinates.
@@ -1382,6 +1385,10 @@ void mark_blur_caches_dirty(struct wm *wm) {
  * top of the scene, so the windows are raised over it again. */
 void output_effects_resized(struct wm *wm, struct output *output) {
 	struct wlr_box box = output->box;
+
+	// A lock surface is the output's size: it is configured again here, and the
+	// black behind a lock that has nothing to draw is placed with it
+	lock_output_resized(wm, output);
 
 	if (output->background != NULL) {
 		wlr_scene_node_destroy(output->background);

@@ -13,6 +13,13 @@ option(
 )
 
 option(
+	'test_lock',
+	type: 'string',
+	value: '',
+	description: 'Path to the test-lock binary, the locker built by umbrella, for the session lock scenario',
+)
+
+option(
 	'text',
 	type: 'feature',
 	value: 'enabled',

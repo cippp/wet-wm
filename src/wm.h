@@ -53,6 +53,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_session_lock_v1.h>
 #include <wlr/types/fx/clipped_region.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
@@ -1282,6 +1283,14 @@ struct wm {
 	// of the backdrop is then what the output shows, so two renderers can be
 	// compared on the blur alone
 	struct wlr_scene_blur *blur_rect;
+
+	// `ext-session-lock-v1` (src/lock.c): the global, the lock that is in force
+	// or NULL — and the one field every input path tests first. A lock whose
+	// client died is still a lock: it has no surfaces left, and `lock->lock` is
+	// NULL inside it
+	struct wlr_session_lock_manager_v1 *session_lock_manager;
+	struct wl_listener new_session_lock;
+	struct session_lock *lock;
 };
 
 /* A window that is closing, as a copy in the scene. The surface's nodes are
@@ -1930,6 +1939,19 @@ void idle_reload(struct wm *wm);
 // notification quiet, and it goes out by itself after `idle_inhibit` ms
 void idle_inhibit_toggle(struct wm *wm);
 void idle_inhibit_set(struct wm *wm, bool on);
+// `ext-session-lock-v1`: the global a locker asks for, and the tree its surfaces
+// are drawn in — the last child of the scene, above the windows and the bars.
+// While `wm->lock` is set nothing else hears the keyboard or the pointer: the
+// bindings, the drags, the focus, the bar and the wheel all test it first
+bool lock_init(struct wm *wm);
+// The lock surface under a point of the layout, in the surface's own coordinates
+struct wlr_surface *lock_surface_at(struct wm *wm, double lx, double ly,
+		double *sx, double *sy);
+// The lock's tree back on top, after anything raised above it
+void lock_raise(struct wm *wm);
+// An output's box moved or changed size: its lock surface, and the black the
+// lock falls back to, follow it
+void lock_output_resized(struct wm *wm, struct output *output);
 void workspace_switch(struct wm *wm, int index);
 void workspace_move(struct wm *wm, struct client *client, int index);
 // The config's rules, applied to a window: at map, and once more if the title

@@ -163,6 +163,7 @@ sources = files(
 	'src/calendar.c',
 	'src/history.c',
 	'src/idle.c',
+	'src/lock.c',
 	'src/modules.c',
 	'src/text.c',
 	'src/notify_dbus.c',
@@ -316,6 +317,28 @@ if test_client != ''
 			timeout: 120,
 		)
 	endforeach
+
+	# The session lock needs a second client: a locker is not a window, so it is not
+	# a mode of the one above — this one takes the lock and paints its surface
+	test_lock = get_option('test_lock')
+	if test_lock != ''
+		if not fs.is_absolute(test_lock)
+			warning('test_lock: pass an absolute path — ' + test_lock +
+				' is relative to the build directory when a scenario runs')
+		endif
+		test(
+			'session_lock',
+			python3,
+			args: [
+				files('test/session_lock.py'),
+				wet_exe.full_path(),
+				test_client,
+				test_lock,
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
+	endif
 
 	# The toast: the one thing here that draws text, so it is registered only when
 	# the build has a font (fcft found, and the option not turned off). Without

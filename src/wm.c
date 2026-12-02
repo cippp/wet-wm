@@ -35,6 +35,13 @@ int workspace_top(struct wm *wm) {
 static void focus_set(struct wm *wm, int id, bool raise) {
 	struct client *client;
 	struct client *focused = NULL;
+	// A locked session has no window with the keyboard: the lock surface has it,
+	// and a window that maps or asks for the focus underneath changes nothing.
+	// The lock's own teardown clears `wm->lock` first, so the focus it gives
+	// back is not refused by this
+	if (wm->lock != NULL) {
+		return;
+	}
 	wl_list_for_each(client, &wm->clients, link) {
 		if (client->id == id && client_visible(wm, client)) {
 			focused = client;
@@ -152,6 +159,22 @@ void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 	}
 	double sx = 0, sy = 0;
 	struct wlr_surface *surface = NULL;
+	if (wm->lock != NULL) {
+		// The lock's surface is the only thing under the pointer. Nothing of
+		// ours runs on the way: no hover, no sloppy focus, no edge of a float,
+		// and no drag — `pointer_button()` dropped the one in progress
+		struct wlr_surface *lock_surface = lock_surface_at(wm, lx, ly, &sx, &sy);
+		wm->pointer_client = 0;
+		wm->pointer_layer = 0;
+		wm->pointer_on_surface = lock_surface != NULL;
+		if (lock_surface == NULL) {
+			wlr_seat_pointer_clear_focus(wm->seat);
+			return;
+		}
+		wlr_seat_pointer_notify_enter(wm->seat, lock_surface, sx, sy);
+		wlr_seat_pointer_notify_motion(wm->seat, time_msec, sx, sy);
+		return;
+	}
 	struct client *client = client_at(wm, lx, ly, &surface, &sx, &sy);
 	wm->pointer_client = client != NULL ? client->id : 0;
 	struct layer_surface *layer_surface = NULL;
@@ -705,6 +728,12 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 	wlr_log(WLR_DEBUG, "wet: button %u %s at %.0f,%.0f over client %d",
 		button, state == WL_POINTER_BUTTON_STATE_PRESSED ? "down" : "up",
 		wm->pointer_x, wm->pointer_y, wm->pointer_client);
+	if (wm->lock != NULL) {
+		// The button is the lock surface's and nothing else is: no drag, no
+		// title bar, no bar, no focus — the pointer focus was set by the motion
+		wlr_seat_pointer_notify_button(wm->seat, time_msec, button, state);
+		return;
+	}
 	if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
 		if (wm->cursor_mode != CURSOR_PASSTHROUGH) {
 			// Where a move ends is where a snap can happen, or where a tile
@@ -940,6 +969,15 @@ void seat_scroll(struct wm *wm, uint32_t time_msec,
 		enum wl_pointer_axis orientation, double delta,
 		int32_t delta_discrete, enum wl_pointer_axis_source source,
 		enum wl_pointer_axis_relative_direction relative_direction) {
+	// A locked session's wheel is the lock surface's: not the bar's, not a
+	// workspace, not a focus. One multiplier still applies: it is the size of the
+	// scroll and not a decision about who gets it
+	if (wm->lock != NULL) {
+		wlr_seat_pointer_notify_axis(wm->seat, time_msec, orientation,
+			delta * wm->scroll_speed, (int32_t)(delta_discrete * wm->scroll_speed),
+			source, relative_direction);
+		return;
+	}
 	// A wheel over the infobar steps through the workspaces: the plate is the
 	// bar's, so the window under it does not also see the turn
 	if (infobar_scroll(wm, delta)) {
@@ -1628,6 +1666,15 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 	struct wlr_keyboard *wlr_keyboard = keyboard->wlr_keyboard;
 
 	idle_activity(wm);
+	if (wm->lock != NULL) {
+		// The lock's surface is what the keys are for: no binding of the file's
+		// runs and no session action happens from a key while the session is
+		// locked, whatever the modifiers are
+		wlr_seat_set_keyboard(wm->seat, wlr_keyboard);
+		wlr_seat_keyboard_notify_key(wm->seat, event->time_msec,
+			event->keycode, event->state);
+		return;
+	}
 	wlr_log(WLR_DEBUG, "wet: key %u %s", event->keycode,
 		event->state == WL_KEYBOARD_KEY_STATE_PRESSED ? "down" : "up");
 
