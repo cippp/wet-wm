@@ -9,6 +9,7 @@
 #include "calendar.h"
 #include "history.h"
 #include "infobar.h"
+#include "menu.h"
 #include "protocols/protocols.h"
 
 // The band around a float's edge the pointer is in, and the shape it gives it:
@@ -766,6 +767,11 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		// The title of a cell is the pointer's, not a press's: a press is a
 		// new intent, and the popup goes first without taking the press
 		infobar_tip_hide(wm);
+		// The menu is above everything the rest of these are: a press on a row
+		// runs it, and a press anywhere else puts the plate away
+		if (menu_click(wm, wm->pointer_x, wm->pointer_y)) {
+			return;
+		}
 		// The calendar is above everything while it is up: every press is the
 		// popup's, inside it does nothing and outside it puts it away
 		if (calendar_click(wm, wm->pointer_x, wm->pointer_y)) {
@@ -1526,6 +1532,11 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
 	case BIND_FLOAT:
 		toggle_floating(wm);
 		break;
+	case BIND_MENU:
+		// The launcher's menu: a plate of ours that takes the keyboard for as
+		// long as it is up (src/menu.c)
+		menu_open(wm);
+		break;
 	case BIND_THEATER:
 		opacity_mode_set(wm, wm->opacity_mode == OPACITY_MODE_THEATER
 			? OPACITY_MODE_NONE : OPACITY_MODE_THEATER);
@@ -1677,6 +1688,13 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 	}
 	wlr_log(WLR_DEBUG, "wet: key %u %s", event->keycode,
 		event->state == WL_KEYBOARD_KEY_STATE_PRESSED ? "down" : "up");
+
+	// The menu takes the keyboard while it is up: its keys are the filter's and
+	// never a binding's, and the client under it does not see the typing
+	if (wm->menu.open && menu_key(wm, wlr_keyboard, event->keycode + 8,
+			event->state == WL_KEYBOARD_KEY_STATE_PRESSED)) {
+		return;
+	}
 
 	// xkb wants the evdev keycode, and the protocol carries it offset by eight
 	uint32_t keycode = event->keycode + 8;

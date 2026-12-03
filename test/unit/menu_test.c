@@ -7,7 +7,7 @@
  * instead of in a frame nobody can read.
  */
 
-#include "menu.h"
+#include "menu_score.h"
 
 #include <stdio.h>
 #include <stdlib.h>

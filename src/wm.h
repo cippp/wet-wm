@@ -100,6 +100,7 @@
 #define TITLEBAR_BUTTONS 3
 
 struct wm;
+struct desktop_entry;
 struct modules;
 struct layer_surface;
 
@@ -980,6 +981,32 @@ struct wm {
 		// The month on show, for the log and the dump
 		int month, year;
 	} calendar;
+	// The launcher's menu (src/menu.c): the plate with a field and the entries
+	// of the desktop. `all` is what `lib/desktop` read when it opened — the
+	// files are not read again on a keystroke — and `row` the entries the field
+	// kept, in the order they are drawn. `chosen` is the row Return runs and
+	// `top` the first row on the plate, so a list longer than the plate scrolls
+	struct menu {
+		struct wlr_scene_tree *tree;
+		// Where the plate is, for the pointer's press test
+		struct wlr_box box;
+		bool open;
+		// The screen it was opened on: a reload or an unplug while it is up is
+		// read from this the next time it draws
+		struct output *output;
+		// The entries read at open, and the indices of the ones the field
+		// kept: both the size of the scan, so a menu of a machine with more
+		// entries than the ceiling shows the ceiling and no more
+		struct desktop_entry *all;
+		int all_count;
+		int *row;
+		int count;
+		int chosen, top;
+		// The field's line, as a string and as its length: the plate draws the
+		// one and the cursor goes after the other
+		char typed[64];
+		int len;
+	} menu;
 	// The WM's own message on screen: a plate of ours with the text in it, above
 	// everything, for `notify_timeout` ms. One at a time
 	struct {
@@ -1984,6 +2011,7 @@ void zoom(struct wm *wm);
 
 /* control.c */
 void cmd_key(struct control *control, int argc, char **argv, void *data);
+void cmd_type(struct control *control, int argc, char **argv, void *data);
 void cmd_key_press(struct control *control, int argc, char **argv, void *data);
 void cmd_key_release(struct control *control, int argc, char **argv,
 		void *data);

@@ -1,4 +1,4 @@
-#include "menu.h"
+#include "menu_score.h"
 
 #include <stdbool.h>
 #include <string.h>

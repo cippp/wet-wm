@@ -22,6 +22,7 @@
 #include "wm.h"
 #include "bar.h"
 #include "infobar.h"
+#include "menu.h"
 #include "modules.h"
 
 #include <stdarg.h>
@@ -374,6 +375,10 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// The launcher bar: the names are files, so they are resolved here and not
 	// in the parse, and a list that changed is a new bar on every screen
 	bar_start(wm);
+	// The menu's plate was drawn with the old colours and the old preferred
+	// names, and its entries are the files it read when it opened: both are the
+	// new file's now, so the plate goes and the next `menu` reads them again
+	menu_close(wm);
 	// The infobar is the second plate, with its dots and its slots
 	infobar_start(wm);
 	// The file asks for room the bar cannot take with it: a bar that comes and

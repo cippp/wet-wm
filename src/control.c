@@ -4,6 +4,7 @@
  * answers on the channel; the policy it asks for lives in the other files.
  */
 #include "wm.h"
+#include "menu.h"
 
 // Defined with the other output commands at the bottom; a capture and the first
 // render of the fixture ask for an output by name before that
@@ -1938,6 +1939,19 @@ static void key_press(struct control *control, char **argv, struct wm *wm,
 		control_reply_err(control, argv[0], "the session is locked");
 		return;
 	}
+	// The menu takes the keyboard while it is up, the same answer the
+	// keyboard's handler gives: a binding is not what a key does with a menu
+	// open, and the one that got through would act behind the plate
+	if (wm->menu.open) {
+		if (menu_press(wm, sym)) {
+			control_reply_ok(control, argv[0]);
+		} else {
+			control_reply_err(control, argv[0], "the menu is open: `type` "
+				"writes the field, and %s is not a key it answers",
+				argv[1]);
+		}
+		return;
+	}
 	if (!handle_keybinding(wm, sym, mods)) {
 		control_reply_err(control, argv[0], "%s is not handled", argv[1]);
 		return;
@@ -1947,6 +1961,27 @@ static void key_press(struct control *control, char **argv, struct wm *wm,
 		snprintf(wm->arrange_reply, sizeof(wm->arrange_reply), "%s", argv[0]);
 		return;
 	}
+	control_reply_ok(control, argv[0]);
+}
+
+/* type <text>: characters in the menu's field. The fixture has no input device,
+ * so the keys a person types cannot be pressed; this is the same path they take
+ * (`menu_type`), with the field's state and the list's order as the only things
+ * to assert on. It is the menu's, and says so when no menu is up: a command that
+ * quietly did nothing on a closed plate would be a test that passes for the
+ * wrong reason. */
+void cmd_type(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc != 2) {
+		control_reply_err(control, argv[0], "usage: %s <text>", argv[0]);
+		return;
+	}
+	if (!wm->menu.open) {
+		control_reply_err(control, argv[0], "no menu is open");
+		return;
+	}
+	menu_type(wm, argv[1]);
 	control_reply_ok(control, argv[0]);
 }
 

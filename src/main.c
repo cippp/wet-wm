@@ -645,6 +645,7 @@ int main(int argc, char **argv) {
 	control_add_command(wm.control, "focus", cmd_focus, &wm);
 	control_add_command(wm.control, "focused", cmd_focused, &wm);
 	control_add_command(wm.control, "key", cmd_key, &wm);
+	control_add_command(wm.control, "type", cmd_type, &wm);
 	control_add_command(wm.control, "key_press", cmd_key_press, &wm);
 	control_add_command(wm.control, "key_release", cmd_key_release, &wm);
 	control_add_command(wm.control, "key_send", cmd_key_send, &wm);
