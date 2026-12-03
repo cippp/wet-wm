@@ -116,10 +116,20 @@ enum bar_position {
 	BAR_POSITION_RIGHT,
 };
 
-struct bar_list {
+/* A list of entry names, space-separated on one line: the launcher bar's icons
+ * and the menu's preferred rows are the same kind of value — ids `lib/desktop`
+ * resolves — so they are the same struct and the same parse */
+struct name_list {
 	int count;
 	char name[BAR_ENTRIES][BAR_NAME_MAX];
 };
+
+/* The launcher's menu: how many rows the list shows, and the names it puts at
+ * the top while the field is empty. The rows are one line each, so the plate is
+ * at most `menu_rows` of them plus the field's own line */
+#define MENU_ROWS_MIN 1
+#define MENU_ROWS_MAX 64
+#define MENU_ROWS_DEFAULT 8
 
 /* The infobar's modules: commands it runs on a clock, the last line of each
  * printed in its own slot. A module is a name (the slot's, for the log and the
@@ -238,6 +248,9 @@ enum binding_action {
 	// The other way of drawing the windows without the focus: see-through, not
 	// folded towards black. Both are one field, so one turns the other off
 	BIND_TRANSPARENCY,
+	// The launcher's menu: the plate with a field and the names of the desktop's
+	// entries. Nothing runs here — a row does (src/menu.c)
+	BIND_MENU,
 };
 
 /* How long a command a binding runs may be */
@@ -499,7 +512,13 @@ struct config {
 	// The launcher bar: the names it shows (empty is no bar — no plate, no
 	// icons, no work), the size of a resting icon in px, and the edge it is
 	// drawn on. The names are resolved through `lib/desktop` when the WM starts
-	struct bar_list bar;
+	struct name_list bar;
+	// The launcher's menu, the plate a key opens: how many rows its list shows,
+	// and the names that come first while the field is empty, in the order the
+	// line writes them. The rest of the menu's look is the bar's — `bar_color`,
+	// `font`, `icon_size`, `radius`, `animations[bar]`
+	int menu_rows;
+	struct name_list menu_prefer;
 	// The infobar: the second bar, at an edge of its own, with the workspace
 	// dots and the command modules. Independent of the launchbar above: a
 	// session can have either, both, or one at each edge. Only `top` and

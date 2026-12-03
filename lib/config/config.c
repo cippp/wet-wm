@@ -74,10 +74,11 @@ enum key_type {
 	KEY_PLACEMENT,
 	// `float`, `all` or `none`: where a title bar of the WM's own is drawn
 	KEY_TITLEBAR,
-	// `bar`: the names a launcher shows, separated by spaces. The names are
-	// files, and resolving them is the WM's job at startup — the parse only
-	// splits the line
+	// `bar` and `menu_prefer`: the names a launcher shows, separated by spaces.
+	// The names are files, and resolving them is the WM's job at startup — the
+	// parse only splits the line
 	KEY_BAR_LIST,
+	KEY_MENU_LIST,
 	// `infobar`: the second bar, at an edge of its own
 	KEY_INFOBAR,
 	// `infobar_module`: a name, an interval in ms, a slot width in px and the
@@ -280,6 +281,15 @@ static const struct key keys[] = {
 	// the entries name
 	{ "bar", KEY_BAR_LIST, offsetof(struct config, bar), 0, 0, 0, 0, 0,
 			"bar = <name> [<name> ...]", false, true },
+	// The launcher's menu: the rows its list shows, and the names it puts at the
+	// top while the field is empty — the bar's kind of name, in the bar's order,
+	// so a session that fixed a bar has the same list in the menu without
+	// repeating which programs it uses
+	{ "menu_rows", KEY_INT, offsetof(struct config, menu_rows), 0, MENU_ROWS_MIN,
+			MENU_ROWS_MAX, MENU_ROWS_DEFAULT, 0,
+			"menu_rows = <rows 1..64>", false, true },
+	{ "menu_prefer", KEY_MENU_LIST, offsetof(struct config, menu_prefer), 0, 0, 0,
+			0, 0, "menu_prefer = <name> [<name> ...]", false, true },
 	{ "icon_size", KEY_INT, offsetof(struct config, icon_size), 0, 8, 96, 24, 0,
 			"icon_size = <px 8..96>", false, true },
 	{ "bar_place", KEY_BAR_PLACE, 0, 0, 0, 64, BAR_POSITION_BOTTOM, 60,
@@ -676,6 +686,7 @@ void config_defaults(struct config *config) {
 		case KEY_RADIUS:
 		case KEY_ANIMATIONS:
 		case KEY_BAR_LIST:
+		case KEY_MENU_LIST:
 		case KEY_INFOBAR:
 		case KEY_INFO_MODULE:
 		case KEY_BIND:
@@ -867,6 +878,7 @@ static const struct action actions[] = {
 		{ "layout", BIND_LAYOUT, 4 },
 	{ "shot", BIND_SHOT, 5 },		{ "theater", BIND_THEATER, 0 },
 		{ "transparency", BIND_TRANSPARENCY, 0 },
+		{ "menu", BIND_MENU, 0 },
 };
 
 /* "workspace 2", "send 3", "quit": an action and its argument, if it has one. */
@@ -1554,6 +1566,48 @@ int config_animation_kind(const char *name) {
 	return -1;
 }
 
+/* A line of names, split on spaces: `bar` and `menu_prefer` are the same value in
+ * two places, so they are the same parse. A list of ids, not a sentence: a space
+ * separates two of them, so a name with a space in it cannot be written at all.
+ * Empty is an empty list, which is the way a file that inherited one from an
+ * include turns it off. A name is not looked up here — the files are the WM's
+ * business, and this layer does not read them. `what` is the key's own name, for
+ * an error that says which line the person has to look at. */
+static bool names_parse(struct name_list *list, const char *value,
+		const char *what, char *err, size_t errlen) {
+	int count = 0;
+	const char *word = value;
+	for (;;) {
+		while (*word == ' ' || *word == '\t') {
+			word++;
+		}
+		if (*word == '\0') {
+			break;
+		}
+		const char *end = word;
+		while (*end != '\0' && *end != ' ' && *end != '\t') {
+			end++;
+		}
+		size_t length = (size_t)(end - word);
+		if (length >= BAR_NAME_MAX) {
+			snprintf(err, errlen, "a name in `%s` is at most %d characters",
+					what, BAR_NAME_MAX - 1);
+			return false;
+		}
+		if (count >= BAR_ENTRIES) {
+			snprintf(err, errlen, "`%s` holds at most %d names", what,
+					BAR_ENTRIES);
+			return false;
+		}
+		memcpy(list->name[count], word, length);
+		list->name[count][length] = '\0';
+		count++;
+		word = end;
+	}
+	list->count = count;
+	return true;
+}
+
 static bool key_set(const struct key *key, const char *subkey, const char *value,
 		int line, struct config *config, struct warnings *warnings,
 		char *err, size_t errlen) {
@@ -1631,46 +1685,12 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		*(enum titlebar *)(base + key->offset) = titlebar;
 		return true;
 	}
-	case KEY_BAR_LIST: {
-		struct bar_list *list = (struct bar_list *)(base + key->offset);
-		// A list of ids, not a sentence: a space separates two of them, so a name
-		// with a space in it cannot be written at all. Empty is no bar, and a
-		// name is not looked up here — the files are the WM's business, and this
-		// layer does not read them
-		int count = 0;
-		const char *word = value;
-		for (;;) {
-			while (*word == ' ' || *word == '\t') {
-				word++;
-			}
-			if (*word == '\0') {
-				break;
-			}
-			const char *end = word;
-			while (*end != '\0' && *end != ' ' && *end != '\t') {
-				end++;
-			}
-			size_t length = (size_t)(end - word);
-			if (length >= BAR_NAME_MAX) {
-				snprintf(err, errlen, "a bar name is at most %d characters",
-						BAR_NAME_MAX - 1);
-				return false;
-			}
-			if (count >= BAR_ENTRIES) {
-				snprintf(err, errlen, "the bar holds at most %d names",
-						BAR_ENTRIES);
-				return false;
-			}
-			memcpy(list->name[count], word, length);
-			list->name[count][length] = '\0';
-			count++;
-			word = end;
-		}
-		// An empty line is a bar with nothing in it: the way a file that
-		// inherited one from an include turns it off
-		list->count = count;
-		return true;
-	}
+	case KEY_BAR_LIST:
+		return names_parse((struct name_list *)(base + key->offset), value,
+				"bar", err, errlen);
+	case KEY_MENU_LIST:
+		return names_parse((struct name_list *)(base + key->offset), value,
+				"menu_prefer", err, errlen);
 	case KEY_INFOBAR: {
 		// The edge, and then the strip if it is there: the px of the screen's
 		// edge that bring a bar that is away back. `off` is a file that wants
@@ -2515,6 +2535,24 @@ static void dump_origin(FILE *out, const struct config *config,
 	}
 }
 
+/* A list of names back as the line that wrote it: `bar = a b c`. An empty list
+ * writes nothing — no `bar` line is no bar, and an empty line is not something a
+ * person wrote */
+static void dump_names(FILE *out, const struct config *config,
+		const struct key *key) {
+	const struct name_list *list = (const struct name_list *)(
+		(const char *)config + key->offset);
+	if (list->count == 0) {
+		return;
+	}
+	dump_origin(out, config, key);
+	fprintf(out, "%s =", key->name);
+	for (int i = 0; i < list->count; i++) {
+		fprintf(out, " %s", list->name[i]);
+	}
+	fprintf(out, "\n");
+}
+
 /* A colour back in the file's own syntax: six digits when it is opaque, eight
  * when it has an alpha, which is the order parse_color() reads. Almost every
  * line is the six-digit one. */
@@ -2622,16 +2660,10 @@ void config_dump(const struct config *config,
 					config->bar_hover, config->bar_grow);
 			break;
 		case KEY_BAR_LIST:
-			// No line is no bar, and an empty line is not a line to write
-			if (config->bar.count == 0) {
-				break;
-			}
-			dump_origin(out, config, key);
-			fprintf(out, "bar =");
-			for (int b = 0; b < config->bar.count; b++) {
-				fprintf(out, " %s", config->bar.name[b]);
-			}
-			fprintf(out, "\n");
+		case KEY_MENU_LIST:
+			// No line is no bar and no preference, and an empty line is not a
+			// line to write
+			dump_names(out, config, key);
 			break;
 		case KEY_INFOBAR:
 			// `off` is the absence of the line, so only a bar that is there is

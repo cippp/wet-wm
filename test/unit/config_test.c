@@ -609,6 +609,87 @@ static void test_map_form(void) {
 	}
 }
 
+/* The menu's two keys: a number of rows the parser refuses at 0, and a list of
+ * names that is the bar's list in another place — split on spaces, emptied by an
+ * empty value, and written back by the dump exactly when it has something in it
+ * and `menu_rows` when it is not the default */
+static void test_menu_keys(void) {
+	struct config config;
+	config_defaults(&config);
+	CHECK("the menu opens with eight rows", config.menu_rows == 8);
+	CHECK("and puts no name first", config.menu_prefer.count == 0);
+
+	char err[256] = "";
+	if (!parse_inline("menu_rows = 3\n"
+			"menu_prefer = firefox kitty  gimp\n", &config, err,
+			sizeof(err), NULL)) {
+		fprintf(stderr, "config: the menu's keys: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the rows the line asks for", config.menu_rows == 3);
+	CHECK("the names in the order the line writes them",
+			config.menu_prefer.count == 3
+			&& strcmp(config.menu_prefer.name[0], "firefox") == 0
+			&& strcmp(config.menu_prefer.name[2], "gimp") == 0);
+
+	// A menu with no rows is not a menu, and the parser says so with the line
+	err[0] = '\0';
+	if (parse_inline("menu_rows = 0\n", &config, err, sizeof(err), NULL)
+			|| strstr(err, "line 1") == NULL) {
+		fprintf(stderr, "config: menu_rows = 0 was taken: %s\n", err);
+		failures++;
+	}
+
+	// An empty value empties the list, which is how a file that inherited one
+	// from an include turns it off
+	if (!parse_inline("menu_prefer = firefox kitty\nmenu_prefer =\n", &config,
+				err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: emptying menu_prefer: %s\n", err);
+		failures++;
+	} else {
+		CHECK("an empty value is an empty list",
+				config.menu_prefer.count == 0);
+	}
+
+	// The dump writes what a file would have to say to get here
+	if (!parse_inline("menu_rows = 3\nmenu_prefer = firefox kitty\n",
+				&config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: the menu to dump: %s\n", err);
+		failures++;
+		return;
+	}
+	char *text = NULL;
+	size_t used = 0;
+	FILE *stream = open_memstream(&text, &used);
+	if (stream == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	struct config_location location = {
+		.inline_text = true,
+		.text = "$WET_CONFIG",
+	};
+	config_dump(&config, &location, stream);
+	fclose(stream);
+	CHECK("the dump writes the rows", text != NULL
+			&& strstr(text, "menu_rows = 3") != NULL);
+	CHECK("and the preferred names", text != NULL
+			&& strstr(text, "menu_prefer = firefox kitty") != NULL);
+
+	struct config back;
+	if (text != NULL && parse_inline(text, &back, err, sizeof(err), NULL)) {
+		CHECK("and the dump reads back", back.menu_rows == 3
+				&& back.menu_prefer.count == 2);
+	} else {
+		fprintf(stderr, "config: the menu's dump does not read back: %s\n",
+				err);
+		failures++;
+	}
+	free(text);
+}
+
 /* The dump is the effective config in the file's syntax: every key it prints,
  * parsed back, produces the same settings. That is what makes it something a
  * script can read, edit and hand back, and what catches a key the dump forgets. */
@@ -1197,6 +1278,7 @@ int main(void) {
 	test_background_key();
 	test_namespaces();
 	test_map_form();
+	test_menu_keys();
 	test_opacity_modes();
 	test_animation_overrides();
 	test_dump_round_trip();

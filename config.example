@@ -494,6 +494,33 @@ icon_size = 24
 # anything. `animations[focus]` is the ring's business, not the sweep's.
 # bar_focus_sweep = 180
 
+## The launcher's menu
+
+# The menu is the launcher without the strip: a `bind` with the action `menu`
+# opens a plate with a field and the list of the programs the desktop installs —
+# the same `.desktop` entries `bar` names, all of them — and what is typed
+# filters the list. It is the WM's own plate and not a client: while it is up
+# every key is the menu's, so nothing typed reaches the window under it. Return
+# runs the row chosen, Up and Down move through the list, and Escape (or a press
+# outside the plate, or a press on a row) puts it away. A row runs its entry's
+# `Exec` through `/bin/sh`, as a `bind` runs its command. The plate is the bar's
+# in everything else — `bar_color`, `font`, `radius`, `icon_size`, on the screen
+# the window with the focus is on.
+# bind super+shift+d = menu
+
+# How many rows the list shows, 1..64, default 8. The field's own line is above
+# them, and a list longer than the plate scrolls with the arrow keys rather than
+# running off it.
+menu_rows = 8
+
+# The names that come first while the field is empty, in the order written: the
+# bar's kind of name, so a session that already lists its programs has the same
+# list in the menu. With something typed the list is the match's, and these names
+# win a tie only — a program that fits the line better still comes first. A name
+# with no `.desktop` file is reported at startup, with the line it is on, and the
+# rest of the list is drawn without it.
+# menu_prefer = firefox kitty gimp
+
 ## The infobar
 
 # The infobar: the second bar, a plate at the top or the bottom with the nine
