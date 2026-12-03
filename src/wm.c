@@ -2349,6 +2349,25 @@ struct output *output_of_client(struct wm *wm, struct client *client) {
 	return first_output(wm);
 }
 
+/* A screen a window has taken whole: a fullscreen window on this output. The
+ * bars ask this before their strip answers, because a fullscreen window is a
+ * person asking for the screen and a plate that slides out of its edge is the
+ * compositor answering a question nobody asked. It is a window's state and not
+ * its box: a maximized window is as big and is not this */
+bool output_fullscreen(struct wm *wm, const struct output *output) {
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (client->state != WINDOW_FULLSCREEN
+				|| !client_visible(wm, client)) {
+			continue;
+		}
+		if (output_of_client(wm, client) == output) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /* dwl's client_decorated(): whether a window is drawn with a frame at all. A
  * fullscreen window is the screen, and with `smart_border` a lone tiled window is
  * the desktop, so neither gets a frame, rounded corners or a shadow — an arc at

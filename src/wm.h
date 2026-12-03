@@ -2014,6 +2014,8 @@ void client_join_layout(struct wm *wm, struct client *client);
  * is moved, so that a menu is never left where the window used to be */
 void client_set_position(struct client *client, int x, int y);
 struct output *output_of_client(struct wm *wm, struct client *client);
+/* A fullscreen window has this output: the bars' strips do not answer over it */
+bool output_fullscreen(struct wm *wm, const struct output *output);
 /* The screen a new window is born on: the pointer's, a dialog's parent's. The
  * tile itself comes from the layout; this only moves the corner into the box of
  * the screen the layout then reads the window's output from */

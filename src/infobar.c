@@ -348,6 +348,11 @@ static bool infobar_pointer_reach(struct wm *wm) {
 		if (output->infobar_tree == NULL || output->off) {
 			continue;
 		}
+		// A fullscreen window is the screen: its edge is not a way in, or a
+		// film would bring the plate out over its own last row
+		if (output_fullscreen(wm, output)) {
+			continue;
+		}
 		struct wlr_box zone;
 		if (wm->infobar.progress >= 1.0) {
 			infobar_live_box(wm, output, &zone);
@@ -378,6 +383,11 @@ static bool infobar_window_on(struct wm *wm) {
 		wl_list_for_each(output, &wm->outputs, link) {
 			if (output->infobar_tree == NULL || output->off) {
 				continue;
+			}
+			// The same sentence as the launchbar's: a fullscreen window has
+			// the screen, and the bar stays away over it
+			if (output_fullscreen(wm, output)) {
+				return true;
 			}
 			struct wlr_box plate;
 			infobar_plate_box(wm, output, &plate);

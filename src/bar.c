@@ -487,6 +487,11 @@ static bool bar_pointer_on(struct wm *wm) {
 		if (output->bar_tree == NULL) {
 			continue;
 		}
+		// A fullscreen window is the screen: its edge is not a way in, or a
+		// film would bring the plate out over its own last row
+		if (output_fullscreen(wm, output)) {
+			continue;
+		}
 		struct wlr_box zone;
 		if (wm->bar.progress >= 1.0) {
 			bar_live_box(wm, output, &zone);
@@ -537,6 +542,12 @@ static bool bar_window_on(struct wm *wm) {
 		wl_list_for_each(output, &wm->outputs, link) {
 			if (output->bar_tree == NULL) {
 				continue;
+			}
+			// Said out loud as well: a fullscreen window covers the plate and
+			// the bar goes away, which is the same answer its box gives and the
+			// one the box would stop giving if a fullscreen box were ever inset
+			if (output_fullscreen(wm, output)) {
+				return true;
 			}
 			struct wlr_box plate;
 			bar_plate_box(wm, output, &plate);

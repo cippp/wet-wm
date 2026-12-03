@@ -171,7 +171,8 @@ def autohide(compositor):
     not the strip — that is the two hundred pixels of a window's bottom edge a
     bar with a strip and a plate-sized hit box would eat — and the strip is as
     long as the plate, not as the edge, which is the jump a person sees while
-    the pointer is held beside it.
+    the pointer is held beside it — and a fullscreen window has the screen, so
+    its strip draws nothing either.
     """
     compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
     compositor.ok("settle")
@@ -211,6 +212,24 @@ def autohide(compositor):
         raise fx.ScenarioError("the strip drew no bar: %d px" % shown)
     if not is_lit(dot_colour(frame, 1)):
         raise fx.ScenarioError("the bar the strip brought out has no lit dot")
+
+    # A fullscreen window has the screen: the same strip draws nothing over it,
+    # because a plate out of a film's own edge is the compositor talking over
+    # what the person asked for
+    compositor.ok("key super+shift+f")
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    cover = infobar_pixels(frame)
+    if cover != 0:
+        raise fx.ScenarioError("the bar came out over a fullscreen window: %d px"
+                               % cover)
+    # ...and it is the state that was in the way, not the strip: out of
+    # fullscreen the same pointer brings the plate back
+    compositor.ok("key super+shift+f")
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    if infobar_pixels(frame) < 1000:
+        raise fx.ScenarioError("the strip drew nothing after the fullscreen")
 
     # Past the plate, and its grace, the bar is away again
     compositor.ok("pointer_motion %d %d" % (WIDTH // 2,

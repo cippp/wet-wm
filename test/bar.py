@@ -17,8 +17,9 @@ and waits for the entry's `Exec`.
 
 What it catches: the plate on the wrong edge or with the wrong thickness, an icon
 placed from the wrong corner of the plate, the bar drawn under the windows, a
-click that does not start the entry, and a bar that appears with no line in the
-file.
+click that does not start the entry, a bar that appears with no line in the
+file, and a strip that answers over a fullscreen window (the plate comes out on
+the window's own bottom row).
 """
 
 import os
@@ -393,6 +394,22 @@ def summon_strip(compositor):
                        want=(0, 0, 255))
         fx.check_pixel(frame, beside + step, HEIGHT - 3,
                        "and the edge there is the window's", want=(0, 0, 255))
+    # A fullscreen window has the screen: the same strip draws nothing over it,
+    # because a plate out of a film's own edge is the compositor talking over
+    # what the person asked for
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - 3))
+    compositor.ok("settle")
+    fx.check_pixel(compositor.dump("-"), *centre("bottom"),
+                   "the strip is the window's before fullscreen", want=PICTURE)
+    compositor.ok("key super+shift+f")
+    compositor.ok("settle")
+    fx.check_pixel(compositor.dump("-"), *centre("bottom"),
+                   "a fullscreen window has the strip too", want=(0, 0, 255))
+    compositor.ok("key super+shift+f")
+    compositor.ok("settle")
+    fx.check_pixel(compositor.dump("-"), *centre("bottom"),
+                   "and the strip answers again out of fullscreen",
+                   want=PICTURE)
 
 
 def no_strip(compositor):
