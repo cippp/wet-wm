@@ -25,17 +25,21 @@
 #define DESKTOP_NAME_MAX 128
 #define DESKTOP_EXEC_MAX 512
 #define DESKTOP_ICON_MAX 128
+#define DESKTOP_GENERIC_MAX 128
 #define DESKTOP_MESSAGE_MAX 256
 
 /* One entry, as the file says it. `exec` is the raw `Exec=` — the field codes
  * are `desktop_command()`'s business, because a launcher runs it and a bar
  * showing the name does not. `icon` is empty when the file names none;
- * `terminal` is `Terminal=true`, which a launcher honours. */
+ * `generic` is `GenericName=` (`Text Editor`, `Web Browser`) and empty when the
+ * file names none — the line a launcher puts under the name, and the one a bar
+ * has no room for; `terminal` is `Terminal=true`, which a launcher honours. */
 struct desktop_entry {
 	char id[DESKTOP_ID_MAX];
 	char name[DESKTOP_NAME_MAX];
 	char exec[DESKTOP_EXEC_MAX];
 	char icon[DESKTOP_ICON_MAX];
+	char generic[DESKTOP_GENERIC_MAX];
 	char path[PATH_MAX];
 	bool terminal;
 	// `NoDisplay=true`: the file is installed and starts, and a list of

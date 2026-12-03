@@ -238,6 +238,14 @@ def main():
         if not band:
             raise fx.ScenarioError("the chosen row is not marked")
         first_band = min(band)
+        # ...and the band is a shade of the ink, not the ink: an opaque band is a
+        # row whose name is drawn in the band's own colour
+        shaded = pixel(image, PLATE_COLUMN, first_band + 2)
+        for got, plate, ink in zip(shaded, PLATE, (248, 246, 218)):
+            if got > plate + (ink - plate) * 0.45:
+                raise fx.ScenarioError("the chosen row's band is %r, not a shade "
+                                       "between the plate %r and the ink"
+                                       % (shaded, PLATE))
 
         # Typing filters: `zzz` leaves nothing, so the plate is the field's line
         # alone, and the row height is what the three-row plate adds

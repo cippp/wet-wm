@@ -55,6 +55,7 @@ static int file_parse(FILE *file, const char *path, struct desktop_entry *entry,
 	entry->name[0] = '\0';
 	entry->exec[0] = '\0';
 	entry->icon[0] = '\0';
+	entry->generic[0] = '\0';
 	entry->terminal = false;
 	entry->nodisplay = false;
 
@@ -104,6 +105,8 @@ static int file_parse(FILE *file, const char *path, struct desktop_entry *entry,
 			copy_field(entry->exec, sizeof(entry->exec), value);
 		} else if (strcmp(key, "Icon") == 0) {
 			copy_field(entry->icon, sizeof(entry->icon), value);
+		} else if (strcmp(key, "GenericName") == 0) {
+			copy_field(entry->generic, sizeof(entry->generic), value);
 		} else if (strcmp(key, "Terminal") == 0) {
 			entry->terminal = strncmp(value, "true", 4) == 0;
 		} else if (strcmp(key, "Hidden") == 0) {

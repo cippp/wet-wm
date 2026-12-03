@@ -49,9 +49,31 @@ static int menu_line(const struct wm *wm) {
 	return text_height(text_font(wm->config.font));
 }
 
+/* A row is one line, or two when the menu holds an entry with a `GenericName`:
+ * the rows are all the same height, because the scroll and the press read that
+ * height for every row, and a list of mixed heights is a list where the row under
+ * the pointer is not the row that gets picked. One entry with a second line is
+ * enough — a launcher whose rows change height as the field narrows is a launcher
+ * whose list jumps under the typing */
 static int menu_row_height(const struct wm *wm) {
 	int line = menu_line(wm);
-	return line > 0 ? line + MENU_ROW_GAP : 0;
+	int lines = wm->menu.lines > 1 ? 2 : 1;
+	return line > 0 ? lines * line + MENU_ROW_GAP : 0;
+}
+
+/* The ink of a row's second line: the plate showing through the ink, so the line
+ * is read after the name and not beside it. Mixed here rather than drawn with an
+ * alpha, because a scene buffer's colour is the whole line's */
+static uint32_t menu_dim_ink(const struct wm *wm) {
+	uint32_t ink = wm->config.notify_text_color;
+	uint32_t plate = wm->config.bar_color;
+	uint32_t out = 0;
+	for (int shift = 0; shift <= 16; shift += 8) {
+		uint32_t a = ink >> shift & 0xff;
+		uint32_t b = plate >> shift & 0xff;
+		out |= (uint32_t)((a * 0.6 + b * 0.4) + 0.5) << shift;
+	}
+	return out;
 }
 
 /* A row's picture is as tall as the row's line: the row is the line's height and
@@ -205,15 +227,22 @@ static const struct icon_image *menu_row_icon(struct wm *wm, int index) {
 	return menu->icon[index].pixels != NULL ? &menu->icon[index] : NULL;
 }
 
-/* A row: the entry's picture and its name on one line. The line is the row, so a
- * row with no picture is a name at the same place as the ones with */
+/* A row: the entry's picture and its name on one line, and the entry's generic
+ * name under it in a dimmer ink when the row has two lines. The line is the row,
+ * so a row with no picture is a name at the same place as the ones with */
 static struct wlr_scene_buffer *menu_row(struct wm *wm,
 		struct wlr_scene_tree *tree, int index, uint32_t color, int x, int y,
 		int width) {
 	const struct desktop_entry *entry = &wm->menu.all[index];
-	return menu_node(tree, text_draw_icon(text_font(wm->config.font),
-		entry->name, color, 0x00000000, 0, width, menu_row_icon(wm, index),
-		MENU_ICON_GAP), x, y);
+	struct wlr_scene_buffer *node = menu_node(tree,
+		text_draw_icon(text_font(wm->config.font), entry->name, color,
+		0x00000000, 0, width, menu_row_icon(wm, index), MENU_ICON_GAP),
+		x, y);
+	if (wm->menu.lines > 1 && entry->generic[0] != '\0') {
+		menu_text(wm, tree, entry->generic, menu_dim_ink(wm), x, y
+			+ menu_line(wm), width);
+	}
+	return node;
 }
 
 /* Is this entry one the config named? The names are `.desktop` ids, written the
@@ -393,6 +422,14 @@ static void menu_render(struct wm *wm) {
 			// enough to read the name through, and not a colour of its own
 			float band[4];
 			color_rgba(ink, band);
+			// `color_rgba` hands the colour over premultiplied, and the band
+			// is the same ink at 16%: the channels have to come down with the
+			// alpha, or the scene composites an almost opaque band and the name
+			// written on it is the band's own colour — a row that reads as a
+			// white bar with nothing on it
+			for (int c = 0; c < 3; c++) {
+				band[c] *= 0.16f;
+			}
 			band[3] = 0.16f;
 			struct wlr_scene_rect *highlight = wlr_scene_rect_create(tree,
 				box.width - 2 * MENU_PAD, row_height, band);
@@ -474,6 +511,7 @@ void menu_close(struct wm *wm) {
 	menu->top = 0;
 	menu->typed[0] = '\0';
 	menu->len = 0;
+	menu->lines = 1;
 }
 
 /* The entries, read now: `lib/desktop` walks the data directories and the
@@ -489,6 +527,13 @@ static bool menu_entries(struct wm *wm) {
 		return false;
 	}
 	menu->all_count = desktop_scan(menu->all, DESKTOP_ENTRIES);
+	menu->lines = 1;
+	for (int i = 0; i < menu->all_count; i++) {
+		if (menu->all[i].generic[0] != '\0') {
+			menu->lines = 2;
+			break;
+		}
+	}
 	if (menu->all_count == 0) {
 		wlr_log(WLR_ERROR, "wet: the menu has no entries to show");
 		return false;
