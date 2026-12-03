@@ -103,6 +103,8 @@ struct wm;
 struct desktop_entry;
 struct modules;
 struct layer_surface;
+struct icon_theme;
+struct icon_image;
 
 struct perf_timer {
 	struct wlr_scene_timer timer;
@@ -1019,6 +1021,13 @@ struct wm {
 		int *row;
 		int count;
 		int chosen, top;
+		// The theme the rows' pictures come from, loaded once at open, and one
+		// picture per entry run as tall as a row's line: `tried` is the entry
+		// that was looked up, so a theme with no such icon is asked once and
+		// not on every keystroke
+		struct icon_theme *theme;
+		struct icon_image *icon;
+		bool *icon_tried;
 		// The field's line, as a string and as its length: the plate draws the
 		// one and the cursor goes after the other
 		char typed[64];
@@ -1587,6 +1596,12 @@ void client_send_close(struct client *client);
 
 /* wm.c */
 void spawn_command(const char *command);
+
+/* The theme the session's pictures come from: the config's `icon_theme`, then the
+ * one the desktop is set to (`gtk-icon-theme-name` in GTK's settings.ini), then
+ * `hicolor`, which every theme inherits. The bar, the message plate and the
+ * menu's rows read it the same way, so a session's icons are one theme's */
+void wm_icon_theme_name(struct wm *wm, char *out, size_t len);
 
 /* The same, with one variable added to the child's environment: the launcher's
  * activation token is the one thing a command started from here has to tell the

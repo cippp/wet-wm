@@ -909,51 +909,6 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 	return true;
 }
 
-/* The theme the entries' pictures come from: the config's `icon_theme`, or the
- * one the desktop is set to (`gtk-icon-theme-name`), or `hicolor`, which every
- * theme inherits. The same rule the message plate's icons follow. */
-static void bar_theme_name(struct wm *wm, char *out, size_t len) {
-	if (wm->config.icon_theme[0] != '\0') {
-		snprintf(out, len, "%s", wm->config.icon_theme);
-		return;
-	}
-	snprintf(out, len, "hicolor");
-	const char *home = getenv("HOME");
-	if (home == NULL) {
-		return;
-	}
-	char path[PATH_MAX];
-	snprintf(path, sizeof(path), "%s/.config/gtk-3.0/settings.ini", home);
-	FILE *file = fopen(path, "r");
-	if (file == NULL) {
-		return;
-	}
-	char line[512];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		if (strncmp(line, "gtk-icon-theme-name", 19) != 0) {
-			continue;
-		}
-		char *value = strchr(line, '=');
-		if (value == NULL) {
-			continue;
-		}
-		value++;
-		while (*value == ' ' || *value == '\t') {
-			value++;
-		}
-		value[strcspn(value, "\r\n")] = '\0';
-		if (*value == '"' || *value == '\'') {
-			value++;
-			value[strcspn(value, "\"'")] = '\0';
-		}
-		if (*value != '\0') {
-			snprintf(out, len, "%s", value);
-		}
-		break;
-	}
-	fclose(file);
-}
-
 /* The picture of a window that is already running: its `app_id` is a `.desktop`
  * id often enough to be worth the lookup, and the rest is the same rule the
  * entries above follow — the entry's `Icon=`, or the id itself, in the config's
@@ -975,7 +930,7 @@ struct wlr_buffer *bar_theme_icon(struct wm *wm, const char *app_id) {
 			entry.icon[0] != '\0' ? entry.icon : entry.id);
 	}
 	char theme_name[ICON_THEME_MAX];
-	bar_theme_name(wm, theme_name, sizeof(theme_name));
+	wm_icon_theme_name(wm, theme_name, sizeof(theme_name));
 	struct icon_theme theme;
 	if (!icon_theme_load(&theme, theme_name, err, sizeof(err))) {
 		return NULL;
@@ -1083,7 +1038,7 @@ void bar_start(struct wm *wm) {
 		return;
 	}
 	char theme_name[ICON_THEME_MAX];
-	bar_theme_name(wm, theme_name, sizeof(theme_name));
+	wm_icon_theme_name(wm, theme_name, sizeof(theme_name));
 	struct icon_theme theme;
 	if (!icon_theme_load(&theme, theme_name, err, sizeof(err))) {
 		wlr_log(WLR_INFO, "wet: no icon theme %s (%s): the bar is boxes",

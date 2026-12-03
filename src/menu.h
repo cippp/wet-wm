@@ -3,8 +3,9 @@
  * desktop's entries in the order `lib/menu` scores them as they are typed.
  *
  * It is the calendar's sibling and not a client: a tree of the WM's own, above
- * everything, and while it is open every key is its own. An entry is a line:
- * what the row's `Exec` says is run the way a `bind` runs its command.
+ * everything, and while it is open every key is its own. An entry is a line: the
+ * entry's `Icon=` from the session's theme, as tall as the line, and its name
+ * after it; what the row's `Exec` says is run the way a `bind` runs its command.
  */
 
 #pragma once

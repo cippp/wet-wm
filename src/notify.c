@@ -43,50 +43,6 @@ static void notify_dismiss(struct wm *wm) {
 
 #ifdef HAVE_FCFT
 
-/* The theme the icons come from: the config's name, or the one the desktop is
- * set to. GTK's `settings.ini` is where every bar reads it, and `hicolor` is the
- * one every theme inherits, so a machine that says nothing still has the
- * specification's fallback */
-static void icon_theme_name(struct wm *wm, char *out, size_t len) {
-	if (wm->config.icon_theme[0] != '\0') {
-		snprintf(out, len, "%s", wm->config.icon_theme);
-		return;
-	}
-	const char *home = getenv("HOME");
-	char path[PATH_MAX];
-	snprintf(path, sizeof(path), "%s/gtk-3.0/settings.ini",
-		home != NULL ? home : "");
-	FILE *file = fopen(path, "r");
-	if (file == NULL) {
-		snprintf(out, len, "hicolor");
-		return;
-	}
-	snprintf(out, len, "hicolor");
-	char line[512];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		char *value = strchr(line, '=');
-		if (value == NULL
-				|| strncmp(line, "gtk-icon-theme-name", 19) != 0) {
-			continue;
-		}
-		value++;
-		while (*value == ' ' || *value == '\t') {
-			value++;
-		}
-		size_t length = strcspn(value, "\r\n");
-		value[length] = '\0';
-		if (*value == '"' || *value == '\'') {
-			value++;
-			value[strcspn(value, "\"'")] = '\0';
-		}
-		if (*value != '\0') {
-			snprintf(out, len, "%s", value);
-		}
-		break;
-	}
-	fclose(file);
-}
-
 /* The `Icon=` of the desktop entry `app_id` names: `<app_id>.desktop` under the
  * applications directories, XDG's order (`$XDG_DATA_HOME`, then
  * `$XDG_DATA_DIRS`). False when no entry or no `Icon=` — a client that says
@@ -181,7 +137,7 @@ static bool notify_icon(struct wm *wm, const char *app_id, const char *app_icon,
 	}
 	char err[256] = "";
 	char theme_name[ICON_THEME_MAX];
-	icon_theme_name(wm, theme_name, sizeof(theme_name));
+	wm_icon_theme_name(wm, theme_name, sizeof(theme_name));
 
 	struct icon_theme theme;
 	if (!icon_theme_load(&theme, theme_name, err, sizeof(err))) {

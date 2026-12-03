@@ -2909,3 +2909,51 @@ void arrange(struct wm *wm) {
 	// which is the one thing `state` is asked to say and the one it had wrong
 	runtime_state_changed(wm);
 }
+
+/* The theme the session's pictures come from. It lives here because it is the
+ * session's answer and not one plate's: the bar's icons, the message plate's and
+ * the menu's rows are one machine's icons, and a bar and a menu that named
+ * different themes would be two desktops. GTK's `settings.ini` is where every bar
+ * reads the desktop's choice, and `hicolor` is the theme every other inherits, so
+ * a machine that says nothing still has the specification's fallback */
+void wm_icon_theme_name(struct wm *wm, char *out, size_t len) {
+	if (wm->config.icon_theme[0] != '\0') {
+		snprintf(out, len, "%s", wm->config.icon_theme);
+		return;
+	}
+	snprintf(out, len, "hicolor");
+	const char *home = getenv("HOME");
+	if (home == NULL) {
+		return;
+	}
+	char path[PATH_MAX];
+	snprintf(path, sizeof(path), "%s/.config/gtk-3.0/settings.ini", home);
+	FILE *file = fopen(path, "r");
+	if (file == NULL) {
+		return;
+	}
+	char line[512];
+	while (fgets(line, sizeof(line), file) != NULL) {
+		if (strncmp(line, "gtk-icon-theme-name", 19) != 0) {
+			continue;
+		}
+		char *value = strchr(line, '=');
+		if (value == NULL) {
+			continue;
+		}
+		value++;
+		while (*value == ' ' || *value == '\t') {
+			value++;
+		}
+		value[strcspn(value, "\r\n")] = '\0';
+		if (*value == '"' || *value == '\'') {
+			value++;
+			value[strcspn(value, "\"'")] = '\0';
+		}
+		if (*value != '\0') {
+			snprintf(out, len, "%s", value);
+		}
+		break;
+	}
+	fclose(file);
+}

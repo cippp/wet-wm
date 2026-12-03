@@ -12,7 +12,9 @@ The entries are a fixture tree: four `.desktop` files in a temporary
 `XDG_DATA_HOME`, with `XDG_DATA_DIRS` on a path that does not exist, so the
 machine's own programs are not in the list and the numbers are the fixture's.
 Two of them are in `menu_prefer`, which is the order of the list while the field
-is empty — the bar's kind of name in the menu's own place.
+is empty — the bar's kind of name in the menu's own place. An icon theme beside
+them answers for one entry, so a row with a picture and a row without are read on
+the same plate.
 
 What the scenario asserts, one property each:
 
@@ -28,17 +30,23 @@ What the scenario asserts, one property each:
   field is empty;
 * Escape takes the plate down and the window under it still has the focus.
 
+* a row whose entry has a picture in the theme starts with it, at the row's left
+  edge and as tall as the line, and a row with none is its name.
+
 Mutations caught: the list drawn with every entry regardless of the field (the
 count does not move); the rows drawn under the plate instead of in it (the plate's
 height does not follow the count); the preferred names ignored (the first row is
 `File Manager`, not `Kitty`); keys passed to the client (it paints); Escape
-leaving the plate up, or leaving the focus nowhere.
+leaving the plate up, or leaving the focus nowhere; the pictures not asked for (the
+first pixel of `File Manager`'s row is the plate's colour).
 """
 
 import os
+import struct
 import sys
 import tempfile
 import time
+import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", "umbrella", "test"))
@@ -56,6 +64,10 @@ PLATE = (0x10, 0x20, 0x30)
 RED = (255, 0, 0)
 GREEN = (0, 255, 0)
 BLUE = (0, 0, 255)
+# The one entry with a picture, and the picture the theme has for it: a colour
+# nothing else in the plate is, so a row with an icon is a pixel of it
+MAGENTA = (255, 0, 255)
+ICON_NAME = "wet-menu-icon"
 
 # Where the plate is, from the menu's own geometry: half the screen wide, a
 # quarter of the way down
@@ -78,6 +90,7 @@ border = 0
 gaps = 0
 background = #202020
 bar_color = #102030
+icon_theme = hicolor
 menu_rows = 3
 menu_prefer = kitty firefox
 bind super+d = menu
@@ -89,9 +102,27 @@ def desktop_client(color):
 
 
 
+def write_png(path, colour, size):
+    """A square of one colour: the smallest picture an icon theme can hold."""
+    raw = b"".join(b"\x00" + bytes(colour) * size for _ in range(size))
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff))
+
+    with open(path, "wb") as file:
+        file.write(b"\x89PNG\r\n\x1a\n"
+                   + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2,
+                                                0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress(raw))
+                   + chunk(b"IEND", b""))
+
+
 def write_entries(directory):
     """The fixture tree: four entries, and the preferred two are the ones a
-    Return in an empty field runs."""
+    Return in an empty field runs. One entry names a picture and the theme has
+    it; the others are names, which is what a theme that answers half the
+    desktop looks like."""
     applications = os.path.join(directory, "applications")
     os.makedirs(applications, exist_ok=True)
     colors = {"firefox": "ff0000", "kitty": "00ff00", "files": "0000ff",
@@ -103,6 +134,23 @@ def write_entries(directory):
                        "Type=Application\n"
                        "Name=%s\n"
                        "Exec=%s\n" % (name, desktop_client(colors[key])))
+            if key == "files":
+                file.write("Icon=%s\n" % ICON_NAME)
+    # The theme: a fixed 24 px directory, which is the nearest one above the
+    # row's line and what a real theme answers a launcher with
+    theme = os.path.join(directory, "icons", "hicolor")
+    os.makedirs(os.path.join(theme, "24x24", "apps"))
+    with open(os.path.join(theme, "index.theme"), "w") as file:
+        file.write("[Icon Theme]\n"
+                   "Name=hicolor\n"
+                   "Directories=24x24/apps\n"
+                   "\n"
+                   "[24x24/apps]\n"
+                   "Size=24\n"
+                   "Type=Fixed\n"
+                   "Context=Applications\n")
+    write_png(os.path.join(theme, "24x24", "apps", ICON_NAME + ".png"),
+              MAGENTA, 24)
     os.environ["XDG_DATA_HOME"] = directory
     os.environ["XDG_DATA_DIRS"] = "/nonexistent"
 
@@ -232,6 +280,22 @@ def main():
         if one != empty_rows + row_height:
             raise fx.ScenarioError("`fir` left %d rows of plate, not 1"
                                    % ((one - empty_rows) // row_height))
+
+        # The row's picture: `File Manager` is the entry the theme has an icon
+        # for, so its row starts with it — at the row's left edge and as tall
+        # as the line, which is where the name starts for a row with none
+        backspace(compositor, 3)
+        type_letters(compositor, "file")
+        image = frame(compositor)
+        span = plate_span(image)
+        if span is None:
+            raise fx.ScenarioError("`files` left no plate")
+        line = empty_rows - 2 * 8 - 6
+        icon_x = PLATE_X + 8 + line // 2
+        icon_y = span[0] + 8 + line + 6 + line // 2
+        check_pixel(image, icon_x, icon_y,
+                    "the icon of the row the theme has one for", want=MAGENTA)
+        backspace(compositor, 4)
 
         # The plate holds the keyboard: `n` is Super+n, the minimize, and with
         # the menu up it is refused instead of run — the window is where it was

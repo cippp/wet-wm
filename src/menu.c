@@ -32,6 +32,7 @@
 #include "desktop.h"
 #include "protocols/protocols.h"
 #include "history.h"
+#include "icon.h"
 #include "menu_score.h"
 #include "text.h"
 #include "wm.h"
@@ -41,6 +42,8 @@
 #define MENU_PAD 8
 #define MENU_ROW_GAP 6
 #define MENU_GAP 6
+/* The air between a row's picture and the name after it */
+#define MENU_ICON_GAP 6
 
 static int menu_line(const struct wm *wm) {
 	return text_height(text_font(wm->config.font));
@@ -49,6 +52,13 @@ static int menu_line(const struct wm *wm) {
 static int menu_row_height(const struct wm *wm) {
 	int line = menu_line(wm);
 	return line > 0 ? line + MENU_ROW_GAP : 0;
+}
+
+/* A row's picture is as tall as the row's line: the row is the line's height and
+ * not the icon's, so a theme with a 48 px icon does not make a 48 px row, and
+ * every name is the same size beside the same-sized picture */
+static int menu_icon_size(const struct wm *wm) {
+	return menu_line(wm);
 }
 
 static int menu_rows_shown(const struct wm *wm) {
@@ -96,25 +106,92 @@ static void menu_box(const struct wm *wm, const struct output *output,
 	}
 }
 
+/* A line as a node at `x`, `y`. The scene takes its own reference to the
+ * buffer, so the one the line came in as goes either way */
+static struct wlr_scene_buffer *menu_node(struct wlr_scene_tree *tree,
+		struct wlr_buffer *buffer, int x, int y) {
+	if (buffer == NULL) {
+		return NULL;
+	}
+	struct wlr_scene_buffer *node = wlr_scene_buffer_create(tree, buffer);
+	wlr_buffer_drop(buffer);
+	if (node == NULL) {
+		return NULL;
+	}
+	wlr_scene_node_set_position(&node->node, x, y);
+	return node;
+}
+
 /* One line of text at `x`, `y`, cut at `width`: the field's line and a row's are
  * the same call, and the caller reads the buffer back for the width the cursor
  * goes after */
 static struct wlr_scene_buffer *menu_text(struct wm *wm,
 		struct wlr_scene_tree *tree, const char *text, uint32_t color, int x,
 		int y, int width) {
-	struct wlr_buffer *buffer = text_draw(text_font(wm->config.font), text,
-		color, 0x00000000, 0, width);
-	if (buffer == NULL) {
+	return menu_node(tree, text_draw(text_font(wm->config.font), text, color,
+		0x00000000, 0, width), x, y);
+}
+
+/* The entries' pictures, one theme for as long as the plate is up: reading a
+ * theme walks the data directories and every `index.theme` in the chain, which is
+ * a price per open and not per row. A theme that cannot be read is a menu of
+ * names — a launcher that refused to open over a missing theme would be worse
+ * than one without pictures */
+static void menu_theme_open(struct wm *wm) {
+	struct menu *menu = &wm->menu;
+	char name[ICON_THEME_MAX];
+	wm_icon_theme_name(wm, name, sizeof(name));
+	char err[ICON_MESSAGE_MAX] = "";
+	menu->theme = calloc(1, sizeof(*menu->theme));
+	menu->icon = calloc(DESKTOP_ENTRIES, sizeof(*menu->icon));
+	menu->icon_tried = calloc(DESKTOP_ENTRIES, sizeof(*menu->icon_tried));
+	if (menu->theme == NULL || menu->icon == NULL
+			|| menu->icon_tried == NULL) {
+		return;
+	}
+	if (!icon_theme_load(menu->theme, name, err, sizeof(err))) {
+		wlr_log(WLR_INFO, "wet: the menu has no icon theme %s (%s)", name,
+			err);
+		free(menu->theme);
+		menu->theme = NULL;
+	}
+}
+
+/* The picture of the entry at `index`, looked up the first time the row is seen:
+ * a menu of the desktop's programs is a few hundred lookups when it opens and a
+ * few when it is typed in, so only the rows that are drawn are asked for. NULL
+ * when the theme has no such picture, and the row is its name */
+static const struct icon_image *menu_row_icon(struct wm *wm, int index) {
+	struct menu *menu = &wm->menu;
+	if (menu->theme == NULL || menu->icon == NULL || index < 0
+			|| index >= menu->all_count) {
 		return NULL;
 	}
-	struct wlr_scene_buffer *node = wlr_scene_buffer_create(tree, buffer);
-	if (node == NULL) {
-		wlr_buffer_drop(buffer);
-		return NULL;
+	if (!menu->icon_tried[index]) {
+		menu->icon_tried[index] = true;
+		const struct desktop_entry *entry = &menu->all[index];
+		char name[ICON_NAME_MAX];
+		snprintf(name, sizeof(name), "%s",
+			entry->icon[0] != '\0' ? entry->icon : entry->id);
+		char err[ICON_MESSAGE_MAX] = "";
+		if (!icon_lookup(menu->theme, name, menu_icon_size(wm),
+				&menu->icon[index], err, sizeof(err))) {
+			wlr_log(WLR_DEBUG, "wet: the menu has no icon for %s (%s)",
+				entry->id, err);
+		}
 	}
-	wlr_buffer_drop(buffer);
-	wlr_scene_node_set_position(&node->node, x, y);
-	return node;
+	return menu->icon[index].pixels != NULL ? &menu->icon[index] : NULL;
+}
+
+/* A row: the entry's picture and its name on one line. The line is the row, so a
+ * row with no picture is a name at the same place as the ones with */
+static struct wlr_scene_buffer *menu_row(struct wm *wm,
+		struct wlr_scene_tree *tree, int index, uint32_t color, int x, int y,
+		int width) {
+	const struct desktop_entry *entry = &wm->menu.all[index];
+	return menu_node(tree, text_draw_icon(text_font(wm->config.font),
+		entry->name, color, 0x00000000, 0, width, menu_row_icon(wm, index),
+		MENU_ICON_GAP), x, y);
 }
 
 /* Is this entry one the config named? The names are `.desktop` ids, written the
@@ -295,15 +372,14 @@ static void menu_render(struct wm *wm) {
 				wlr_scene_node_set_position(&highlight->node,
 					box.x + MENU_PAD, row_y);
 			}
-			menu_text(wm, tree, menu->all[menu->row[index]].name, ink,
+			// The row is drawn after the band, so the picture and the name are
+			// over it and not washed by it: the band is a shade, and a shade over
+			// a picture is a picture of the shade's colour
+			menu_row(wm, tree, menu->row[index], ink,
 				box.x + MENU_PAD, row_y + MENU_ROW_GAP / 2,
 				text_width_max);
-			if (highlight != NULL) {
-				// The name is drawn over the band
-				wlr_scene_node_raise_to_top(&highlight->node);
-			}
 		} else {
-			menu_text(wm, tree, menu->all[menu->row[index]].name, ink,
+			menu_row(wm, tree, menu->row[index], ink,
 				box.x + MENU_PAD, row_y + MENU_ROW_GAP / 2,
 				text_width_max);
 		}
@@ -319,6 +395,22 @@ void menu_close(struct wm *wm) {
 		wlr_scene_node_destroy(&menu->tree->node);
 		menu->tree = NULL;
 	}
+	if (menu->icon_tried != NULL) {
+		for (int i = 0; i < menu->all_count; i++) {
+			if (menu->icon_tried[i]) {
+				icon_image_fini(&menu->icon[i]);
+			}
+		}
+	}
+	if (menu->theme != NULL) {
+		icon_theme_fini(menu->theme);
+		free(menu->theme);
+		menu->theme = NULL;
+	}
+	free(menu->icon);
+	menu->icon = NULL;
+	free(menu->icon_tried);
+	menu->icon_tried = NULL;
 	free(menu->all);
 	menu->all = NULL;
 	free(menu->row);
@@ -405,6 +497,7 @@ void menu_open(struct wm *wm) {
 	if (!menu_entries(wm)) {
 		return;
 	}
+	menu_theme_open(wm);
 	menu->open = true;
 	menu->output = output;
 	menu->len = 0;
