@@ -18,8 +18,9 @@ and waits for the entry's `Exec`.
 What it catches: the plate on the wrong edge or with the wrong thickness, an icon
 placed from the wrong corner of the plate, the bar drawn under the windows, a
 click that does not start the entry, a bar that appears with no line in the
-file, and a strip that answers over a fullscreen window (the plate comes out on
-the window's own bottom row).
+file, a strip that answers over a fullscreen window (the plate comes out on the
+window's own bottom row), and a plate that does not come back when that window
+closes onto the one under it.
 """
 
 import os
@@ -27,6 +28,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import time
 import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -410,6 +412,32 @@ def summon_strip(compositor):
     fx.check_pixel(compositor.dump("-"), *centre("bottom"),
                    "and the strip answers again out of fullscreen",
                    want=PICTURE)
+    # ...and the strip goes back to the window under the plate when the
+    # fullscreen one closes: a plate that came back only over an empty screen
+    # would be a plate that stays away for as long as the person works
+    compositor.ok("spawn_client %s --size %dx%d --color 00ff00"
+                  % (CLIENT, WIDTH, HEIGHT))
+    compositor.ok("wait_mapped 2")
+    compositor.ok("settle")
+    compositor.ok("key super+shift+f")
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+    compositor.ok("settle")
+    fx.check_pixel(compositor.dump("-"), *centre("bottom"),
+                   "the second window's fullscreen is the screen",
+                   want=(0, 255, 0))
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - 3))
+    compositor.ok("settle")
+    fx.check_pixel(compositor.dump("-"), *centre("bottom"),
+                   "and its strip answers nothing either", want=(0, 255, 0))
+    compositor.ok("signal_client 2 TERM")
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        compositor.ok("settle")
+        if pixel(compositor.dump("-"), *centre("bottom")) == PICTURE:
+            break
+        time.sleep(0.05)
+    fx.check_pixel(compositor.dump("-"), *centre("bottom"),
+                   "the plate is back over the window under it", want=PICTURE)
 
 
 def no_strip(compositor):

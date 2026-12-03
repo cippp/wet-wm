@@ -172,7 +172,8 @@ def autohide(compositor):
     bar with a strip and a plate-sized hit box would eat — and the strip is as
     long as the plate, not as the edge, which is the jump a person sees while
     the pointer is held beside it — and a fullscreen window has the screen, so
-    its strip draws nothing either.
+    its strip draws nothing either; when that window closes, the plate is back
+    over the window that was under it, which is the state and not the pointer.
     """
     compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
     compositor.ok("settle")
@@ -230,6 +231,35 @@ def autohide(compositor):
     frame = compositor.dump("-")
     if infobar_pixels(frame) < 1000:
         raise fx.ScenarioError("the strip drew nothing after the fullscreen")
+
+    # ...and the strip goes back to the window under the plate when the
+    # fullscreen one closes: a plate that came back only over an empty screen
+    # would be a plate that stays away for as long as the person works
+    compositor.spawn_client("%s --size %dx%d --color 00ff00"
+                            % (CLIENT, WIDTH, HEIGHT), control=True)
+    compositor.ok("wait_mapped 2")
+    compositor.ok("settle")
+    compositor.ok("key super+shift+f")
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT // 2))
+    compositor.ok("settle")
+    if infobar_pixels(compositor.dump("-")) != 0:
+        raise fx.ScenarioError("the second window's fullscreen drew the plate")
+    compositor.ok("pointer_motion %d %d" % (WIDTH // 2, HEIGHT - 2))
+    compositor.ok("settle")
+    if infobar_pixels(compositor.dump("-")) != 0:
+        raise fx.ScenarioError("the second fullscreen window's strip drew the "
+                               "plate")
+    compositor.ok("signal_client 2 TERM")
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        with open(os.path.join(compositor.runtime, "wet", "state")) as state:
+            if len([line for line in state if line.startswith("client ")]) == 1:
+                break
+        time.sleep(0.05)
+    compositor.ok("settle")
+    if infobar_pixels(compositor.dump("-")) < 1000:
+        raise fx.ScenarioError("the plate did not come back when the fullscreen "
+                               "window closed")
 
     # Past the plate, and its grace, the bar is away again
     compositor.ok("pointer_motion %d %d" % (WIDTH // 2,
