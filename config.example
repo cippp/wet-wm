@@ -503,9 +503,13 @@ icon_size = 24
 # every key is the menu's, so nothing typed reaches the window under it. Return
 # runs the row chosen, Up and Down move through the list, and Escape (or a press
 # outside the plate, or a press on a row) puts it away. A row runs its entry's
-# `Exec` through `/bin/sh`, as a `bind` runs its command. The plate is the bar's
-# in everything else — `bar_color`, `font`, `radius`, `icon_size`, on the screen
-# the window with the focus is on.
+# `Exec` through `/bin/sh`, as a `bind` runs its command, and with
+# `XDG_ACTIVATION_TOKEN` in its environment: a window that had no input of its
+# own comes up focused. The plate is the bar's in everything else — `bar_color`,
+# `font`, `radius`, `icon_size`, on the screen the window with the focus is on.
+#
+# It is on `mod+shift+d` by default (the key is in `--dump-config` like any
+# other), and a file that writes its own keys with `default_binds = 0` names it:
 # bind super+shift+d = menu
 
 # How many rows the list shows, 1..64, default 8. The field's own line is above

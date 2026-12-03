@@ -24,6 +24,7 @@
 #include "infobar.h"
 #include "menu.h"
 #include "modules.h"
+#include "welcome.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -375,6 +376,9 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// The launcher bar: the names are files, so they are resolved here and not
 	// in the parse, and a list that changed is a new bar on every screen
 	bar_start(wm);
+	// The signpost of a session with no config file is a plate for a session
+	// without one: a file read — this one — is the answer it asked for
+	welcome_close(wm);
 	// The menu's plate was drawn with the old colours and the old preferred
 	// names, and its entries are the files it read when it opened: both are the
 	// new file's now, so the plate goes and the next `menu` reads them again
@@ -439,6 +443,16 @@ void config_start(struct wm *wm) {
 			config_defaults(&config);
 		}
 	}
+	// A session with nothing to read at all: no source named, or a source no file
+	// is at. The parse treats both as the defaults and says nothing — a compositor
+	// that will not start over a missing file is one you cannot fix from inside
+	// it — so the plate that says which keys work and where the file goes is the
+	// one thing between a person and a screen that looks like a desktop that does
+	// nothing (src/welcome.c). A file that is there is the session's whatever it
+	// says: a broken one has its own toast, which names a line
+	struct config_stamp stamp;
+	config_stamp_get(location.inline_text ? "" : location.text, &stamp);
+	wm->config_none = !location.inline_text && !stamp.present;
 	config_apply(wm, &config, true);
 }
 

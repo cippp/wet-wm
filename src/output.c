@@ -5,6 +5,7 @@
 #include "wm.h"
 #include "bar.h"
 #include "infobar.h"
+#include "welcome.h"
 
 #include <strings.h>
 
@@ -248,10 +249,27 @@ bool write_capture(struct wlr_renderer *renderer, struct wlr_buffer *buffer,
 	if (length >= 4) {
 		png = strcasecmp(path + length - 4, ".png") == 0;
 	}
-	bool written = png ? background_png_write(path, width, height, rgb)
-		: write_ppm(path, width, height, rgb);
+	// Written beside the name and renamed onto it: a screenshot is a file a
+	// script globs for, and one that appears only when it is whole is a file that
+	// a reader cannot catch half-written. The name is the instant it was taken
+	// (`shot-<stamp>-screen.png`), so the file showing up *is* the signal that it
+	// is there — and a glob that finds it has found all of it
+	char partial[PATH_MAX];
+	snprintf(partial, sizeof(partial), "%s.tmp", path);
+	bool written = png ? background_png_write(partial, width, height, rgb)
+		: write_ppm(partial, width, height, rgb);
 	free(rgb);
-	return written;
+	if (!written) {
+		unlink(partial);
+		return false;
+	}
+	if (rename(partial, path) != 0) {
+		wlr_log_errno(WLR_ERROR, "%s: the picture could not be moved into "
+			"place", path);
+		unlink(partial);
+		return false;
+	}
+	return true;
 }
 
 /* The output is not the size it was placed for: `add_auto` gave it a place when
@@ -665,6 +683,10 @@ static bool output_attach(struct wm *wm, struct output *output) {
 	// same rule, of its own plate
 	bar_output_add(wm, output);
 	infobar_output_add(wm, output);
+	// A session with no config file at all says so once, on the first screen
+	// that is ready to draw it: a person looking at a session that does
+	// nothing has no other way to find out why (src/welcome.c)
+	welcome_show(wm);
 	return true;
 }
 

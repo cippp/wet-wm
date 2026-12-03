@@ -806,6 +806,10 @@ struct wm {
 	// file and no stamp
 	char config_path[PATH_MAX];
 	bool config_inline;
+	// No source was read at all: no `$WET_CONFIG`, no file in the XDG
+	// directory. A config that is there and does not parse is not this — that
+	// one has a toast saying which line is wrong (src/welcome.c)
+	bool config_none;
 	// The file as the last read found it. Nothing watches it: it is read at
 	// startup and on `reload`, and the file that moves a running session is
 	// the settings one below
@@ -985,6 +989,15 @@ struct wm {
 		// The month on show, for the log and the dump
 		int month, year;
 	} calendar;
+	// The plate a session with no config file shows (src/welcome.c): what the
+	// default keys do and the lines a file needs. `shown` is "it has been up",
+	// because it is a signpost and not a widget: a session shows it once
+	struct {
+		struct wlr_scene_tree *tree;
+		struct wlr_box box;
+		bool open;
+		bool shown;
+	} welcome;
 	// The launcher's menu (src/menu.c): the plate with a field and the entries
 	// of the desktop. `all` is what `lib/desktop` read when it opened — the
 	// files are not read again on a keystroke — and `row` the entries the field

@@ -763,6 +763,12 @@ void config_defaults(struct config *config) {
 	config->bindings[config->binding_count++] = (struct keybinding){
 		.mods = mod | WLR_MODIFIER_SHIFT, .sym = XKB_KEY_o,
 		.action = BIND_TRANSPARENCY };
+	// The launcher's menu: `mod+d` counts the master windows, and the menu is the
+	// one key that gets a person to a program in a session that has no bar and
+	// nothing else of its own
+	config->bindings[config->binding_count++] = (struct keybinding){
+		.mods = mod | WLR_MODIFIER_SHIFT, .sym = XKB_KEY_d,
+		.action = BIND_MENU };
 	for (int i = 1; i <= WORKSPACES; i++) {
 		xkb_keysym_t sym = XKB_KEY_1 + (i - 1);
 		config->bindings[config->binding_count++] = (struct keybinding){
