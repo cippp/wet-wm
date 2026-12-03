@@ -89,6 +89,28 @@ static int menu_height(const struct wm *wm) {
 		+ menu_rows_shown(wm) * menu_row_height(wm);
 }
 
+/* The plate's slide, as an offset above the place it comes to rest: it comes down
+ * from the top edge of the screen over `animations[bar]` ms — the bar's own
+ * length, because the menu is a plate that arrives the way the bar does — and the
+ * curve is the clock's ease-out, so it lands without stopping dead. 0 when there
+ * is nothing left to slide, which is what `animations = 0` is on every frame */
+static int menu_slide_offset(struct wm *wm, const struct wlr_box *box) {
+	struct menu *menu = &wm->menu;
+	int duration = wm->animation_ms[ANIMATION_BAR];
+	if (duration <= 0) {
+		return 0;
+	}
+	double t = (double)(animation_now(wm) - menu->slide_since) / duration;
+	if (t < 0) {
+		t = 0;
+	} else if (t > 1) {
+		t = 1;
+	}
+	double curve = 1 - (1 - t) * (1 - t) * (1 - t);
+	int travel = box->height + MENU_PAD;
+	return (int)((1 - curve) * travel + 0.5);
+}
+
 /* Where the plate goes: centred across the screen, a quarter of the way down —
  * high enough to read without looking over the whole page, and not under the
  * pointer where the press that opened it left it. Kept inside the screen */
@@ -311,10 +333,16 @@ static void menu_render(struct wm *wm) {
 	}
 	struct wlr_box box;
 	menu_box(wm, menu->output, &box);
+	// The place it rests at, and how far above it the slide has it: the tree is
+	// moved and every row keeps the place it was given, so a frame of the slide
+	// is a frame of the whole plate
+	menu->base_y = box.y;
+	menu->slide_offset = menu_slide_offset(wm, &box);
 	struct wlr_scene_tree *tree = wlr_scene_tree_create(&wm->scene->tree);
 	if (tree == NULL) {
 		return;
 	}
+	wlr_scene_node_set_position(&tree->node, 0, -menu->slide_offset);
 	float plate_color[4];
 	color_rgba(wm->config.bar_color, plate_color);
 	struct wlr_scene_rect *plate = wlr_scene_rect_create(tree, box.width,
@@ -386,7 +414,30 @@ static void menu_render(struct wm *wm) {
 	}
 	menu->tree = tree;
 	menu->box = box;
+	// What the pointer's press test reads is the plate as it is drawn, not where
+	// it will be: a press during the slide is a press on the plate that is there
+	menu->box.y -= menu->slide_offset;
 	wlr_scene_node_raise_to_top(&tree->node);
+}
+
+/* One frame of the slide: the offset is read from the clock, and the frame that
+ * finds it at 0 is the last one the slide asks for. A plate with no slide
+ * (`animations[bar] = 0`) answers false on every frame, and so does one that is
+ * not on the screen */
+bool menu_update(struct wm *wm) {
+	struct menu *menu = &wm->menu;
+	if (!menu->open || menu->tree == NULL) {
+		return false;
+	}
+	struct wlr_box box = menu->box;
+	box.y = menu->base_y;
+	int offset = menu_slide_offset(wm, &box);
+	if (offset != menu->slide_offset) {
+		menu->slide_offset = offset;
+		wlr_scene_node_set_position(&menu->tree->node, 0, -offset);
+		menu->box.y = menu->base_y - offset;
+	}
+	return offset != 0;
 }
 
 void menu_close(struct wm *wm) {
@@ -499,6 +550,7 @@ void menu_open(struct wm *wm) {
 	}
 	menu_theme_open(wm);
 	menu->open = true;
+	menu->slide_since = animation_now(wm);
 	menu->output = output;
 	menu->len = 0;
 	menu->typed[0] = '\0';

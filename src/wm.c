@@ -2371,6 +2371,13 @@ void client_set_position(struct client *client, int x, int y) {
  * there. A window dragged past the left or the top edge starts off the layout, so
  * then its middle decides — the screen that is showing it. */
 struct output *output_of_client(struct wm *wm, struct client *client) {
+	// No window is "the screen of the window with the focus" not answering, and
+	// not a crash: the callers have their own fallback (the launcher's menu opens
+	// on the first screen when nothing has the focus, which is a session whose
+	// first key is the one that opens it)
+	if (client == NULL) {
+		return NULL;
+	}
 	int x = 0, y = 0;
 	wlr_scene_node_coords(&client->group->node, &x, &y);
 	struct wlr_output *wlr_output = wlr_output_layout_output_at(

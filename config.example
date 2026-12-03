@@ -405,7 +405,8 @@ focus_transition = mix
 # the frame it is asked and no pop either), `focus` (everything the focus
 # moves: the ring's colour and the theater mode's dimming, which is one
 # transition and so one duration) and `bar` (the launcher sliding out of its
-# edge, and back in). One of them takes its own line, and only that one:
+# edge, and back in, and the menu's plate coming down from the top of the screen
+# when it opens). One of them takes its own line, and only that one:
 # everything else goes on following `animations`, wherever in the file that
 # line is.
 # animations[slide] = 0

@@ -1028,6 +1028,12 @@ struct wm {
 		struct icon_theme *theme;
 		struct icon_image *icon;
 		bool *icon_tried;
+		// The slide it came down with: the clock it started on, where it comes
+		// to rest, and how far up it is drawn right now — `animations[bar]` ms,
+		// and none of it when that is 0
+		int slide_since;
+		int base_y;
+		int slide_offset;
 		// The field's line, as a string and as its length: the plate draws the
 		// one and the cursor goes after the other
 		char typed[64];

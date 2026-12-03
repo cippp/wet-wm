@@ -27,6 +27,10 @@ void menu_open(struct wm *wm);
  * reload path, where the entries and the config that named them are read again */
 void menu_close(struct wm *wm);
 
+/* One frame of the plate's slide, and whether it has another one to go: called
+ * with the bar's and the windows' own frames, from the output's frame handler.*/
+bool menu_update(struct wm *wm);
+
 /* The keys the menu answers as symbols — Escape, Return, BackSpace and the two
  * arrows — and false for every other one, which is a letter's business or
  * nobody's. False when the menu is closed, so a caller may ask unconditionally.
