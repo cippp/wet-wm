@@ -3,24 +3,31 @@
 # name what it changes. It is read when the session starts, and again on
 # `reload` (or `bind super+r = reload`).
 #
+
 # The LIVE file is another one: $XDG_RUNTIME_DIR/wet/settings, which the
 # compositor writes with this same syntax and reads back a second after you
 # save it. Edit that one to change blur, gaps, a binding on a running session;
 # save this file and press `reload` to come back to what it says. Only one of
 # the two is watched, so there is never a question of which one won.
 #
+
 # Where it goes (the first one that exists is used):
 #   $WET_CONFIG
 #   $XDG_CONFIG_HOME/wet/config
 #   $HOME/.config/wet/config
 #
+
 #   mkdir -p ~/.config/wet
 #   cp config.example ~/.config/wet/config
 #
+
 # The format is `key = value`, one per line, `#` for a comment. An unknown key
 # or a value of the wrong shape is an error naming the line, and a file that
 # does not parse is not applied at all: the compositor keeps what it had.
 #
+
+## Includes
+
 # A file can bring in another one: `include` reads the named file where the line
 # stands, so its keys are the file's keys in that order — the last line wins,
 # even when the lines are in different files. A relative name is looked for next
@@ -29,17 +36,148 @@
 # line rather than a depth that runs out. A fragment that does not parse fails
 # the line that included it. `--dump-config` writes the keys with `# file: line`
 # above each one that came from a fragment.
+# include = output.conf
 #
-#   include = output.conf
 #   include = effects/colours
+#   include = ~/Pictures/palette
+
+## The output
+
+# The backdrop under everything: one key, four kinds.
+#
+# A colour, as #RRGGBB (the hash is optional; the default is #00ff00), or
+# #RRGGBBAA with an alpha as its last two digits — the alpha is the last pair,
+# as in CSS, and what it draws is that colour blended premultiplied over what is
+# under it, so #44444480 is half transparent grey;
+# `checker <cell> <a> <b>`, the pattern the scenarios measure;
+# `gradient <angle> <a> <b>`, the angle CSS's (clockwise, 0 pointing up); or a
+# path to a picture, `.png`, `.jpg` or `.jpeg` (which need the decoders:
+# -Dwallpaper). A picture says how it meets the screen: `cover` (the default,
+# also for a bare path) scales it to fill and crops the middle; `contain` fits it
+# whole and centred, the colour under it showing in the bands; `stretch` fills the
+# screen and does not keep the aspect; `tile` repeats it at its native size from
+# the top left. `~` is the home directory, and a path that cannot be read is
+# reported while the colour under it stays.
+background = #fe1e2e
+# background = gradient 135 #1e1e2e #45475a
+# background = ~/Pictures/wallhaven-ml136k.png
+# background = ~/Pictures/wallhaven-ml136k.jpg
+# background = contain ~/Pictures/portrait.jpg
+# background = stretch ~/Pictures/wallhaven-ml136k.png
+# background = tile ~/Pictures/pattern.png
+
+# Outputs to keep dark, one per line: `monitor = <output name> off`, the same
+# words the channel's `monitor` command takes, with the name `outputs` reports
+# (`eDP-1`, `HDMI-A-1`). The panel is switched off, not removed: it leaves the
+# layout, so its windows are tiled on the screens that are left, and the pointer
+# cannot walk into it. `monitor eDP-1 on` brings it back, and a screen switched
+# off this way stays off when it comes back on a cable — taking the line out of
+# this file or running the command is what turns it on again. The last screen
+# that is drawing is never switched off: a compositor with no output has no
+# windows either.
+# monitor = eDP-1 off
+
+# Or what a screen is enabled with, which is the other half of the same line:
+# the mode, and optionally the scale and the rotation.
+#
+#   monitor = eDP-1 1920x1200 scale 1.5        a panel that is not at 1:1
+#   monitor = DP-1 2560x1440@144 transform 90 a monitor on its side, at 144 Hz
+#   monitor = DP-2 scale 1.25                  the mode the screen already has
+#   monitor = "U2720Q" 2560x1440               the screen, not the port
+#   monitor = DP-1 2560x1440 pos 2560,0        where it sits in the layout
+#
+
+# A quoted name is matched against what the screen says about itself (the
+# description `outputs` does not print, but `wlr-randr` does) without case, as a
+# substring: a connector's number is the cable's — a dock or another enumeration
+# moves it — and the model is the screen's. Where both a connector and a
+# description name one screen, the connector wins. `off` is the connector's word
+# only. `pos <x>,<y>` is a place in the layout, negative included, and the order
+# carries on from there; it is not part of the "whole answer" the mode and the
+# scale are, so a line that stops naming one leaves the screen where it is.
+#
+# The size may be one of the panel's own modes (the refresh rate is then the
+# panel's) or any other size, which is a custom mode at the rate after `@`, or
+# 60 Hz. The scale is 0.5..4; the transform is normal, 90, 180, 270, flipped,
+# flipped-90, flipped-180 or flipped-270. The line is the whole answer for the
+# screen it names: what it does not say is 1 and `normal`, so a `reload` and a
+# restart agree, and a screen with no line is enabled the way wlroots says (its
+# preferred mode). `wlr-randr` changes the same three at runtime, and it is this
+# file that a session starts with.
+# monitor = eDP-1 1920x1200 scale 1.5
+
+## Layout
 
 # The space between two tiles, in pixels. 0 is none, and the default.
 gaps = 8
-# the space between the tiles and the output's edges; 0 is none, and the default
+
+# The space between the tiles and the output's edges; 0 is none, and the default.
 out_gaps = 0
+
 # How near an edge a dragged window has to be released to take that half (or,
 # near two edges, that quarter). 0 is off, and the default.
 snap = 0
+
+# The layout the compositor starts in: tile, float or monocle. Float is the
+# default, and the layout of every window nobody has asked for tiling yet. Every
+# workspace starts in it, and each one keeps its own afterwards — `layout` on the
+# control channel and the `layout` action below change the workspace on screen —
+# so a `reload` does not move it either: the file says where to start.
+#   tile     the master column on the left, the rest stacked on the right
+#   float    the windows keep the boxes they have; new ones are cascaded
+#   monocle  every window takes the whole area, the focused one on top
+layout = tile
+
+# One workspace can start in another layout; the rest of them take the line
+# above. A number outside 1..9 or a name that is not a layout refuses the file.
+# layout 2 = monocle
+
+# Where a window that maps joins the tiling order. The layout walks the list
+# from its head, so the head is the master column:
+#   master  the new window takes the master column: what this compositor has
+#           always done, and the default
+#   top     the first row of the stack, after the master column
+#   bottom  the last row of the stack: a window opened from a terminal leaves
+#           the terminal where it is
+new_window = master
+
+# Where a window that floats on its own appears — one nobody opened as a dialog
+# of another window. Whatever the answer, the window is on the screen: its place
+# is clamped into the output's usable area, frame included, and a window bigger
+# than that area is asked for the size that fits first.
+#   cascade    the corner, 40 px further per window: dwl's placement, the default
+#   cursor     the frame's corner at the pointer
+#   center     the middle of the output's usable area
+#   automatic  the emptiest spot on a 20 px grid, ties going to the middle
+# A dialog is not placed by this line: it is centred on its parent's output,
+# each prompt already there pushing the next one a step down-right.
+# placement = cursor
+
+# A floating window is drawn above the tiled ones even when it does not have the
+# focus: the dialog you are reading, the video kept in a corner, the polkit
+# prompt. 0, the default, is the stack that follows the focus, where the window
+# you just clicked into comes over the floating one. Fullscreen stays above
+# everything either way.
+# float_ontop = 1
+
+## Workspaces
+
+# How many workspaces the session has, 1..9: the digits the keyboard's
+# `workspace`/`send` keys go up to, the dots the infobar draws, the wheel's row
+# and the numbers `workspace <n>` accepts. No line is all nine, which is dwl's
+# digit row. A reload that lowers it takes the windows of the workspaces it drops
+# to the last one that stays, and the view with them; the names and layouts of
+# those workspaces keep their lines for the number to be raised again.
+# workspaces = 4
+
+# A name for a workspace. The number is the key; the name is what a person
+# calls it (it is what `workspace` replies, and what a status bar would show).
+workspace 1 = main
+workspace 2 = code
+workspace 3 = chat
+
+## The message plate
+
 # How long the compositor's own message stays on screen, in milliseconds: a
 # config that does not parse says which line, in a plate at the top of the
 # screen. 0 is the effect off — the message is a log line and nothing is drawn.
@@ -93,70 +231,7 @@ notify_icon_size = 24
 # more often a size apart than a font apart.
 # notify_font = DejaVu Sans Mono:size=16
 
-# The layout the compositor starts in: tile, float or monocle. Float is the
-# default, and the layout of every window nobody has asked for tiling yet. Every
-# workspace starts in it, and each one keeps its own afterwards — `layout` on the
-# control channel and the `layout` action below change the workspace on screen —
-# so a `reload` does not move it either: the file says where to start.
-#   tile     the master column on the left, the rest stacked on the right
-#   float    the windows keep the boxes they have; new ones are cascaded
-#   monocle  every window takes the whole area, the focused one on top
-layout = tile
-
-# One workspace can start in another layout; the rest of them take the line
-# above. A number outside 1..9 or a name that is not a layout refuses the file.
-# layout 2 = monocle
-
-# Where a window that maps joins the tiling order. The layout walks the list
-# from its head, so the head is the master column:
-#   master  the new window takes the master column: what this compositor has
-#           always done, and the default
-#   top     the first row of the stack, after the master column
-#   bottom  the last row of the stack: a window opened from a terminal leaves
-#           the terminal where it is
-new_window = master
-
-# Where a window that floats on its own appears — one nobody opened as a dialog
-# of another window. Whatever the answer, the window is on the screen: its place
-# is clamped into the output's usable area, frame included, and a window bigger
-# than that area is asked for the size that fits first.
-#   cascade    the corner, 40 px further per window: dwl's placement, the default
-#   cursor     the frame's corner at the pointer
-#   center     the middle of the output's usable area
-#   automatic  the emptiest spot on a 20 px grid, ties going to the middle
-# A dialog is not placed by this line: it is centred on its parent's output,
-# each prompt already there pushing the next one a step down-right.
-# placement = cursor
-
-# A floating window is drawn above the tiled ones even when it does not have the
-# focus: the dialog you are reading, the video kept in a corner, the polkit
-# prompt. 0, the default, is the stack that follows the focus, where the window
-# you just clicked into comes over the floating one. Fullscreen stays above
-# everything either way.
-# float_ontop = 1
-
-# The backdrop under everything: one key, four kinds.
-#
-# A colour, as #RRGGBB (the hash is optional; the default is #00ff00), or
-# #RRGGBBAA with an alpha as its last two digits — the alpha is the last pair,
-# as in CSS, and what it draws is that colour blended premultiplied over what is
-# under it, so #44444480 is half transparent grey;
-# `checker <cell> <a> <b>`, the pattern the scenarios measure;
-# `gradient <angle> <a> <b>`, the angle CSS's (clockwise, 0 pointing up); or a
-# path to a picture, `.png`, `.jpg` or `.jpeg` (which need the decoders:
-# -Dwallpaper). A picture says how it meets the screen: `cover` (the default,
-# also for a bare path) scales it to fill and crops the middle; `contain` fits it
-# whole and centred, the colour under it showing in the bands; `stretch` fills the
-# screen and does not keep the aspect; `tile` repeats it at its native size from
-# the top left. `~` is the home directory, and a path that cannot be read is
-# reported while the colour under it stays.
-background = #fe1e2e
-# background = gradient 135 #1e1e2e #45475a
-# background = ~/Pictures/wallhaven-ml136k.png
-# background = ~/Pictures/wallhaven-ml136k.jpg
-# background = contain ~/Pictures/portrait.jpg
-# background = stretch ~/Pictures/wallhaven-ml136k.png
-# background = tile ~/Pictures/pattern.png
+## The window's ring
 
 # A window's border, drawn outside it: the ring that says who has the focus.
 # 0 means no border. Default 4.
@@ -166,6 +241,41 @@ border = 4
 # with no ring at all, which then reads by its title bar alone. -1, the default,
 # is `border`'s.
 # float_border = 0
+
+# dwl's smart border, 1 or 0, default the file's 1. The only tiled window on an
+# output is the desktop, so it is drawn without the ring, without the corner
+# radius and without the shadow — and it is given the space the ring would have
+# taken, so no strip of wallpaper is left around it. 0 draws the ring around a
+# window that is alone on its screen, which is what this compositor did before
+# the option existed.
+smart_border = 1
+
+# What the ring goes around, `extents` or `geometry`, default `extents`. A window
+# is two rectangles: the surface the client paints and the window geometry it
+# declares. `extents` frames everything the client paints, which keeps a title
+# bar the client draws above its buffer (foot does that) inside the ring. `geometry`
+# frames the window itself, for a client that insets its window inside a surface
+# carrying a shadow (GTK, and the portal's save dialog): there the ring lands on
+# the window instead of on the shadow's outer edge, with the shadow outside it.
+# A tiled window is framed by its tile either way.
+frame = extents
+
+# The focused window's border as a gradient instead of one colour: the angle in
+# degrees and the two stops, #RRGGBB or #RRGGBBAA. The angle is CSS's — 0 runs from the bottom
+# of the window to the top, 90 from its left to its right — and `gradient_from`
+# is the colour the ramp starts on, `gradient_to` the one it ends on. `off`, the
+# default, keeps the solid ring.
+# gradient = 45
+# gradient_from = #005577
+# gradient_to = #444444
+
+# The border of a window that does NOT have the focus: one solid colour, #444444
+# by default — the grey the gradient's resting stop has, and the one this
+# compositor always drew. A colour and not a second gradient: the ring is what
+# says who has the focus, so only the focused side is worth a ramp.
+# border_unfocused = #444444
+
+## The title bar
 
 # A title bar of the WM's own, above the window: the window's name, a close
 # button and a max button at the right end, and the rest of the strip is the
@@ -189,6 +299,7 @@ titlebar = float
 # titlebar_max_color = #4f9d5a
 # titlebar_minimize_color = #c0a050
 #
+
 # The minimize button is drawn only when a press on it would work: the window
 # floats (or the workspace lays out floating) and the infobar is on, since the
 # cell on the plate is the way back. On a tiled window — or with `infobar` off —
@@ -203,180 +314,7 @@ titlebar = float
 # `bar_focus_sweep` over a window's bar, and 0 builds no node at all.
 # titlebar_sweep = 180
 
-# The launcher bar: a strip at one edge of the screen with an icon per name, and
-# a click on an icon starts it. A name is a `.desktop` file the desktop installs
-# — `firefox` is `firefox.desktop` under `applications/` in the XDG data
-# directories — so the icon and the command come from the entry, not from this
-# file. A name with no file is reported at startup — the log line names the line
-# and the name, and the message on screen says the same — and the bar is drawn
-# with the names that do have one: one word typed wrong does not take the other
-# icons with it. No line is no bar, and `bar =` (inherited from an include) is how
-# a file turns one off. The names are also the whole of `bar_place`'s reason to
-# exist: names with no place line are names the bar has nowhere to draw.
-# bar = firefox kitty gimp caja
-
-# The size of a resting icon in px, 8..96, default 24. The plate is that much
-# plus the bar's own padding thick, and as long as the icons and their padding —
-# it grows with the list rather than stretching across the screen — and the icon
-# under the pointer grows past it while the bar is open. The padding is
-# `icon_size / 8`, or more if `radius` needs it: a corner radius the plate does
-# not have room for would cut into the icon's own corner. 0 is not an icon: it is
-# a value the parser refuses.
-icon_size = 24
-
-# The plate's colour, `#RRGGBB[AA]`, default `#1d2021`. A launcher sits over a
-# window, so the default is dark and nearly opaque; the alpha is how a person
-# says "only the icons" — `bar_color = 00000020` is a plate a picture shows
-# through. Its corners are the windows' (`radius`).
-# bar_color = #1d2021
-
-# Where the bar is drawn, in one line: the edge, then two numbers. The edge is
-# `bottom` (the default), `top`, `left` or `right` — the icons are centred along
-# it. The first number is `bar_hover`, the strip that summons a bar that is away:
-# px of the screen's edge, 0..64, default 0, and as long as the plate. It is that
-# many px and no more — the plate is `icon_size` plus padding thick, so a margin
-# added to it would be a strip the height of a window's toolbar, and a click near
-# a page's bottom edge (a chat box, a player's controls) would be the bar's
-# instead. It runs along the plate and not along the edge, so that a pointer sets
-# the bar down where it stands: an edge that answers all the way is a bar that
-# comes out beside itself and goes again. So 5 is five px along the plate and 0
-# is a bar the pointer cannot summon: it is out while nothing covers it. The bar is out while nothing covers it either way; a window
-# that lands on the plate pushes it out of the screen, and it comes back when the
-# window goes. The pointer on the bar wins over the window — a bar that slid away
-# from under a cursor reaching for an icon would be a bar that is hard to use —
-# and it slides out over `animations[bar]` rather than jumping.
-#
-# The second number is the swell: how much bigger than `icon_size` an icon is
-# drawn when the pointer is right on it, in percent, 0..200, default 60. It is
-# read from where the pointer is along the plate, not from the icon under it, so
-# moving from one icon to the next — and through the gap between them — grows and
-# shrinks them smoothly. The grown icon rises out of the bar, into the screen: it
-# is the plate's edge that stays put, not the icon's middle, so no half of it is
-# drawn where the screen has no pixels. The icon the pointer lands on springs into
-# its size and a little past it before it settles, over `animations[bar]`, which is
-# `animations` unless the file gives the bar its own line — 0 there is a swell that
-# follows the pointer with no spring at all. 0 here is a bar whose icons do not
-# move.
-#
-# `bar_place = off` — or no line at all — is no bar: no plate, no icons, no strip.
-# It lies over the windows rather than taking space from them: the tiling is the
-# whole output either way.
-# bar_place = bottom 5 60
-
-# The bar answering a press on an icon: the icon's own picture drawn under it a
-# little bigger and faded, gone in this many ms, default 0 (off). It is one node
-# per icon, disabled between presses — the program it starts takes a moment to
-# have a window, and this is what says the press was taken. 0 is a press that
-# starts the program and says nothing else.
-# bar_glow = 220
-
-# A band of light across the plate when the window with the focus changes, in ms,
-# default 0 (off). The band is a third of the plate long and travels from one end
-# of the plate to the other: the bar answering the focus without colouring
-# anything. `animations[focus]` is the ring's business, not the sweep's.
-# bar_focus_sweep = 180
-
-# The infobar: the second bar, a plate at the top or the bottom with the nine
-# workspaces' dots and, after them, the command modules below. It is not the
-# launchbar: the launcher is a list of icons that comes and goes, the infobar is
-# the session's own state, and a file can have one at each edge. `infobar = off`
-# or no line is no infobar; `infobar_color` is the plate's colour, with the same
-# alpha rule as `bar_color`, default #1d2021. Only the two horizontal edges: a
-# line of text does not fit across a vertical plate.
-#
-# A number after the edge is autohide, the launchbar's rule at this edge: the
-# plate stands while no window is drawn over it, goes away past its own edge when
-# one is, and comes back while the pointer is in five px of the screen's edge, as
-# long as the plate — the plate's own height is not a summon zone. It slides on
-# `animations[bar]`. No number (or 0) is a bar that always stands, which is what
-# it always did.
-# A plate that stands on the screen can reserve its row instead of drawing over
-# it: `infobar_space = 1` takes the plate's thickness (`icon_size` plus padding)
-# off the edge it is on, so a tiled window stops beside it and a maximized one
-# stops above it. Fullscreen ignores it, since it is the screen. A bar with a
-# strip cannot: it comes and goes, and a tiling that moved with the pointer is
-# not an option, so the line reserves nothing there and the log says so.
-# infobar = top
-# infobar_space = 1
-# infobar_color = #1d2021cc
-#
-# The idle inhibitor's switch keeps the session awake: no ext-idle-notify-v1
-# notification fires while it is on, so a daemon that blanks or locks waits. How
-# long it stays on before putting itself out, in ms: 30 minutes by default,
-# 0 is a switch that stays where it was put. The dot at the plate's right end
-# (after the notification badge) shows it, and `inhibit_idle` is the key.
-# idle_inhibit = 1800000
-#
-# The session's own clock, so that no daemon has to keep one: a command run once
-# after N ms without a keystroke, click or pointer move, one line each (the
-# locker, a message, anything). Any input starts every timer over. What holds
-# both of them: a client's `zwp_idle_inhibitor_v1` (a video player) while its
-# window is drawn, the switch above, a fullscreen window (somebody watching
-# something, even when its client never asked), and a rule with `inhibit_idle`
-# (see below). All of them are the same answer, and a client that listens to
-# `ext-idle-notify-v1` (a locker, a daemon) is told the same thing.
-# idle = 600000 swaylock -f -c 000000
-# idle = 900000 notify-send "still here?"
-#
-# ...and the panels out after N ms of quiet, which is the DPMS commit and not a
-# screen blanked with a black rectangle: the first keystroke asks the connector
-# for a frame again and the desktop is the one that was left. 0 is no DPMS at
-# all, which is the default.
-# idle_dpms = 660000
-
-# How many workspaces the session has, 1..9: the digits the keyboard's
-# `workspace`/`send` keys go up to, the dots the infobar draws, the wheel's row
-# and the numbers `workspace <n>` accepts. No line is all nine, which is dwl's
-# digit row. A reload that lowers it takes the windows of the workspaces it drops
-# to the last one that stays, and the view with them; the names and layouts of
-# those workspaces keep their lines for the number to be raised again.
-# workspaces = 4
-
-# The dots are the workspaces the session has, always there when the infobar is:
-# the current one lit. A press on a dot selects that workspace (a press on the
-# lit one does nothing), and the wheel over the plate steps through them,
-# wrapping at the ends.
-
-# A command the infobar runs on a clock, its last line of output drawn in a slot
-# after the dots: `infobar_module = <name> <ms> <px> <command>`. The command is
-# the rest of the line and runs through `/bin/sh -c`, so a pipeline is as welcome
-# as one program; the interval is 100..600000 ms, and the name is the slot's own,
-# for the log and the dump. The slot's width is its own in px, 0..1000: 0 is as
-# wide as the line and the plate grows and shrinks with it, a width is a box the
-# line is drawn inside, so a clock that goes from `9:59` to `10:00` does not move
-# the dots. A line that does not fit is cut with an ellipsis. A line drawn once is
-# sampled by every screen. A command still running at its next tick is killed and
-# the slot keeps what it last showed — a hung module is a slot that stops
-# changing, not a bar that stops drawing — and a command that fails leaves an
-# empty slot. `infobar_module =` with nothing after it clears the list.
-# infobar_module = clock 1000 64 date +%H:%M
-# infobar_module = battery 30000 0 sh -c 'cat /sys/class/power_supply/BAT0/capacity'
-
-# The slot a press opens the calendar from, by the name its `infobar_module`
-# line has: the clock stays a command and only the press is the WM's. The popup
-# is a plate above the bar with the month's days, today in
-# `notify_critical_color` and Monday first; a press anywhere takes it down,
-# inside or outside, and the press is not passed to the window under it. No line
-# is no calendar.
-# infobar_calendar = clock
-
-# dwl's smart border, 1 or 0, default the file's 1. The only tiled window on an
-# output is the desktop, so it is drawn without the ring, without the corner
-# radius and without the shadow — and it is given the space the ring would have
-# taken, so no strip of wallpaper is left around it. 0 draws the ring around a
-# window that is alone on its screen, which is what this compositor did before
-# the option existed.
-smart_border = 1
-
-# What the ring goes around, `extents` or `geometry`, default `extents`. A window
-# is two rectangles: the surface the client paints and the window geometry it
-# declares. `extents` frames everything the client paints, which keeps a title
-# bar the client draws above its buffer (foot does that) inside the ring. `geometry`
-# frames the window itself, for a client that insets its window inside a surface
-# carrying a shadow (GTK, and the portal's save dialog): there the ring lands on
-# the window instead of on the shadow's outer edge, with the shadow outside it.
-# A tiled window is framed by its tile either way.
-frame = extents
+## Effects
 
 # The corner radius, all four corners. 0 is a square window, and the default.
 radius = 6
@@ -447,21 +385,6 @@ blur = 2 4
 # wallpaper every frame. 0 or 1, default 0.
 blur_cache = 0
 
-# The focused window's border as a gradient instead of one colour: the angle in
-# degrees and the two stops, #RRGGBB or #RRGGBBAA. The angle is CSS's — 0 runs from the bottom
-# of the window to the top, 90 from its left to its right — and `gradient_from`
-# is the colour the ramp starts on, `gradient_to` the one it ends on. `off`, the
-# default, keeps the solid ring.
-# gradient = 45
-# gradient_from = #005577
-# gradient_to = #444444
-
-# The border of a window that does NOT have the focus: one solid colour, #444444
-# by default — the grey the gradient's resting stop has, and the one this
-# compositor always drew. A colour and not a second gradient: the ring is what
-# says who has the focus, so only the focused side is worth a ramp.
-# border_unfocused = #444444
-
 # A window that maps fades in for this many milliseconds, and one that closes
 # fades out over the same time (the window is copied as it leaves, so what fades
 # is a copy of it: the client's own nodes go away with its surface). 0, the
@@ -489,11 +412,173 @@ focus_transition = mix
 # animations[minimize] = 150
 # animations[bar] = 120
 
-# A name for a workspace. The number is the key; the name is what a person
-# calls it (it is what `workspace` replies, and what a status bar would show).
-workspace 1 = main
-workspace 2 = code
-workspace 3 = chat
+## The launcher bar
+
+# The launcher bar: a strip at one edge of the screen with an icon per name, and
+# a click on an icon starts it. A name is a `.desktop` file the desktop installs
+# — `firefox` is `firefox.desktop` under `applications/` in the XDG data
+# directories — so the icon and the command come from the entry, not from this
+# file. A name with no file is reported at startup — the log line names the line
+# and the name, and the message on screen says the same — and the bar is drawn
+# with the names that do have one: one word typed wrong does not take the other
+# icons with it. No line is no bar, and `bar =` (inherited from an include) is how
+# a file turns one off. The names are also the whole of `bar_place`'s reason to
+# exist: names with no place line are names the bar has nowhere to draw.
+# bar = firefox kitty gimp caja
+
+# The size of a resting icon in px, 8..96, default 24. The plate is that much
+# plus the bar's own padding thick, and as long as the icons and their padding —
+# it grows with the list rather than stretching across the screen — and the icon
+# under the pointer grows past it while the bar is open. The padding is
+# `icon_size / 8`, or more if `radius` needs it: a corner radius the plate does
+# not have room for would cut into the icon's own corner. 0 is not an icon: it is
+# a value the parser refuses.
+icon_size = 24
+
+# The plate's colour, `#RRGGBB[AA]`, default `#1d2021`. A launcher sits over a
+# window, so the default is dark and nearly opaque; the alpha is how a person
+# says "only the icons" — `bar_color = 00000020` is a plate a picture shows
+# through. Its corners are the windows' (`radius`).
+# bar_color = #1d2021
+
+# Where the bar is drawn, in one line: the edge, then two numbers. The edge is
+# `bottom` (the default), `top`, `left` or `right` — the icons are centred along
+# it. The first number is `bar_hover`, the strip that summons a bar that is away:
+# px of the screen's edge, 0..64, default 0, and as long as the plate. It is that
+# many px and no more — the plate is `icon_size` plus padding thick, so a margin
+# added to it would be a strip the height of a window's toolbar, and a click near
+# a page's bottom edge (a chat box, a player's controls) would be the bar's
+# instead. It runs along the plate and not along the edge, so that a pointer sets
+# the bar down where it stands: an edge that answers all the way is a bar that
+# comes out beside itself and goes again. So 5 is five px along the plate and 0
+# is a bar the pointer cannot summon: it is out while nothing covers it. The bar is out while nothing covers it either way; a window
+# that lands on the plate pushes it out of the screen, and it comes back when the
+# window goes. The pointer on the bar wins over the window — a bar that slid away
+# from under a cursor reaching for an icon would be a bar that is hard to use —
+# and it slides out over `animations[bar]` rather than jumping.
+#
+# The second number is the swell: how much bigger than `icon_size` an icon is
+# drawn when the pointer is right on it, in percent, 0..200, default 60. It is
+# read from where the pointer is along the plate, not from the icon under it, so
+# moving from one icon to the next — and through the gap between them — grows and
+# shrinks them smoothly. The grown icon rises out of the bar, into the screen: it
+# is the plate's edge that stays put, not the icon's middle, so no half of it is
+# drawn where the screen has no pixels. The icon the pointer lands on springs into
+# its size and a little past it before it settles, over `animations[bar]`, which is
+# `animations` unless the file gives the bar its own line — 0 there is a swell that
+# follows the pointer with no spring at all. 0 here is a bar whose icons do not
+# move.
+#
+# `bar_place = off` — or no line at all — is no bar: no plate, no icons, no strip.
+# It lies over the windows rather than taking space from them: the tiling is the
+# whole output either way.
+# bar_place = bottom 5 60
+
+# The two keys `bar_place` replaced, read exactly as its own two numbers: the
+# edge, and the strip along the plate. A file written before `bar_place` keeps
+# working, and neither is written by `--dump-config` — such a file comes back
+# with `bar_place` in their place.
+# bar_position = bottom
+# bar_hover = 5
+
+# The bar answering a press on an icon: the icon's own picture drawn under it a
+# little bigger and faded, gone in this many ms, default 0 (off). It is one node
+# per icon, disabled between presses — the program it starts takes a moment to
+# have a window, and this is what says the press was taken. 0 is a press that
+# starts the program and says nothing else.
+# bar_glow = 220
+
+# A band of light across the plate when the window with the focus changes, in ms,
+# default 0 (off). The band is a third of the plate long and travels from one end
+# of the plate to the other: the bar answering the focus without colouring
+# anything. `animations[focus]` is the ring's business, not the sweep's.
+# bar_focus_sweep = 180
+
+## The infobar
+
+# The infobar: the second bar, a plate at the top or the bottom with the nine
+# workspaces' dots and, after them, the command modules below. It is not the
+# launchbar: the launcher is a list of icons that comes and goes, the infobar is
+# the session's own state, and a file can have one at each edge. `infobar = off`
+# or no line is no infobar; `infobar_color` is the plate's colour, with the same
+# alpha rule as `bar_color`, default #1d2021. Only the two horizontal edges: a
+# line of text does not fit across a vertical plate.
+#
+
+# A number after the edge is autohide, the launchbar's rule at this edge: the
+# plate stands while no window is drawn over it, goes away past its own edge when
+# one is, and comes back while the pointer is in five px of the screen's edge, as
+# long as the plate — the plate's own height is not a summon zone. It slides on
+# `animations[bar]`. No number (or 0) is a bar that always stands, which is what
+# it always did.
+# A plate that stands on the screen can reserve its row instead of drawing over
+# it: `infobar_space = 1` takes the plate's thickness (`icon_size` plus padding)
+# off the edge it is on, so a tiled window stops beside it and a maximized one
+# stops above it. Fullscreen ignores it, since it is the screen. A bar with a
+# strip cannot: it comes and goes, and a tiling that moved with the pointer is
+# not an option, so the line reserves nothing there and the log says so.
+# infobar = top
+# infobar_space = 1
+# infobar_color = #1d2021cc
+#
+
+# The dots are the workspaces the session has, always there when the infobar is:
+# the current one lit. A press on a dot selects that workspace (a press on the
+# lit one does nothing), and the wheel over the plate steps through them,
+# wrapping at the ends.
+
+# A command the infobar runs on a clock, its last line of output drawn in a slot
+# after the dots: `infobar_module = <name> <ms> <px> <command>`. The command is
+# the rest of the line and runs through `/bin/sh -c`, so a pipeline is as welcome
+# as one program; the interval is 100..600000 ms, and the name is the slot's own,
+# for the log and the dump. The slot's width is its own in px, 0..1000: 0 is as
+# wide as the line and the plate grows and shrinks with it, a width is a box the
+# line is drawn inside, so a clock that goes from `9:59` to `10:00` does not move
+# the dots. A line that does not fit is cut with an ellipsis. A line drawn once is
+# sampled by every screen. A command still running at its next tick is killed and
+# the slot keeps what it last showed — a hung module is a slot that stops
+# changing, not a bar that stops drawing — and a command that fails leaves an
+# empty slot. `infobar_module =` with nothing after it clears the list.
+# infobar_module = clock 1000 64 date +%H:%M
+# infobar_module = battery 30000 0 sh -c 'cat /sys/class/power_supply/BAT0/capacity'
+
+# The slot a press opens the calendar from, by the name its `infobar_module`
+# line has: the clock stays a command and only the press is the WM's. The popup
+# is a plate above the bar with the month's days, today in
+# `notify_critical_color` and Monday first; a press anywhere takes it down,
+# inside or outside, and the press is not passed to the window under it. No line
+# is no calendar.
+# infobar_calendar = clock
+
+## The session's clock
+
+# The idle inhibitor's switch keeps the session awake: no ext-idle-notify-v1
+# notification fires while it is on, so a daemon that blanks or locks waits. How
+# long it stays on before putting itself out, in ms: 30 minutes by default,
+# 0 is a switch that stays where it was put. The dot at the plate's right end
+# (after the notification badge) shows it, and `inhibit_idle` is the key.
+# idle_inhibit = 1800000
+#
+
+# The session's own clock, so that no daemon has to keep one: a command run once
+# after N ms without a keystroke, click or pointer move, one line each (the
+# locker, a message, anything). Any input starts every timer over. What holds
+# both of them: a client's `zwp_idle_inhibitor_v1` (a video player) while its
+# window is drawn, the switch above, a fullscreen window (somebody watching
+# something, even when its client never asked), and a rule with `inhibit_idle`
+# (see below). All of them are the same answer, and a client that listens to
+# `ext-idle-notify-v1` (a locker, a daemon) is told the same thing.
+# idle = 600000 swaylock -f -c 000000
+# idle = 900000 notify-send "still here?"
+#
+
+# ...and the panels out after N ms of quiet, which is the DPMS commit and not a
+# screen blanked with a black rectangle: the first keystroke asks the connector
+# for a frame again and the desktop is the one that was left. 0 is no DPMS at
+# all, which is the default.
+# idle_dpms = 660000
+
+## Keys and the pointer
 
 # The WM's own modifier: what the default bindings below use, and what a mouse
 # drag is gated on. Super unless this line moves it, and the defaults move with
@@ -620,6 +705,8 @@ bind ctrl+shift+e = spawn foot -e vim
 # with a namespace (`WM[gaps]` is `gaps`); keys of another program's namespace,
 # `WALLPAPER[...]` and `BAR[...]`, are skipped here rather than judged.
 
+## Screenshots
+
 # Where a screenshot goes: `shot_dir = <path>`, `~` included. The defaults' two
 # screenshot keys write `shot-<YYYYmmdd-HHMMSS>-screen.png` and
 # `shot-<YYYYmmdd-HHMMSS>-window.png` here, at the next frame the compositor
@@ -628,44 +715,7 @@ bind ctrl+shift+e = spawn foot -e vim
 # off its screen is the half that was on it. Empty, the default, is $HOME.
 shot_dir = ~/Pictures
 
-# Outputs to keep dark, one per line: `monitor = <output name> off`, the same
-# words the channel's `monitor` command takes, with the name `outputs` reports
-# (`eDP-1`, `HDMI-A-1`). The panel is switched off, not removed: it leaves the
-# layout, so its windows are tiled on the screens that are left, and the pointer
-# cannot walk into it. `monitor eDP-1 on` brings it back, and a screen switched
-# off this way stays off when it comes back on a cable — taking the line out of
-# this file or running the command is what turns it on again. The last screen
-# that is drawing is never switched off: a compositor with no output has no
-# windows either.
-# monitor = eDP-1 off
-
-# Or what a screen is enabled with, which is the other half of the same line:
-# the mode, and optionally the scale and the rotation.
-#
-#   monitor = eDP-1 1920x1200 scale 1.5        a panel that is not at 1:1
-#   monitor = DP-1 2560x1440@144 transform 90 a monitor on its side, at 144 Hz
-#   monitor = DP-2 scale 1.25                  the mode the screen already has
-#   monitor = "U2720Q" 2560x1440               the screen, not the port
-#   monitor = DP-1 2560x1440 pos 2560,0        where it sits in the layout
-#
-# A quoted name is matched against what the screen says about itself (the
-# description `outputs` does not print, but `wlr-randr` does) without case, as a
-# substring: a connector's number is the cable's — a dock or another enumeration
-# moves it — and the model is the screen's. Where both a connector and a
-# description name one screen, the connector wins. `off` is the connector's word
-# only. `pos <x>,<y>` is a place in the layout, negative included, and the order
-# carries on from there; it is not part of the "whole answer" the mode and the
-# scale are, so a line that stops naming one leaves the screen where it is.
-#
-# The size may be one of the panel's own modes (the refresh rate is then the
-# panel's) or any other size, which is a custom mode at the rate after `@`, or
-# 60 Hz. The scale is 0.5..4; the transform is normal, 90, 180, 270, flipped,
-# flipped-90, flipped-180 or flipped-270. The line is the whole answer for the
-# screen it names: what it does not say is 1 and `normal`, so a `reload` and a
-# restart agree, and a screen with no line is enabled the way wlroots says (its
-# preferred mode). `wlr-randr` changes the same three at runtime, and it is this
-# file that a session starts with.
-# monitor = eDP-1 1920x1200 scale 1.5
+## Rules
 
 # What a window gets, by what it says about itself: `rule = <app_id> "<title>"`
 # and then the actions, `float` or `tile`, `workspace <1..9>`, `titlebar
@@ -681,6 +731,7 @@ shot_dir = ~/Pictures
 # client gave itself, out of the layout; a window with no matching rule is tiled
 # on the workspace it was started on.
 #
+
 # `titlebar` is this window's answer instead of the file's: `none` takes the
 # bar away, `all` gives one to a tiled window too, `float` is a bar only on a
 # window that is out of the layout.
@@ -710,6 +761,8 @@ shot_dir = ~/Pictures
 # rule = mpv * float
 # rule = mpv * inhibit_idle visible
 # rule = spotify * inhibit_idle always
+
+## Programs at startup
 
 # Programs that start with the compositor, one per line, in this order. They run
 # once, when the compositor's socket exists; `reload` reads the lines again but

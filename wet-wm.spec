@@ -51,6 +51,8 @@ and every one of them is off at 0.
 %{_bindir}/wet
 %{_datadir}/wayland-sessions/wet.desktop
 %{_datadir}/wet/config.example
+%{_mandir}/man1/wet.1*
+%{_mandir}/man5/wet-config.5*
 
 %changelog
 * Tue Dec 01 2026 cippp <cippp@users.noreply.github.com> - 0.1.0-1

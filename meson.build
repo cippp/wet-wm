@@ -185,6 +185,9 @@ sources = files(
 
 python3 = find_program('python3')
 
+# The pages, one of them generated from the example that a person copies
+subdir('man')
+
 subdir('lib')
 # The lock screen this project draws itself, as a client of this compositor
 subdir('saver')
@@ -257,6 +260,17 @@ icon_unit = executable(
 	dependencies: [icon_dep],
 )
 test('icon_unit', icon_unit, suite: 'unit')
+
+# The man page is generated from the example, so what is checked is the
+# generator: every key the example names has a line of its own on the page, and
+# the page invents none. No output, no client, no renderer
+man_unit = files('test/unit/man_test.py')
+test(
+	'man_unit',
+	python3,
+	args: [man_unit, files('config.example'), wet_config_5],
+	suite: 'unit',
+)
 
 # The scenarios that need this compositor and not the fixture: the fixture has no
 # config file, so none of these can run there. The test client is umbrella's,

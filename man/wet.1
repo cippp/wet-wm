@@ -1,0 +1,194 @@
+.TH WET 1 "2026\-12\-03" "wet\-wm @VERSION@" "General Commands Manual"
+." No hyphenation: this page is half names that are not English words, and
+." $XDG_RUNTIME_DIR broken as $XDG_RUN-TIME_DIR is another identifier
+.hy 0
+.SH NAME
+wet \- a tiling Wayland compositor, with the effects in its configuration
+.SH SYNOPSIS
+.B wet
+.RI [ \-d ]
+.RI [ \-s " command" ]
+.RI [ \-\-test ]
+.RI [ \-l | \-\-ls ]
+.RI [ \-\-dump\-config ]
+.RI [ \-h | \-\-help ]
+.SH DESCRIPTION
+.B wet
+is a Wayland compositor: it takes the seat's input, draws the windows clients
+map on it, and tiles them.  With no arguments it is a session, on the backend
+.B WLR_BACKENDS
+names.
+.PP
+Everything it can be told without a recompile is in a configuration file;
+see
+.BR wet\-config (5)
+for the file, its keys and what each one is.  A session with no file is a
+session with the defaults: nine workspaces, Super as the modifier, the
+bindings those two give, no blur, no shadow, no corner radius and no
+animation.
+.PP
+The effects — blur, box shadows, rounded corners, the title bar, the launcher
+and the infobar — are drawn by the compositor's own scene graph, not by a
+client, so a bar is part of the screen and a window's shadow is inside the
+frame that draws the window.  Every one of them is a value in the
+configuration file, and every one is off at
+.BR 0 .
+.SH OPTIONS
+.TP
+.B \-d
+The debug log: every command, every client, every frame.  Without it the log
+is warnings and the one line a refused key prints.
+.TP
+.BI \-s " command"
+A program to start once the compositor's socket exists, run the way a
+binding's command is — through
+.BR /bin/sh ,
+in a session of its own — and after the file's own
+.B exec
+lines.  It is dwl's
+.BR \-s :
+one program, once, for the length of the session.
+.TP
+.B \-\-test
+The headless fixture a scenario drives: an output of its own, no input,
+nothing a person can see, and
+.B $UMBRELLA_CONTROL
+as the control channel instead of the socket below.  This is what the
+compositor's own scenarios run.
+.TP
+.BR \-l ", " \-\-ls
+The state of the running session: every screen, its workspaces and the
+windows on them, taken from
+.I $XDG_RUNTIME_DIR/wet/state\.
+It is printed and the run exits, and it needs no connection to the
+compositor.  It is the same file a status bar can read.
+.TP
+.B \-\-dump\-config
+The configuration that would be read, in the file's own syntax, then exit.
+Every key it knows is written, with the value in effect and, for a key that
+came from an included fragment,
+.I "# file: line"
+above it.  A file that does not parse is an error naming the line, and the
+run fails instead of printing.
+.TP
+.BR \-h ", " \-\-help
+The usage, on standard error, and exit.
+.SH SESSION
+The session is the display, the seat, the backends and the control channel.
+The backends are
+.BR drm ,
+.B wayland
+and
+.BR x11 ,
+in the order
+.B WLR_BACKENDS
+names them; a session on wayland or x11 is one compositor in another, which is
+how it is tested and how it is tried without a free VT.
+.PP
+The control channel is a Unix socket at
+.IR $XDG_RUNTIME_DIR/umbrella\-wm.sock \.
+It is a line protocol: a command per line, a one\-line reply.  The compositor's
+own scenarios drive it — spawning a client, moving the pointer, pressing a
+key, dumping the frame — and so can a person with
+.BR socat (1).
+.PP
+A session is not locked by the compositor: a locker is a client, and the
+protocol a client asks for (
+.BR ext\-session\-lock\-v1 )
+is what stops the input while it holds the screen.  The same is true of the
+session's clock: the compositor runs
+.B idle
+and
+.B idle_dpms
+from its own configuration and offers
+.BR ext\-idle\-notify\-v1 ,
+so a daemon like
+.BR swayidle (1)
+can be told the same thing.
+.SH FILES
+.TP
+.I $WET_CONFIG
+The configuration file, when it is named here.
+.TP
+.I $XDG_CONFIG_HOME/wet/config
+.TQ
+.I $HOME/.config/wet/config
+The configuration file, the first of the two that exists.
+.TP
+.I $XDG_RUNTIME_DIR/wet/settings
+The live configuration: the one a running session watches, written with the
+same syntax and read back a second after it is saved.  Only one of this file
+and the configuration file is watched, so there is never a question of which
+one won.
+.TP
+.I $XDG_RUNTIME_DIR/wet/state
+The state of the session, flat, every line saying what it is: the screens, the
+workspaces, the windows.  Written by the session and read by
+.BR "\-l" .
+.TP
+.I $XDG_RUNTIME_DIR/umbrella\-wm.sock
+The control channel.
+.TP
+.I @DATADIR@/wet/config.example
+The example configuration, which is also the text of
+.BR wet\-config (5):
+every key, its default and what it does.  It is a file to copy, not a file to
+read once.
+.SH ENVIRONMENT
+.TP
+.B WET_CONFIG
+The configuration file to read, whatever the two places above say.
+.TP
+.B WLR_BACKENDS
+The backends, in order:
+.BR drm ,
+.B wayland
+or
+.BR x11 ,
+comma separated.  A session with no backend names one from the environment it
+was started in.
+.TP
+.B WLR_RENDERER
+.B gles2
+or
+.BR vulkan ,
+when the default the backend picks is not the one wanted.  The effects are the
+same on both; the scenarios run on both.
+.TP
+.B XDG_RUNTIME_DIR
+Where the socket, the state file and the live configuration are.
+.TP
+.B WAYLAND_DISPLAY
+Set for every client the compositor starts, so a program it spawns connects
+to this session and not to another.
+.TP
+.B UMBRELLA_CONTROL
+The control channel of
+.BR \-\-test ,
+when the scenario names one.
+.TP
+.B HOME
+The home directory: where
+.B shot_dir
+points by default, and where a
+.I ~
+in a path is expanded.
+.SH "EXIT STATUS"
+.TP
+.B 0
+The session ended: the
+.B quit
+action, or a signal the compositor handles.
+.TP
+.B 1
+The session could not start — a backend or a renderer the environment does not
+give, a display that cannot be created — or
+.B \-\-dump\-config
+was given a file that does not parse.  The reason is a line in the log.
+.SH "SEE ALSO"
+.BR wet\-config (5),
+.BR swayidle (1),
+.BR wlr\-randr (1)
+.SH AUTHOR
+wet\-wm, the compositor of this repository: a fork of wlroots for its effects,
+its own scene nodes for the bars, and dwl's layout as the reference.
