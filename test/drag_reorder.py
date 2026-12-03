@@ -129,7 +129,7 @@ def main():
         for color in ("ff0000", "0000ff", "ffff00"):
             compositor.spawn_client(
                 "%s --size 200x150 --color %s" % (CLIENT, color))
-            compositor.ok("wait_mapped %d" % (len(tiled(compositor)) + 1))
+            compositor.wait_mapped(len(tiled(compositor)) + 1)
         compositor.ok("settle")
 
         before = wait_colors(compositor, (MASTER, STACK_TOP, STACK_BOTTOM), 3,
@@ -156,7 +156,7 @@ def main():
         for color in ("ff0000", "0000ff"):
             compositor.spawn_client(
                 "%s --size 200x150 --color %s" % (CLIENT, color))
-            compositor.ok("wait_mapped %d" % (len(tiled(compositor)) + 1))
+            compositor.wait_mapped(len(tiled(compositor)) + 1)
         compositor.ok("settle")
 
         before = wait_colors(compositor, ((250, 300), (550, 300)), 2,
@@ -184,7 +184,7 @@ def main():
         for color in ("ff0000", "0000ff"):
             compositor.spawn_client(
                 "%s --size 200x150 --color %s" % (CLIENT, color))
-            compositor.ok("wait_mapped %d" % (len(tiled(compositor)) + 1))
+            compositor.wait_mapped(len(tiled(compositor)) + 1)
         compositor.ok("settle")
 
         before = wait_colors(compositor, ((200, 300), (600, 300)), 2,
@@ -208,7 +208,7 @@ def main():
         for color in ("ff0000", "0000ff"):
             compositor.spawn_client(
                 "%s --size 200x150 --color %s" % (CLIENT, color))
-            compositor.ok("wait_mapped %d" % (len(tiled(compositor)) + 1))
+            compositor.wait_mapped(len(tiled(compositor)) + 1)
         compositor.ok("settle")
 
         # `mod` there: the layout's drag, and the window is a tile afterwards
