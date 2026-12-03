@@ -8,7 +8,9 @@
  */
 #include "desktop.h"
 
+#include <dirent.h>
 #include <stdio.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,6 +56,7 @@ static int file_parse(FILE *file, const char *path, struct desktop_entry *entry,
 	entry->exec[0] = '\0';
 	entry->icon[0] = '\0';
 	entry->terminal = false;
+	entry->nodisplay = false;
 
 	while (fgets(line, sizeof(line), file) != NULL) {
 		char *text = line;
@@ -105,6 +108,8 @@ static int file_parse(FILE *file, const char *path, struct desktop_entry *entry,
 			entry->terminal = strncmp(value, "true", 4) == 0;
 		} else if (strcmp(key, "Hidden") == 0) {
 			hidden = strncmp(value, "true", 4) == 0;
+		} else if (strcmp(key, "NoDisplay") == 0) {
+			entry->nodisplay = strncmp(value, "true", 4) == 0;
 		}
 	}
 
@@ -243,6 +248,75 @@ bool desktop_find(const char *id, struct desktop_entry *out, char *err,
 	}
 	snprintf(err, errlen, "no %s.desktop in the data directories", name);
 	return false;
+}
+
+/* Names a menu puts one before the other: the name as a person reads it, so
+ * `GIMP` and `gimp` are next to each other and not one at each end */
+static int entry_compare(const void *one, const void *two) {
+	const struct desktop_entry *a = one;
+	const struct desktop_entry *b = two;
+	int order = strcasecmp(a->name, b->name);
+	if (order != 0) {
+		return order;
+	}
+	return strcmp(a->id, b->id);
+}
+
+int desktop_scan(struct desktop_entry *out, int max) {
+	char dirs[16][DESKTOP_DIR_MAX];
+	int dir_count = data_dirs(dirs);
+	int count = 0;
+	for (int d = 0; d < dir_count && count < max; d++) {
+		DIR *dir = opendir(dirs[d]);
+		if (dir == NULL) {
+			// A directory the machine does not have is not an error: the
+			// XDG list names four and a desktop fills one or two
+			continue;
+		}
+		struct dirent *file;
+		while ((file = readdir(dir)) != NULL && count < max) {
+			size_t len = strlen(file->d_name);
+			if (file->d_name[0] == '.' || len <= 8
+					|| strcmp(file->d_name + len - 8, ".desktop") != 0) {
+				continue;
+			}
+			// The id is the file name without the suffix, which is the
+			// name `desktop_find()` is asked for later
+			char id[DESKTOP_ID_MAX];
+			id_strip(file->d_name, id, sizeof(id));
+			bool seen = false;
+			for (int i = 0; i < count && !seen; i++) {
+				seen = strcmp(out[i].id, id) == 0;
+			}
+			if (seen) {
+				// The first directory with the name is the answer, as
+				// it is for `desktop_find()`
+				continue;
+			}
+			char path[PATH_MAX];
+			snprintf(path, sizeof(path), "%s/%s", dirs[d],
+					file->d_name);
+			FILE *handle = fopen(path, "r");
+			if (handle == NULL) {
+				continue;
+			}
+			struct desktop_entry entry;
+			memset(&entry, 0, sizeof(entry));
+			snprintf(entry.id, sizeof(entry.id), "%s", id);
+			snprintf(entry.path, sizeof(entry.path), "%s", path);
+			char detail[DESKTOP_MESSAGE_MAX] = "";
+			int status = file_parse(handle, path, &entry, detail,
+					sizeof(detail));
+			fclose(handle);
+			if (status != 1 || entry.nodisplay) {
+				continue;
+			}
+			out[count++] = entry;
+		}
+		closedir(dir);
+	}
+	qsort(out, (size_t)count, sizeof(out[0]), entry_compare);
+	return count;
 }
 
 /* The field codes of `Exec`, which are one letter each and mean "a file the

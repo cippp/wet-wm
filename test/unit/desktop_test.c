@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -185,6 +186,79 @@ static void test_order(void) {
 	setenv("XDG_DATA_DIRS", "/nonexistent", 1);
 }
 
+/* A menu's list: every entry, the ones that say they are not listed left out, a
+ * broken file skipped, and the names in the order a person reads them — with the
+ * first directory winning an id that is in two of them, as one lookup does. */
+static void test_scan(void) {
+	write_entry("zeta",
+		"[Desktop Entry]\nName=zeta\nExec=zeta\n");
+	write_entry("alpha",
+		"[Desktop Entry]\nName=Alpha\nExec=alpha\n");
+	write_entry("notlisted",
+		"[Desktop Entry]\nName=Not Listed\nExec=nope\nNoDisplay=true\n");
+	write_entry("broken", "no group and no exec\n");
+	write_entry("dupe2",
+		"[Desktop Entry]\nName=Mine Here\nExec=mine\n");
+
+	char system[128];
+	snprintf(system, sizeof(system), "/tmp/wet-desktop-test-%d-scan",
+			(int)getpid());
+	mkdir(system, 0755);
+	char applications[192];
+	snprintf(applications, sizeof(applications), "%s/applications", system);
+	mkdir(applications, 0755);
+	char path[PATH_MAX];
+	snprintf(path, PATH_MAX, "%s/dupe2.desktop", applications);
+	FILE *file = fopen(path, "w");
+	if (file == NULL) {
+		fprintf(stderr, "desktop: cannot write %s\n", path);
+		exit(1);
+	}
+	fputs("[Desktop Entry]\nName=System Here\nExec=system-dupe\n"
+			"NoDisplay=true\n", file);
+	fclose(file);
+	// Another file in the system directory, which the home tree does not have
+	snprintf(path, PATH_MAX, "%s/systemdesc.desktop", applications);
+	file = fopen(path, "w");
+	if (file == NULL) {
+		fprintf(stderr, "desktop: cannot write %s\n", path);
+		exit(1);
+	}
+	fputs("[Desktop Entry]\nName=sysdesc\nExec=sysdesc\n", file);
+	fclose(file);
+
+	setenv("XDG_DATA_DIRS", system, 1);
+	struct desktop_entry list[DESKTOP_ENTRIES];
+	int count = desktop_scan(list, DESKTOP_ENTRIES);
+	setenv("XDG_DATA_DIRS", "/nonexistent", 1);
+
+	bool has_alpha = false, has_zeta = false, has_sysdesc = false;
+	bool has_notlisted = false, has_broken = false, has_mine = false;
+	for (int i = 0; i < count; i++) {
+		has_alpha |= strcmp(list[i].name, "Alpha") == 0;
+		has_zeta |= strcmp(list[i].name, "zeta") == 0;
+		has_sysdesc |= strcmp(list[i].name, "sysdesc") == 0;
+		has_notlisted |= strcmp(list[i].name, "Not Listed") == 0;
+		has_broken |= strcmp(list[i].name, "broken") == 0;
+		has_mine |= strcmp(list[i].name, "Mine Here") == 0;
+	}
+	CHECK("the list has the entries", has_alpha && has_zeta);
+	CHECK("and the ones from the other directory", has_sysdesc);
+	CHECK("`NoDisplay=true` is not in a menu", !has_notlisted);
+	CHECK("a file that does not parse is skipped, not the list",
+			!has_broken && has_alpha);
+	CHECK("the first directory wins a name", has_mine);
+	CHECK("the names are sorted as a person reads them",
+			count >= 2 && strcasecmp(list[0].name, "Alpha") == 0);
+
+	// The ceiling is the caller's array, and it is not overrun
+	struct desktop_entry few[1];
+	setenv("XDG_DATA_DIRS", system, 1);
+	CHECK("a list is cut at the room it was given",
+			desktop_scan(few, 1) == 1);
+	setenv("XDG_DATA_DIRS", "/nonexistent", 1);
+}
+
 static void test_command(void) {
 	struct desktop_entry entry = {0};
 	struct {
@@ -292,6 +366,7 @@ int main(void) {
 	test_find();
 	test_missing();
 	test_order();
+	test_scan();
 	test_command();
 	test_home_default();
 

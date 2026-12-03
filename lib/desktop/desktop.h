@@ -38,6 +38,9 @@ struct desktop_entry {
 	char icon[DESKTOP_ICON_MAX];
 	char path[PATH_MAX];
 	bool terminal;
+	// `NoDisplay=true`: the file is installed and starts, and a list of
+	// programs is not asked to show it. A bar that names it still gets it
+	bool nodisplay;
 };
 
 /* The entry `id` names: `firefox` and `firefox.desktop` are the same name. The
@@ -48,6 +51,21 @@ struct desktop_entry {
  * when it says `Hidden=true` (a deleted entry that is still on disk). */
 bool desktop_find(const char *id, struct desktop_entry *out, char *err,
 		size_t errlen);
+
+/* How many entries a menu can hold. A desktop installs a few hundred; the
+ * ceiling is what a fixed array takes and what the list is cut at */
+#define DESKTOP_ENTRIES 512
+
+/* Every entry the desktop installs, in the order a menu shows them: the
+ * `applications/` directories walked in the specification's order, the first
+ * file to name an id winning, and the entries sorted by `Name` with case
+ * ignored. `Hidden=true` and `NoDisplay=true` are files that say they are not
+ * listed — the first is a deleted entry still on disk, the second a program that
+ * is a menu's business and not a launcher's — and a file that does not parse is
+ * skipped rather than taking the list with it: a person who reads the menu wants
+ * the programs, and the log line is `desktop_find()`'s answer to the same file.
+ * Returns how many entries were written, at most `max`. */
+int desktop_scan(struct desktop_entry *out, int max);
 
 /* The command line for `entry`: its `Exec` with the field codes taken out
  * (`%f`, `%F`, `%u`, `%U` and the rest of the table, which a launched program is
