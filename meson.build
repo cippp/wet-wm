@@ -123,6 +123,10 @@ wayland_scanner = find_program(
 	wayland_scanner_dep.get_variable('wayland_scanner'),
 	native: true,
 )
+# Where the staging and stable XMLs live: the saver's client headers and the
+# layer-shell one above take their protocols from here
+wl_protocol_dir = wayland_protos.get_variable('pkgdatadir')
+wayland_client_dep = dependency('wayland-client')
 layer_shell_xml = files(umbrella_path / 'protocols/wlr-layer-shell-unstable-v1.xml')
 layer_shell_server_header = custom_target(
 	'wlr-layer-shell-server-header',
@@ -182,6 +186,8 @@ sources = files(
 python3 = find_program('python3')
 
 subdir('lib')
+# The lock screen this project draws itself, as a client of this compositor
+subdir('saver')
 
 wet_exe = executable(
 	'wet',
@@ -339,6 +345,22 @@ if test_client != ''
 			timeout: 120,
 		)
 	endif
+
+	# The lock screen this project draws itself. It is built here, not by
+	# umbrella, so its path is the build's own — and it is a scenario of its own
+	# because the picture is what it is about: the veil, the rain, the blur
+	test(
+		'saver',
+		python3,
+		args: [
+			files('test/saver.py'),
+			wet_exe.full_path(),
+			test_client,
+			saver_exe.full_path(),
+		],
+		suite: 'gpu',
+		timeout: 120,
+	)
 
 	# The toast: the one thing here that draws text, so it is registered only when
 	# the build has a font (fcft found, and the option not turned off). Without
