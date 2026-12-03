@@ -261,6 +261,15 @@ icon_unit = executable(
 )
 test('icon_unit', icon_unit, suite: 'unit')
 
+# The menu's order, from two strings: no entries, no output, no renderer. The
+# plate that draws the list is the WM's business; the order it draws in is here
+menu_unit = executable(
+	'menu_unit',
+	'test/unit/menu_test.c',
+	dependencies: [menu_dep],
+)
+test('menu_unit', menu_unit, suite: 'unit')
+
 # The man page is generated from the example, so what is checked is the
 # generator: every key the example names has a line of its own on the page, and
 # the page invents none. No output, no client, no renderer
