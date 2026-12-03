@@ -1498,7 +1498,7 @@ void focus_walk_end(struct wm *wm) {
  * program with the arguments already split. The child is not waited for — it is
  * not the compositor's — and a command that cannot be executed exits 127 in a
  * process nobody sees. */
-void spawn_command(const char *command) {
+static void spawn(const char *command, const char *name, const char *value) {
 	pid_t pid = fork();
 	if (pid < 0) {
 		wlr_log(WLR_ERROR, "wet: cannot fork for %s", command);
@@ -1511,9 +1511,21 @@ void spawn_command(const char *command) {
 		sigset_t signals;
 		sigemptyset(&signals);
 		sigprocmask(SIG_SETMASK, &signals, NULL);
+		if (name != NULL) {
+			setenv(name, value, 1);
+		}
 		execl("/bin/sh", "/bin/sh", "-c", command, NULL);
 		_exit(127);
 	}
+}
+
+void spawn_command(const char *command) {
+	spawn(command, NULL, NULL);
+}
+
+void spawn_command_env(const char *command, const char *name,
+		const char *value) {
+	spawn(command, name, value);
 }
 
 /* One binding, done. The actions are the whole vocabulary of a key: whatever the

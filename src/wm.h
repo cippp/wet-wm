@@ -611,6 +611,10 @@ struct activation {
 	struct wm *wm;
 	struct wlr_xdg_activation_v1 *manager;
 	struct wl_listener request_activate;
+	// The token a launch is about to hand to its program, and the one wlroots
+	// destroys when it is used: kept here so the next launch replaces it
+	// instead of leaving it in the pool until the display goes away
+	struct wlr_xdg_activation_token_v1 *pending;
 };
 
 struct cursor_shape {
@@ -1570,6 +1574,12 @@ void client_send_close(struct client *client);
 
 /* wm.c */
 void spawn_command(const char *command);
+
+/* The same, with one variable added to the child's environment: the launcher's
+ * activation token is the one thing a command started from here has to tell the
+ * program it starts (`XDG_ACTIVATION_TOKEN`, src/protocols/activation.c) */
+void spawn_command_env(const char *command, const char *name,
+		const char *value);
 int workspace_top(struct wm *wm);
 void wm_set_focus(struct wm *wm, int id);
 // ...and the same focus from a pointer that entered a window: no raise, because a

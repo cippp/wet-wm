@@ -22,7 +22,11 @@
  */
 #include "../wm.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
 #include <wlr/types/wlr_xdg_activation_v1.h>
+#include <wlr/util/log.h>
 
 #include "protocols.h"
 
@@ -44,9 +48,19 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
 	struct wlr_xdg_activation_v1_request_activate_event *event = data;
 	struct wm *wm = activation->wm;
 
+	// A launch that has arrived: the token was ours, and wlroots destroys it
+	// once this handler returns. Nothing is left to keep. The line is INFO and
+	// not DEBUG because it is the answer to "did the program I started from the
+	// menu get its token": a token wlroots refused never arrives here at all,
+	// and a session's log tells the two apart by this line
+	bool launch = wm->activation.pending == event->token;
+	if (launch) {
+		wm->activation.pending = NULL;
+	}
 	struct client *client = client_for_surface(wm, event->surface);
 	if (client == NULL) {
-		wlr_log(WLR_DEBUG, "wet: activation for a surface with no window");
+		wlr_log(launch ? WLR_INFO : WLR_DEBUG,
+			"wet: activation for a surface with no window");
 		return;
 	}
 	if (!client_visible(wm, client)) {
@@ -54,14 +68,66 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
 		// the screen is not taken from whoever is typing. What it asked for
 		// is a place in the infobar: a cell that brings its workspace, and
 		// the press on that cell is the person saying yes
-		wlr_log(WLR_DEBUG, "wet: client %d activated on another workspace",
-			client->id);
+		wlr_log(launch ? WLR_INFO : WLR_DEBUG,
+			"wet: client %d activated on another workspace", client->id);
 		client_set_urgent(wm, client, true);
 		return;
 	}
 	client_set_urgent(wm, client, false);
+	if (launch) {
+		wlr_log(WLR_INFO, "wet: the launch's token activated client %d",
+			client->id);
+	}
 	wlr_log(WLR_DEBUG, "wet: client %d activated", client->id);
 	wm_set_focus(wm, client->id);
+}
+
+/* A token's name: 16 random bytes in hex, which is what the protocol's own
+ * strings look like. Unpredictable on purpose — a token a client could guess is
+ * a window that can bring itself forward — and read once per launch, so the
+ * machine's entropy pool is not in the way */
+static bool token_name(char *out, size_t outlen) {
+	unsigned char bytes[16];
+	FILE *random = fopen("/dev/urandom", "rb");
+	if (random == NULL) {
+		return false;
+	}
+	size_t got = fread(bytes, 1, sizeof(bytes), random);
+	fclose(random);
+	if (got != sizeof(bytes)) {
+		return false;
+	}
+	if (outlen < 2 * sizeof(bytes) + 1) {
+		return false;
+	}
+	for (size_t i = 0; i < sizeof(bytes); i++) {
+		snprintf(out + 2 * i, outlen - 2 * i, "%02x", bytes[i]);
+	}
+	return true;
+}
+
+bool activation_token_make(struct wm *wm, char *out, size_t outlen) {
+	if (wm->activation.manager == NULL) {
+		return false;
+	}
+	// One token held at a time: a launch that never used its token (the program
+	// died, or it is not a client) is not a reason to keep a pool of them
+	if (wm->activation.pending != NULL) {
+		wlr_xdg_activation_token_v1_destroy(wm->activation.pending);
+		wm->activation.pending = NULL;
+	}
+	if (!token_name(out, outlen)) {
+		wlr_log(WLR_ERROR, "wet: cannot read a token for the launch");
+		return false;
+	}
+	struct wlr_xdg_activation_token_v1 *token =
+		wlr_xdg_activation_v1_add_token(wm->activation.manager, out);
+	if (token == NULL) {
+		wlr_log(WLR_ERROR, "wet: cannot add the launch's token");
+		return false;
+	}
+	wm->activation.pending = token;
+	return true;
 }
 
 bool activation_init(struct wm *wm) {

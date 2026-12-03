@@ -30,6 +30,7 @@
 
 #include "calendar.h"
 #include "desktop.h"
+#include "protocols/protocols.h"
 #include "history.h"
 #include "menu_score.h"
 #include "text.h"
@@ -417,7 +418,11 @@ void menu_open(struct wm *wm) {
 
 /* The row the keyboard is on, run: the entry's `Exec` as a command line, through
  * the same `spawn_command()` a `bind` uses, so the menu is a launcher and not a
- * second way of starting things */
+ * second way of starting things. The one thing a `bind` cannot do is tell the
+ * program it starts that a person asked for it: the menu holds no input serial
+ * for a client to point at, so the token is this WM's own, and the window that
+ * arrives with it takes the focus even though the menu held the keyboard until
+ * a moment ago */
 static void menu_run(struct wm *wm) {
 	struct menu *menu = &wm->menu;
 	if (menu->chosen < 0 || menu->chosen >= menu->count) {
@@ -431,8 +436,16 @@ static void menu_run(struct wm *wm) {
 		return;
 	}
 	wlr_log(WLR_INFO, "wet: the menu starts %s", command);
+	char token[64];
+	bool has_token = activation_token_make(wm, token, sizeof(token));
 	menu_close(wm);
-	spawn_command(command);
+	if (has_token) {
+		spawn_command_env(command, "XDG_ACTIVATION_TOKEN", token);
+	} else {
+		// No token is a window that arrives like any other: the program still
+		// starts, which is more than a launch refused for a missing token
+		spawn_command(command);
+	}
 }
 
 /* The characters a key made, in the field: the filter is asked again and the

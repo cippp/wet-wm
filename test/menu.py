@@ -36,9 +36,9 @@ leaving the plate up, or leaving the focus nowhere.
 """
 
 import os
-import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", "umbrella", "test"))
@@ -269,8 +269,35 @@ def main():
         if not green:
             raise fx.ScenarioError("Return ran nothing green")
 
-    print("menu: the plate filters as it is typed, keeps the keys, and runs "
-          "the row chosen")
+        # The new window was asked for, and it says so: the token from
+        # `XDG_ACTIVATION_TOKEN` was in its environment, and the compositor
+        # accepted it — wlroots refuses a token it never handed out, and the
+        # line is missing from the log only when the token is in the pool
+        compositor.ok("wait_mapped 2")
+        deadline = time.monotonic() + 10
+        log = ""
+        while time.monotonic() < deadline:
+            with open(compositor.log_path, "r", errors="replace") as file:
+                log = file.read()
+            if "test-toplevel: activation with" in log:
+                break
+            time.sleep(0.05)
+        if "activation with XDG_ACTIVATION_TOKEN" not in log:
+            raise fx.ScenarioError("the launched window had no token in its "
+                                   "environment")
+        # The compositor's line is the one that says the token was accepted:
+        # wlroots refuses a token it never handed out before the handler runs,
+        # so a launch that got the focus through its token left this line, and
+        # one that got there some other way did not
+        if "the launch's token activated client 2" not in log:
+            raise fx.ScenarioError("the launch's token did not activate the "
+                                   "window")
+        if focused_client(compositor) != "2":
+            raise fx.ScenarioError("the launched window did not take the "
+                                   "focus")
+
+    print("menu: the plate filters as it is typed, keeps the keys, runs the row "
+          "chosen, and its window comes up focused")
     return 0
 
 

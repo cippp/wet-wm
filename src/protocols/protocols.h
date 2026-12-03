@@ -9,6 +9,7 @@
 #define WET_PROTOCOLS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 struct wm;
 struct wlr_surface;
@@ -20,6 +21,15 @@ bool clipboard_init(struct wm *wm);
 /* xdg-activation-v1: a window asks to be brought forward, with a token wlroots
  * has already checked. */
 bool activation_init(struct wm *wm);
+
+/* A token for the program a launcher is about to start: made here (no client
+ * has had any input to point at), put in the pool of tokens a client may
+ * activate with, and given to the child as `XDG_ACTIVATION_TOKEN`. The token is
+ * the one this WM holds until it is used or the next launch takes its place, so
+ * a window that arrives without the focus having been anywhere near it comes up
+ * focused. False when the token could not be made, and the caller then starts
+ * the program without one, which is a window like any other. */
+bool activation_token_make(struct wm *wm, char *out, size_t outlen);
 
 /* cursor-shape-v1: a client asks for the pointer's shape by name, instead of
  * drawing its own cursors. */
