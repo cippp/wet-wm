@@ -323,6 +323,17 @@ radius = 6
 # Whichever of `radius` and `corner_radii` comes later in the file wins.
 # corner_radii = 6 6 0 0
 
+# The shape of those corners. A circle is 2, and 0 means the same thing: the
+# default, and what every corner was before this line existed. Above 2 the corner
+# is a superellipse — a "squircle" — which reaches further along the diagonal
+# while still fitting the radius, the way a display's corner is drawn; 4 to 6 is
+# the range that reads as a display rather than a circle, 12 is a square with its
+# corners cut. It is one number for the whole scene: windows, the bar, the menu,
+# the popups and the shadows behind them. A rounded *gradient* keeps its circular
+# corners on both renderers (the Vulkan pipeline is at the attribute limit), so a
+# bar filled by a gradient will not follow it.
+# squircle = 4
+
 # The shadow's sigma, and 0 for none: with the border, what makes a floating
 # window look above the tiled ones.
 shadow = 12

@@ -481,6 +481,12 @@ static const struct key keys[] = {
 			true },
 	{ "radius", KEY_RADIUS, offsetof(struct config, corner_radii), 0, 0, 200,
 			0, 0, "radius = <px 0..200>", false, false },
+	// The shape of those corners: a circle (the default), or a superellipse for
+	// the corners a display has. It is a scene-wide parameter, like the blur's,
+	// and the range stops at 12 because above it the shape is a square with the
+	// corners cut — what the radius already looks like.
+	{ "squircle", KEY_FLOAT, offsetof(struct config, squircle), 0, 0, 12, 0, 0,
+			"squircle = <exponent 2..12, 0 = circle>", false, true },
 	{ "corner_radii", KEY_RADII, offsetof(struct config, corner_radii), 0, 0,
 			200, 0, 0,
 			"corner_radii = <tl> <tr> <br> <bl>, each 0..200", false, true },

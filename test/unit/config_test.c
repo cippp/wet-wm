@@ -609,6 +609,42 @@ static void test_map_form(void) {
 	}
 }
 
+/* The corners' shape: a circle by default, and an exponent for the scene when a
+ * line asks for one — the number is the superellipse's, not a fraction */
+static void test_squircle(void) {
+	struct config config;
+	config_defaults(&config);
+	CHECK("the corners are a circle until a line says otherwise",
+			config.squircle == 0.0);
+
+	char err[256] = "";
+	if (!parse_inline("squircle = 6\n", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: squircle = 6: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the sixth power, as the line asks", config.squircle == 6.0);
+
+	// The range is the shapes that still read as a corner: above 12 a radius is
+	// a square with the corners cut, and one is not a corner at all
+	err[0] = '\0';
+	if (parse_inline("squircle = 13\n", &config, err, sizeof(err), NULL)
+			|| strstr(err, "line 1") == NULL) {
+		fprintf(stderr, "config: squircle = 13 was taken: %s\n", err);
+		failures++;
+	}
+
+	// A line that says 0 or 1 is a circle as well: the shader takes 2 as its
+	// floor, and a file writing 0 means "what it always was"
+	err[0] = '\0';
+	if (!parse_inline("squircle = 0\n", &config, err, sizeof(err), NULL)
+			|| config.squircle != 0.0) {
+		fprintf(stderr, "config: squircle = 0 did not read as the circle: %s\n",
+			err);
+		failures++;
+	}
+}
+
 /* The capture scale: a fraction of the window's own size, 0 for "as it is on
  * screen" — the default, and the one a screenshot wants */
 static void test_capture_scale(void) {
@@ -1351,6 +1387,7 @@ int main(void) {
 	test_map_form();
 	test_menu_keys();
 	test_capture_scale();
+	test_squircle();
 	test_opacity_modes();
 	test_animation_overrides();
 	test_dump_round_trip();

@@ -1280,6 +1280,12 @@ void effects_refresh(struct wm *wm) {
 	// not a walk of ours; the blur behind them is the node above
 	wlr_scene_set_popup_corner_radii(wm->scene, wm->corner_radii);
 
+	// The corners' shape is the scene's too: every rounded corner it draws is
+	// masked by the same mask, and the popups' radii above are no exception.
+	// 0 or 2 is a circle, which is what the compositor drew before the line
+	// existed; a rounded gradient keeps a circle anyway (see the renderers).
+	wlr_scene_set_corner_squircle(wm->scene, wm->config.squircle);
+
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
 		client_apply_effects(client);

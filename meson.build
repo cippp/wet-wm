@@ -309,7 +309,7 @@ if test_client != ''
 		'workspace_layout', 'workspace_settings', 'workspaces_count', 'layouts',
 		'focus_walk',
 		'effects_release', 'layer_corners', 'border_gradient',
-		'smart_border', 'close_animation', 'slide', 'state_slide', 'frame_follow',
+		'smart_border', 'squircle', 'close_animation', 'slide', 'state_slide', 'frame_follow',
 		'animation_choice', 'focus_fade', 'focus_sweep', 'workspace_slide',
 		'slide_width',
 		'config_example',

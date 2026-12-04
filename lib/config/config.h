@@ -652,6 +652,10 @@ struct config {
 	// the others follow `animations_ms`, wherever in the file that line is
 	int animation_ms[ANIMATION_COUNT];
 	bool animation_set[ANIMATION_COUNT];
+	// The shape of the rounded corners: 0 (the default) or 2 is a circle, larger
+	// is a superellipse that reaches further along the diagonal and still fits
+	// the radius box. 4 to 8 is what a display's corners look like.
+	float squircle;
 	struct fx_corner_radii corner_radii;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
