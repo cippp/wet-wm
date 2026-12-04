@@ -714,13 +714,20 @@ struct warnings {
  * name what it changes. */
 void config_defaults(struct config *config);
 
-/* Reads the file into `config`, which comes in holding the defaults. False with
- * a message that names the line — the file is only applied when the whole of it
- * parses, so a half-applied config cannot come out of here. Warnings about lines
- * that parse but cannot do anything are collected in `warnings`, which may be
- * NULL. */
+/* Reads the file into `config`, which comes in holding the defaults. A line that
+ * does not read is a message in `warnings` naming the line and its key keeps the
+ * default: one typo costs one line, not the file. False only when the named file
+ * cannot be opened. Warnings about lines that parse but cannot do anything are
+ * collected in the same list, which may be NULL. */
 bool config_parse(const char *path, struct config *config, char *err,
 		size_t errlen, struct warnings *warnings);
+
+/* The live settings file (`$XDG_RUNTIME_DIR/wet/settings`), read strictly: it is
+ * a whole state the compositor dumped, so a line that does not read means the
+ * file is not that state — false with the line, and the session keeps what it
+ * has. The config file itself is the lenient read above. */
+bool config_parse_settings(const char *path, struct config *config, char *err,
+		size_t errlen);
 
 /* Where the runtime config comes from: `$WET_CONFIG` when it is set — the
  * entries themselves, or the path they are in — else the XDG location. One

@@ -20,9 +20,9 @@ super+shift+w` is refused, which a table that merged instead of replacing would
 not do.
 `reload` is the same file re-read, so its reply means the new file is in force.
 
-A file that does not parse is refused whole: the config that ends with a broken
-line would have set the gap and the name if it were applied line by line, and the
-last checks are that neither of them happened.
+A file with a broken line is read line by line: the lines before it set the gap
+and the name, the broken line keeps its key at the default, and the message names
+the line — a typo costs a line, not the file.
 """
 
 import os
@@ -193,24 +193,23 @@ def main():
         else:
             raise fx.ScenarioError("Super+Shift+w survived the reload")
 
-        # A file that does not parse changes nothing: the two lines before the
-        # broken one set a gap and a name, and neither is applied
+        # A file with one broken line is still the file: the two lines before it
+        # set a gap and a name, and only the third — `gaps = banana` — does
+        # nothing, which the log says with its line
         with open(path, "w") as file:
             file.write(BROKEN)
-        try:
-            compositor.ok("reload")
-        except fx.ScenarioError as error:
-            if "line 3" not in str(error):
-                raise fx.ScenarioError("the broken line was not named: %s"
-                                       % error)
-        else:
-            raise fx.ScenarioError("a config that does not parse was accepted")
-        if compositor.ok("workspace") != ["workspace 1 main"]:
+        compositor.ok("reload")
+        if compositor.ok("workspace") != ["workspace 1 oops"]:
             raise fx.ScenarioError(
-                "a config that does not parse renamed the workspace anyway")
-        unchanged = compositor.dump("-")
-        check_pixel(unchanged, MASTER - GAP // 2, 300,
-                    "the gap the broken config did not set", want=RED)
+                "the lines before the broken one were not applied")
+        with open(compositor.log_path, "r", errors="replace") as file:
+            log = file.read()
+        if "line 3" not in log or "gaps" not in log:
+            raise fx.ScenarioError("the broken line was not reported: %s"
+                                   % log[-600:])
+        partially = compositor.dump("-")
+        check_pixel(partially, MASTER - 30 // 2, 300,
+                    "the gap the good line set", want=BACKGROUND)
 
     print("config: gaps, workspace names and keybindings, at startup and on "
           "reload")

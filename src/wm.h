@@ -1075,6 +1075,14 @@ struct wm {
 		char app[NOTIFY_HISTORY_APP];
 		int urgency;
 		bool record;
+		// A message asked for before there was a screen to put it on: the
+		// config is read before the backend names its first output, and a
+		// plate placed against a layout with no box in it would sit in the
+		// corner. Held here and shown by the first output that joins the
+		// layout (notify_pending_show())
+		char pending[NOTIFY_HISTORY_TEXT];
+		int pending_urgency;
+		bool has_pending;
 	} notify;
 	// The messages that have left the plate: the last NOTIFY_HISTORY of them,
 	// newest first, the badge's two answers — whether anything arrived since the
@@ -1774,6 +1782,11 @@ bool notify_init(struct wm *wm);
 void notify_fini(struct wm *wm);
 void notify_show(struct wm *wm, const char *text, enum notify_urgency urgency,
 		const struct notify_detail *detail);
+
+/* Shows the message notify_show() had to hold back because the layout had no box
+ * to place a plate in yet — the first output is the first chance. A no-op when
+ * there is none. */
+void notify_pending_show(struct wm *wm);
 
 /* The sound a message asked for, played by the player already on the machine:
  * the config's `notify_sound_command`, or the first of canberra-gtk-play,

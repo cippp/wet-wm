@@ -2,8 +2,8 @@
  * The config file's parse, without a compositor.
  *
  * The point of the split: a file that names every key produces the struct the
- * file says, a bad line is an error with the line and the key, and the warnings
- * are collected instead of logged — all of it in milliseconds, no headless output
+ * file says, a bad line is a message with the line and the key while the rest of
+ * the file still applies, and the warnings are collected instead of logged — all of it in milliseconds, no headless output
  * and no renderer. `test/config*.py` keeps what only the compositor can show: the
  * settings arriving at the WM, the reload, the watcher.
  */
@@ -554,13 +554,16 @@ static void test_namespaces(void) {
 	}
 
 	struct config config;
+	struct warnings warnings = {0};
 	err[0] = '\0';
-	if (parse_inline("NOSUCH[gaps] = 4\n", &config, err, sizeof(err), NULL)) {
-		fprintf(stderr, "config: an unknown namespace was taken\n");
+	if (!parse_inline("NOSUCH[gaps] = 4\n", &config, err, sizeof(err),
+			&warnings) || warnings.count != 1) {
+		fprintf(stderr, "config: an unknown namespace said nothing: %s\n", err);
 		failures++;
-	} else if (strstr(err, "NOSUCH") == NULL || strstr(err, "line 1") == NULL) {
+	} else if (strstr(warnings.text[0], "NOSUCH") == NULL
+			|| strstr(warnings.text[0], "line 1") == NULL) {
 		fprintf(stderr, "config: an unknown namespace fails without naming it: "
-				"%s\n", err);
+				"%s\n", warnings.text[0]);
 		failures++;
 	}
 }
@@ -599,12 +602,14 @@ static void test_map_form(void) {
 	CHECK("one binding on the key, not two", found == 1);
 
 	err[0] = '\0';
-	if (parse_inline("bind[] = quit\n", &a, err, sizeof(err), NULL)) {
-		fprintf(stderr, "config: an empty chord was taken\n");
+	struct warnings chord_warnings = {0};
+	if (!parse_inline("bind[] = quit\n", &a, err, sizeof(err),
+			&chord_warnings) || chord_warnings.count != 1) {
+		fprintf(stderr, "config: an empty chord said nothing: %s\n", err);
 		failures++;
-	} else if (strstr(err, "line 1") == NULL) {
+	} else if (strstr(chord_warnings.text[0], "line 1") == NULL) {
 		fprintf(stderr, "config: an empty chord fails without a line: %s\n",
-				err);
+				chord_warnings.text[0]);
 		failures++;
 	}
 }
@@ -627,9 +632,11 @@ static void test_squircle(void) {
 
 	// The range is the shapes that still read as a corner: above 12 a radius is
 	// a square with the corners cut, and one is not a corner at all
+	struct warnings warnings = {0};
 	err[0] = '\0';
-	if (parse_inline("squircle = 13\n", &config, err, sizeof(err), NULL)
-			|| strstr(err, "line 1") == NULL) {
+	if (!parse_inline("squircle = 13\n", &config, err, sizeof(err),
+			&warnings) || warnings.count != 1
+			|| strstr(warnings.text[0], "line 1") == NULL) {
 		fprintf(stderr, "config: squircle = 13 was taken: %s\n", err);
 		failures++;
 	}
@@ -665,9 +672,11 @@ static void test_capture_scale(void) {
 
 	// Past the window's own size is a bigger picture than the window has
 	// pixels for, which is not what the line is for
+	struct warnings warnings = {0};
 	err[0] = '\0';
-	if (parse_inline("capture_scale = 2\n", &config, err, sizeof(err), NULL)
-			|| strstr(err, "line 1") == NULL) {
+	if (!parse_inline("capture_scale = 2\n", &config, err, sizeof(err),
+			&warnings) || warnings.count != 1
+			|| strstr(warnings.text[0], "line 1") == NULL) {
 		fprintf(stderr, "config: capture_scale = 2 was taken: %s\n", err);
 		failures++;
 	}
@@ -723,9 +732,11 @@ static void test_menu_keys(void) {
 			&& strcmp(config.menu_prefer.name[2], "gimp") == 0);
 
 	// A menu with no rows is not a menu, and the parser says so with the line
+	struct warnings warnings = {0};
 	err[0] = '\0';
-	if (parse_inline("menu_rows = 0\n", &config, err, sizeof(err), NULL)
-			|| strstr(err, "line 1") == NULL) {
+	if (!parse_inline("menu_rows = 0\n", &config, err, sizeof(err),
+			&warnings) || warnings.count != 1
+			|| strstr(warnings.text[0], "line 1") == NULL) {
 		fprintf(stderr, "config: menu_rows = 0 was taken: %s\n", err);
 		failures++;
 	}
@@ -738,9 +749,11 @@ static void test_menu_keys(void) {
 	}
 	// ...and one past the ceiling is the line's, not a plate taller than the
 	// screen has room for
+	struct warnings icon_warnings = {0};
 	err[0] = '\0';
-	if (parse_inline("menu_icon = 400\n", &config, err, sizeof(err), NULL)
-			|| strstr(err, "line 1") == NULL) {
+	if (!parse_inline("menu_icon = 400\n", &config, err, sizeof(err),
+			&icon_warnings) || icon_warnings.count != 1
+			|| strstr(icon_warnings.text[0], "line 1") == NULL) {
 		fprintf(stderr, "config: menu_icon = 400 was taken: %s\n", err);
 		failures++;
 	}
@@ -1080,19 +1093,27 @@ static void test_inline_entries(void) {
 	CHECK("entries split on `;` and on a newline", config.gaps == 8
 			&& config.snap == 4 && config.border_width == 5);
 
+	// The one-liner is read the way a file is: the typo's entry is the
+	// default and says which entry it was, and the one before it is still read
 	struct config_location typo = {
 		.inline_text = true,
 		.text = "gaps = 8;nonsense = 1",
 	};
+	struct warnings typo_warnings = {0};
 	config_defaults(&config);
 	err[0] = '\0';
-	if (config_parse_location(&typo, &config, err, sizeof(err), NULL)) {
-		fprintf(stderr, "config: an inline typo was taken\n");
-		failures++;
-	} else if (strstr(err, "line 2") == NULL) {
-		fprintf(stderr, "config: an inline typo without its entry: %s\n",
+	if (!config_parse_location(&typo, &config, err, sizeof(err),
+			&typo_warnings)) {
+		fprintf(stderr, "config: an inline typo failed the entries: %s\n",
 				err);
 		failures++;
+	} else if (typo_warnings.count != 1
+			|| strstr(typo_warnings.text[0], "line 2") == NULL) {
+		fprintf(stderr, "config: an inline typo without its entry: %s\n",
+				typo_warnings.count == 1 ? typo_warnings.text[0] : "(none)");
+		failures++;
+	} else {
+		CHECK("an inline typo leaves the entry before it", config.gaps == 8);
 	}
 
 	// Empty is no config, not an error: the defaults are a working compositor
@@ -1155,33 +1176,49 @@ static void test_include(void) {
 				"a missing fragment on line 2", { "line 2", "does-not-exist.wet" } },
 	};
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		struct warnings warnings = {0};
 		err[0] = '\0';
-		if (parse(cases[i].text, &config, err, sizeof(err), NULL)) {
-			fprintf(stderr, "config: %s was accepted\n", cases[i].what);
+		if (!parse(cases[i].text, &config, err, sizeof(err), &warnings)) {
+			fprintf(stderr, "config: %s failed the whole file: %s\n",
+					cases[i].what, err);
+			failures++;
+			continue;
+		}
+		// A fragment nobody can read is one line that does nothing, not the
+		// end of the file: the line is named and the rest is still read
+		if (warnings.count == 0) {
+			fprintf(stderr, "config: %s said nothing\n", cases[i].what);
 			failures++;
 			continue;
 		}
 		for (int n = 0; n < 2; n++) {
-			if (strstr(err, cases[i].names[n]) == NULL) {
-				fprintf(stderr, "config: %s: the error does not name "
-						"'%s': %s\n", cases[i].what, cases[i].names[n], err);
+			if (strstr(warnings.text[0], cases[i].names[n]) == NULL) {
+				fprintf(stderr, "config: %s: the message does not name "
+						"'%s': %s\n", cases[i].what, cases[i].names[n],
+						warnings.text[0]);
 				failures++;
 			}
 		}
 	}
 
-	// A fragment that does not parse fails the line that named it, and the
-	// message has both lines: the include, and the line in the fragment
+	// A fragment with a bad line costs that line and nothing else: the
+	// fragment's other lines are read, so are the file's, and the message says
+	// which fragment the line is in — a line number alone is half an address
 	const char *bad = write_file("bad", "gaps = 8\nnonsense = 1\n");
 	snprintf(text, sizeof(text), "border = 1\ninclude = %s\n", bad);
+	struct warnings warnings = {0};
 	err[0] = '\0';
-	if (parse(text, &config, err, sizeof(err), NULL)) {
-		fprintf(stderr, "config: a fragment with a bad line was taken\n");
+	if (!parse(text, &config, err, sizeof(err), &warnings)) {
+		fprintf(stderr, "config: a fragment with a bad line failed the "
+				"file: %s\n", err);
 		failures++;
-	} else if (strstr(err, "line 2: include") == NULL
-			|| strstr(err, "line 2: unknown key") == NULL) {
-		fprintf(stderr, "config: a bad line in a fragment: %s\n", err);
-		failures++;
+	} else {
+		CHECK("a bad line in a fragment leaves the good ones",
+				config.gaps == 8 && config.border_width == 1);
+		CHECK("the message has the fragment's name and the line",
+				warnings.count == 1
+				&& strstr(warnings.text[0], "bad: line 2") != NULL
+				&& strstr(warnings.text[0], "nonsense") != NULL);
 	}
 
 	// A file that includes itself is a circle, and the line that closes it is
@@ -1190,16 +1227,21 @@ static void test_include(void) {
 	char cycle_name[64];
 	snprintf(cycle_name, sizeof(cycle_name), "wet-config-test-%d-cycle",
 			(int)getpid());
-	snprintf(text, sizeof(text), "include = %s\n", cycle_name);
+	snprintf(text, sizeof(text), "gaps = 5\ninclude = %s\n", cycle_name);
 	const char *cycle = write_file("cycle", text);
+	struct warnings cycle_warnings = {0};
 	err[0] = '\0';
-	if (config_parse(cycle, &config, err, sizeof(err), NULL)) {
-		fprintf(stderr, "config: a file that includes itself was taken\n");
+	if (!config_parse(cycle, &config, err, sizeof(err), &cycle_warnings)) {
+		fprintf(stderr, "config: a file that includes itself failed the "
+				"file: %s\n", err);
 		failures++;
-	} else if (strstr(err, "line 1") == NULL
-			|| strstr(err, "already being read") == NULL) {
-		fprintf(stderr, "config: a file that includes itself: %s\n", err);
-		failures++;
+	} else {
+		CHECK("a circle is one line that does nothing",
+				config.gaps == 5 && cycle_warnings.count == 1);
+		CHECK("and the line that closes it is named",
+				cycle_warnings.count == 1
+				&& strstr(cycle_warnings.text[0], "line 2") != NULL
+				&& strstr(cycle_warnings.text[0], "already being read") != NULL);
 	}
 
 	// A fragment's own include is next to the fragment, not next to the file
@@ -1306,24 +1348,71 @@ static void test_bad_lines(void) {
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		char err[256] = "";
+		struct warnings warnings = {0};
 		struct config config;
-		if (parse(cases[i].text, &config, err, sizeof(err), NULL)) {
-			fprintf(stderr, "config: %s was accepted\n", cases[i].what);
+		// One line, not the file: the parse reads on and the line is a
+		// message with the line in it
+		if (!parse(cases[i].text, &config, err, sizeof(err), &warnings)) {
+			fprintf(stderr, "config: %s failed the whole file: %s\n",
+					cases[i].what, err);
 			failures++;
 			continue;
 		}
-		if (err[0] == '\0') {
-			fprintf(stderr, "config: %s failed without a message\n",
+		if (warnings.count == 0) {
+			fprintf(stderr, "config: %s did nothing and said nothing\n",
 					cases[i].what);
 			failures++;
 			continue;
 		}
-		if (strstr(err, cases[i].line) == NULL) {
-			fprintf(stderr, "config: %s: the error does not name %s: %s\n",
-					cases[i].what, cases[i].line, err);
+		if (strstr(warnings.text[0], cases[i].line) == NULL) {
+			fprintf(stderr, "config: %s: the message does not name %s: "
+					"%s\n", cases[i].what, cases[i].line,
+					warnings.text[0]);
 			failures++;
 		}
 	}
+}
+
+/* The point of a bad line: it costs its own key and nothing else, and the keys
+ * around it are the file's. A file that is half read is never a silent half —
+ * every line it could not read is a message with the line in it. */
+static void test_bad_line_is_one_line(void) {
+	char err[256] = "";
+	struct warnings warnings = {0};
+	struct config config;
+	struct config defaults;
+	config_defaults(&defaults);
+	const char *text = "gaps = 8\nborder = notanumber\n"
+		"radius = 8 8 8 8\nsnap = 4\n";
+	if (!parse(text, &config, err, sizeof(err), &warnings)) {
+		fprintf(stderr, "config: a bad value failed the file: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the good lines before and after are applied",
+			config.gaps == 8 && config.snap == 4);
+	CHECK("the bad line's key is the default",
+			config.border_width == defaults.border_width);
+	CHECK("a shorthand in the wrong shape is the default too",
+			config.corner_radii.top_left == 0
+			&& config.corner_radii.bottom_left == 0);
+	CHECK("each bad line is one message, with its line",
+			warnings.count == 2
+			&& strstr(warnings.text[0], "line 2") != NULL
+			&& strstr(warnings.text[1], "line 3") != NULL);
+	CHECK("and the message names the key it left alone",
+			warnings.count == 2
+			&& strstr(warnings.text[0], "border") != NULL
+			&& strstr(warnings.text[1], "radius") != NULL);
+	// Nothing named is still a file: a comment and an empty line are read
+	struct warnings quiet = {0};
+	if (!parse("# nothing\n\ngaps = 2\n", &config, err, sizeof(err), &quiet)) {
+		fprintf(stderr, "config: a quiet file: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("a file with no bad line has no message", quiet.count == 0
+			&& config.gaps == 2);
 }
 
 /* The warnings are collected, not logged: a key bound twice is a line that does
@@ -1395,6 +1484,7 @@ int main(void) {
 	test_inline_entries();
 	test_include();
 	test_bad_lines();
+	test_bad_line_is_one_line();
 	test_warnings();
 	test_rule_pattern_warning();
 

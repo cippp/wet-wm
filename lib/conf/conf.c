@@ -14,6 +14,7 @@
 #include "conf.h"
 
 #include <limits.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,7 +51,54 @@ struct parse_context {
 	const char *base_dir;
 	const char *file;
 	struct parse_stack *stack;
+	/* NULL is the strict parse: the first line that does not read is the end of
+	 * it. A list here is the lenient one: the line is noted and the next one
+	 * is read */
+	struct conf_errors *errors;
 };
+
+/* A line the parse cannot read. Strict answers false with `err` set; lenient
+ * writes the message — with the fragment's name in front when the line is not in
+ * the file the parse started with, because a line number alone is half an
+ * address once a file can include another — and answers true so the next line is
+ * read. */
+static bool fail(struct parse_context *ctx, int number, char *err,
+		size_t errlen, const char *fmt, ...) {
+	char message[CONF_ERROR];
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(message, sizeof(message), fmt, args);
+	va_end(args);
+	if (ctx->errors == NULL) {
+		snprintf(err, errlen, "line %d: %s", number, message);
+		return false;
+	}
+	const char *top = ctx->stack->path[0];
+	if (ctx->file != NULL && top != NULL && strcmp(ctx->file, top) != 0) {
+		const char *base = strrchr(ctx->file, '/');
+		base = base != NULL ? base + 1 : ctx->file;
+		conf_errors_note(ctx->errors, "%s: line %d: %s", base, number,
+				message);
+	} else {
+		conf_errors_note(ctx->errors, "line %d: %s", number, message);
+	}
+	return true;
+}
+
+void conf_errors_note(struct conf_errors *errors, const char *fmt, ...) {
+	if (errors == NULL) {
+		return;
+	}
+	if (errors->count == CONF_ERRORS) {
+		errors->dropped++;
+		return;
+	}
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(errors->text[errors->count], CONF_ERROR, fmt, args);
+	va_end(args);
+	errors->count++;
+}
 
 /* The directory of `path`, in `out`: everything up to the last `/`. A path with
  * no `/` is in the current directory, and `/x` is in `/`. */
@@ -94,50 +142,45 @@ static bool file_parse(FILE *file, struct parse_context *ctx, char *err,
 		size_t errlen);
 
 /* `include = path`: the file is read here, in the place the line stands, with the
- * same callback and the same state. A file that does not parse fails the line
- * that named it, which fails the file that has the line — the rule that a file
- * which does not parse is not applied at all covers the rest. */
+ * same callback and the same state. A fragment that does not parse is its own
+ * lines' business: each of them is reported where it stands, and an include that
+ * cannot be read at all is a message on the line that named it — the rest of the
+ * file is read either way. The strict parse stops at the first of them. */
 static bool include_parse(const char *value, int number,
 		struct parse_context *ctx, char *err, size_t errlen) {
 	if (*value == '\0') {
-		snprintf(err, errlen, "line %d: include needs a file name", number);
-		return false;
+		return fail(ctx, number, err, errlen, "include needs a file name");
 	}
 	if (ctx->stack->depth >= CONF_INCLUDE_DEPTH) {
-		snprintf(err, errlen, "line %d: includes nested more than %d deep",
-				number, CONF_INCLUDE_DEPTH);
-		return false;
+		return fail(ctx, number, err, errlen,
+				"includes nested more than %d deep", CONF_INCLUDE_DEPTH);
 	}
 	char path[512];
 	if (!include_path(value, ctx->base_dir, path, sizeof(path))) {
-		snprintf(err, errlen, "line %d: include path too long", number);
-		return false;
+		return fail(ctx, number, err, errlen, "include path too long");
 	}
 	// `realpath` writes a PATH_MAX name, and the stack keeps 512 of it: a path
 	// longer than that is one no include line can name anyway
 	char full[PATH_MAX];
 	char resolved[512];
 	if (realpath(path, full) == NULL) {
-		// The include is a line of this file, so it is this file that cannot be
-		// applied — a missing fragment is never silence
-		snprintf(err, errlen, "line %d: cannot open include '%s'", number,
+		// The include is a line of this file, so it is this line that says what
+		// is missing — a fragment nobody reads is never silence
+		return fail(ctx, number, err, errlen, "cannot open include '%s'",
 				value);
-		return false;
 	}
 	snprintf(resolved, sizeof(resolved), "%.*s", (int)sizeof(resolved) - 1,
 			full);
 	for (int i = 0; i <= ctx->stack->depth; i++) {
 		if (strcmp(ctx->stack->path[i], resolved) == 0) {
-			snprintf(err, errlen, "line %d: include '%s' is already being "
-					"read", number, value);
-			return false;
+			return fail(ctx, number, err, errlen,
+					"include '%s' is already being read", value);
 		}
 	}
 	FILE *file = fopen(resolved, "r");
 	if (file == NULL) {
-		snprintf(err, errlen, "line %d: cannot open include '%s'", number,
+		return fail(ctx, number, err, errlen, "cannot open include '%s'",
 				value);
-		return false;
 	}
 	ctx->stack->depth += 1;
 	snprintf(ctx->stack->path[ctx->stack->depth],
@@ -151,6 +194,7 @@ static bool include_parse(const char *value, int number,
 		.base_dir = base_dir,
 		.file = resolved,
 		.stack = ctx->stack,
+		.errors = ctx->errors,
 	};
 	char nested[256] = "";
 	bool ok = file_parse(file, &inner, nested, sizeof(nested));
@@ -183,8 +227,7 @@ static bool line_parse(char *line, int number, struct parse_context *ctx,
 
 	char *equals = strchr(text, '=');
 	if (equals == NULL) {
-		snprintf(err, errlen, "line %d: expected key = value", number);
-		return false;
+		return fail(ctx, number, err, errlen, "expected key = value");
 	}
 	*equals = '\0';
 	char *key = conf_trim(text);
@@ -199,9 +242,8 @@ static bool line_parse(char *line, int number, struct parse_context *ctx,
 		*bracket = '\0';
 		char *close = strchr(bracket + 1, ']');
 		if (close == NULL || close[1] != '\0') {
-			snprintf(err, errlen, "line %d: expected key = value, or "
-					"key[subkey] = value", number);
-			return false;
+			return fail(ctx, number, err, errlen, "expected key = value, "
+					"or key[subkey] = value");
 		}
 		*close = '\0';
 		subkey = bracket + 1;
@@ -231,8 +273,7 @@ static bool line_parse(char *line, int number, struct parse_context *ctx,
 	};
 	char detail[256] = "";
 	if (!ctx->apply(&entry, ctx->data, detail, sizeof(detail))) {
-		snprintf(err, errlen, "line %d: %s", number, detail);
-		return false;
+		return fail(ctx, number, err, errlen, "%s", detail);
 	}
 	return true;
 }
@@ -245,8 +286,15 @@ static bool file_parse(FILE *file, struct parse_context *ctx, char *err,
 	while (fgets(line, sizeof(line), file) != NULL) {
 		number++;
 		if (strchr(line, '\n') == NULL && !feof(file)) {
-			snprintf(err, errlen, "line %d: too long", number);
-			return false;
+			if (!fail(ctx, number, err, errlen, "too long")) {
+				return false;
+			}
+			// Lenient: the line is skipped whole, or its tail would be read as
+			// a line of its own
+			int c;
+			while ((c = fgetc(file)) != EOF && c != '\n') {
+			}
+			continue;
 		}
 		if (!line_parse(line, number, ctx, err, errlen)) {
 			return false;
@@ -255,11 +303,11 @@ static bool file_parse(FILE *file, struct parse_context *ctx, char *err,
 	return true;
 }
 
-bool conf_parse_text(const char *text, bool semicolons, conf_apply apply,
-		void *data, char *err, size_t errlen) {
+static bool parse_text(const char *text, bool semicolons, conf_apply apply,
+		void *data, struct conf_errors *errors, char *err, size_t errlen) {
 	struct parse_stack stack = {0};
 	struct parse_context ctx = { .apply = apply, .data = data,
-		.base_dir = ".", .file = NULL, .stack = &stack };
+		.base_dir = ".", .file = NULL, .stack = &stack, .errors = errors };
 	char line[512];
 	const char *p = text;
 	int number = 0;
@@ -272,8 +320,11 @@ bool conf_parse_text(const char *text, bool semicolons, conf_apply apply,
 		size_t len = (size_t)(end - p);
 		number++;
 		if (len >= sizeof(line)) {
-			snprintf(err, errlen, "line %d: too long", number);
-			return false;
+			if (!fail(&ctx, number, err, errlen, "too long")) {
+				return false;
+			}
+			p = *end == '\0' ? end : end + 1;
+			continue;
 		}
 		memcpy(line, p, len);
 		line[len] = '\0';
@@ -285,8 +336,21 @@ bool conf_parse_text(const char *text, bool semicolons, conf_apply apply,
 	return true;
 }
 
-bool conf_parse_file(const char *path, conf_apply apply, void *data, char *err,
-		size_t errlen) {
+bool conf_parse_text(const char *text, bool semicolons, conf_apply apply,
+		void *data, char *err, size_t errlen) {
+	return parse_text(text, semicolons, apply, data, NULL, err, errlen);
+}
+
+bool conf_parse_text_lenient(const char *text, bool semicolons,
+		conf_apply apply, void *data, struct conf_errors *errors) {
+	char err[CONF_ERROR] = "";
+	return parse_text(text, semicolons, apply, data, errors, err, sizeof(err));
+}
+
+/* The one file reader, with the errors list that decides whether a bad line is
+ * the end of the parse (NULL) or a message and the next line (a list). */
+static bool parse_file(const char *path, conf_apply apply, void *data,
+		struct conf_errors *errors, char *err, size_t errlen) {
 	FILE *file = fopen(path, "r");
 	if (file == NULL) {
 		snprintf(err, errlen, "cannot open %s", path);
@@ -306,8 +370,20 @@ bool conf_parse_file(const char *path, conf_apply apply, void *data, char *err,
 				(int)sizeof(stack.path[0]) - 1, full);
 	}
 	struct parse_context ctx = { .apply = apply, .data = data,
-		.base_dir = base_dir, .file = stack.path[0], .stack = &stack };
+		.base_dir = base_dir, .file = stack.path[0], .stack = &stack,
+		.errors = errors };
 	bool ok = file_parse(file, &ctx, err, errlen);
 	fclose(file);
 	return ok;
+}
+
+bool conf_parse_file(const char *path, conf_apply apply, void *data, char *err,
+		size_t errlen) {
+	return parse_file(path, apply, data, NULL, err, errlen);
+}
+
+bool conf_parse_file_lenient(const char *path, conf_apply apply, void *data,
+		struct conf_errors *errors) {
+	char err[CONF_ERROR] = "";
+	return parse_file(path, apply, data, errors, err, sizeof(err));
 }

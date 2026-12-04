@@ -7,9 +7,11 @@
  * message and not a setting that quietly did nothing.
  *
  * The file is read once at startup and again on `reload` (a key, or the channel),
- * and the whole file is applied or none of it is: a half-applied config is a
- * state nobody can reason about, and `reload` is exactly when a person is editing
- * it. Editing the file is not what moves a running session — the live file is
+ * and it is read line by line: a line that does not read keeps its key at the
+ * default and is reported with its number, at ERROR in the log and on the plate,
+ * while the lines around it are still the file's. One typo costing the whole file
+ * was a session that could not be fixed from inside it. Editing the file is not
+ * what moves a running session — the live file is
  * `$XDG_RUNTIME_DIR/wet/settings`, which is watched in `runtime.c` and applied
  * through `config_apply_settings()` below. One watcher, so there is one answer to
  * which file is in effect: the runtime one, until a `reload` says otherwise.
@@ -63,6 +65,25 @@ static void warnings_log(const struct warnings *warnings) {
 		wlr_log(WLR_ERROR, "wet: config: and %d more like it",
 			warnings->dropped);
 	}
+}
+
+/* The first of them on the plate as well as in the log: a line that does nothing
+ * is what a person is looking for when the session starts, and the log is behind
+ * the windows by then. One plate is one line, so the rest is what it counts — the
+ * log has them all. */
+static void warnings_show(struct wm *wm, const struct warnings *warnings) {
+	if (warnings == NULL || warnings->count == 0) {
+		return;
+	}
+	int more = warnings->count - 1 + warnings->dropped;
+	char text[CONFIG_WARNING + 32];
+	if (more > 0) {
+		snprintf(text, sizeof(text), "config: %s (+%d more)",
+				warnings->text[0], more);
+	} else {
+		snprintf(text, sizeof(text), "config: %s", warnings->text[0]);
+	}
+	notify_show(wm, text, NOTIFY_NORMAL, NULL);
 }
 
 void config_apply(struct wm *wm, const struct config *config, bool startup) {
@@ -412,10 +433,12 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	runtime_changed(wm);
 }
 
-/* Startup: the source from the environment or the XDG directories, the
- * defaults, and the entries if there are any. A config that does not parse is
- * reported and ignored — a compositor that will not start because of a typo in a
- * config is one you cannot fix from inside it. */
+/* Startup: the source from the environment or the XDG directories, the defaults,
+ * and the entries if there are any. A line that does not read keeps its default
+ * and says so — at ERROR in the log and on the plate — because a compositor that
+ * will not start, or that throws away the whole file, over one typo is one you
+ * cannot fix from inside it. Only a file that cannot be opened at all is the
+ * file ignored whole. */
 void config_start(struct wm *wm) {
 	struct config_location location;
 	config_location_get(&location);
@@ -433,9 +456,6 @@ void config_start(struct wm *wm) {
 		if (config_parse_location(&location, &config, err, sizeof(err),
 				&warnings)) {
 			wlr_log(WLR_INFO, "wet: config from %s", wm->config_path);
-			// Only a source that is taken, so that a rejected one does not
-			// report warnings about a config nobody has
-			warnings_log(&warnings);
 		} else if (strstr(err, "cannot open") == NULL) {
 			// Missing is the normal case; unreadable is worth saying out loud
 			wlr_log(WLR_ERROR, "wet: %s", err);
@@ -454,6 +474,11 @@ void config_start(struct wm *wm) {
 	config_stamp_get(location.inline_text ? "" : location.text, &stamp);
 	wm->config_none = !location.inline_text && !stamp.present;
 	config_apply(wm, &config, true);
+	// After the apply, so the plate is drawn in the file's own colours and for
+	// the file's own `notify_timeout`, and not in whatever the defaults are at
+	// the moment the file is read
+	warnings_log(&warnings);
+	warnings_show(wm, &warnings);
 }
 
 /* The `exec` lines, run once: here, and not in config_apply(), because a program
@@ -522,8 +547,9 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
 		notify_show(wm, err, NOTIFY_NORMAL, NULL);
 		return false;
 	}
-	warnings_log(&warnings);
 	config_apply(wm, &config, false);
+	warnings_log(&warnings);
+	warnings_show(wm, &warnings);
 	return true;
 }
 
@@ -535,16 +561,16 @@ bool config_reload(struct wm *wm, char *err, size_t errlen) {
  * is the answer to "put it back the way the file says". */
 bool config_apply_settings(struct wm *wm, const char *path, char *err,
 		size_t errlen) {
-	struct config_location location = {0};
-	location.inline_text = false;
-	snprintf(location.text, sizeof(location.text), "%s", path);
 	struct config config;
 	config_defaults(&config);
-	struct warnings warnings = {0};
-	if (!config_parse_location(&location, &config, err, errlen, &warnings)) {
+	// Strict, unlike the config file: this one is a whole state the compositor
+	// dumped, so a line that does not read is the file not being that state
+	// (`src/runtime.c` says so and leaves the screen as it was). The file a
+	// person writes is the lenient one — a typo there is a line, and the other
+	// lines are still theirs
+	if (!config_parse_settings(path, &config, err, errlen)) {
 		return false;
 	}
-	warnings_log(&warnings);
 	config_apply(wm, &config, false);
 	return true;
 }

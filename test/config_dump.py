@@ -12,8 +12,9 @@ three properties that make it useful:
 - feeding the dump back in gives the same lines, so the dump is a config and not
   just a log (this is what catches a key the dump forgets, or a value it writes
   in a form the parser does not take back);
-- a config that is refused exits non-zero, names the line and the key on stderr,
-  and prints no dump, so a script cannot mistake a half-config for a whole one.
+- a line that does not read is a message on stderr with the line and the key,
+  and the dump is still printed — the rest of the file is the config, and a
+  script that reads the dump wants what the WM would take.
 """
 
 import os
@@ -86,15 +87,18 @@ def main():
                          + [line for line in lines
                             if line not in settings(again.stdout)])
 
-    # A refused config: the line and the key on stderr, and no dump at all
+    # A typo: the line and the key on stderr, and the rest of the file in the
+    # dump — one bad line costs its key, not the config
     bad = run("gaps = 8\nnonsense = 1\n")
-    if bad.returncode == 0:
-        raise SystemExit("config_dump: a typo was taken")
+    if bad.returncode != 0:
+        raise SystemExit("config_dump: a typo refused the config: %s"
+                         % bad.stderr.strip())
     if "line 2" not in bad.stderr or "nonsense" not in bad.stderr:
-        raise SystemExit("config_dump: the refusal does not name the line and "
+        raise SystemExit("config_dump: the message does not name the line and "
                          "the key: %s" % bad.stderr.strip())
-    if bad.stdout.strip():
-        raise SystemExit("config_dump: a refused config still printed a dump")
+    if "gaps = 8" not in bad.stdout:
+        raise SystemExit("config_dump: the good line is not in the dump: %s"
+                         % bad.stdout.strip())
 
     print("config dump: the effective config, and it parses back")
     return 0

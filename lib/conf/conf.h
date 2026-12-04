@@ -34,6 +34,22 @@ struct conf_entry {
 typedef bool (*conf_apply)(struct conf_entry *entry, void *data, char *err,
 		size_t errlen);
 
+/* The lines a lenient parse could not read, each with the line — and the
+ * fragment, when the line is in one — in front. A parse that runs past the last
+ * slot counts the rest in `dropped`: the first few are the ones a person is
+ * going to fix. */
+#define CONF_ERRORS 8
+#define CONF_ERROR 256
+
+struct conf_errors {
+	char text[CONF_ERRORS][CONF_ERROR];
+	int count;
+	int dropped;
+};
+
+/* Adds one message to `errors`; a no-op when it is NULL. */
+void conf_errors_note(struct conf_errors *errors, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+
 /* A line, trimmed: the spaces and tabs at both ends gone, the newline too. The
  * buffer belongs to the caller and is mutated. */
 char *conf_trim(char *text);
@@ -60,5 +76,19 @@ bool conf_parse_text(const char *text, bool semicolons, conf_apply apply,
  * circle rather than a depth that runs out. */
 bool conf_parse_file(const char *path, conf_apply apply, void *data, char *err,
 		size_t errlen);
+
+/* As conf_parse_file(), but a line that does not read is a message in `errors`
+ * and the parse goes on with the next one: the file is still the file, and a
+ * typo costs one key its default instead of all of them. A missing or circular
+ * include is one of those lines too — the fragment is skipped, the rest of the
+ * file is read. Answers false only when the named file cannot be opened at all;
+ * a line that is merely wrong is a message and not a refusal. */
+bool conf_parse_file_lenient(const char *path, conf_apply apply, void *data,
+		struct conf_errors *errors);
+
+/* The same for text a caller has (`$WET_CONFIG`'s one-liner): a bad entry is a
+ * message and the next entry is still read. */
+bool conf_parse_text_lenient(const char *text, bool semicolons,
+		conf_apply apply, void *data, struct conf_errors *errors);
 
 #endif // WET_CONF_H

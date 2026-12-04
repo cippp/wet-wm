@@ -143,21 +143,19 @@ def main():
                and after["HEADLESS-2"]["place"] == "%d,0" % WIDTH,
                "a reload that changes nothing moved something: %s" % (after,))
 
-        # A refused line does not take the session with it: the file is the one
-        # from before, and `reload` reports the error instead of applying half of
-        # it. The mode here is nonsense on purpose
+        # A line that does not read does not take the session with it: the
+        # reload is taken, the message names the shape, and the screen keeps the
+        # mode it has — a mode nobody can read is not a mode to commit
         write_config(path, ["HEADLESS-1 100x scale 2"])
-        try:
-            compositor.ok("reload")
-        except fx.ScenarioError as error:
-            expect("monitor =" in str(error),
-                   "the reload failed for another reason: %s" % error)
-        else:
-            raise fx.ScenarioError("a bad monitor line was accepted")
+        compositor.ok("reload")
+        with open(compositor.log_path, errors="replace") as file:
+            log = file.read()
+        expect("monitor =" in log,
+               "a bad monitor line was not named: %s" % log[-400:])
         compositor.ok("settle")
         after = outputs(compositor)
         expect(after["HEADLESS-1"]["size"] == "800x600",
-               "a refused reload changed the screen to %s"
+               "a bad monitor line changed the screen to %s"
                % after["HEADLESS-1"]["size"])
 
     print("monitor_mode: a monitor line carries the mode, the scale and the "

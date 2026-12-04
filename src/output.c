@@ -1126,6 +1126,10 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	outputs_places_refresh(wm);
 	arrange(wm);
 
+	// The first screen is the first chance for a message that was asked for
+	// before there was one — the config a session reads at start-up
+	notify_pending_show(wm);
+
 	// A panel that stayed on only because it was the only screen goes dark now
 	// that there is another one, which is what its config line said all along
 	monitors_off_apply(wm);

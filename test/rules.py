@@ -465,17 +465,15 @@ rule = devtools "Tools" float
         check(compositor.dump(), 100, HEIGHT // 2, MAGENTA,
               "the window that never gave a title, in the layout")
 
-    # A rule that says neither what to match nor what to do: the file is refused,
-    # defaults or not, and the refusal names the shape
+    # A rule that says neither what to match nor what to do: that line does
+    # nothing — no rule — and the message names the shape. The file's other
+    # lines are still the file's
     os.environ["WET_CONFIG"] = write_config(directory, BROKEN)
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok("settle")
         text = log_text(compositor)
         if "rule = <app_id|*>" not in text:
             raise fx.ScenarioError("a malformed rule line was not named: %r"
-                                   % text[-600:])
-        if "keeping the defaults" not in text:
-            raise fx.ScenarioError("the refused file was applied anyway: %r"
                                    % text[-600:])
 
     print("rules: app_id and title decide the workspace, the float and the "

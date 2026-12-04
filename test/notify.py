@@ -18,9 +18,9 @@ What the scenario measures, one property each:
   wider plate, which is the second thing only a rendered run can do;
 * it goes away on its own: after `notify_timeout` the frame is the background
   again, with no key pressed and nothing dismissed;
-* a config that does not parse is a message too: `reload` with a broken line
-  answers err on the channel *and* puts the same error on the screen, which is
-  the path a keybind takes;
+* a config line that does not read is a message too: `reload` with one is
+  accepted — one bad line is one line — and the message it reported is on the
+  screen, which is the path a keybind takes;
 * `notify_timeout = 0` is the effect off: the command still answers, and nothing
   is drawn — the convention every other 0 in the config follows.
 
@@ -29,7 +29,7 @@ and empty: no message-coloured pixels, measured while writing this — fcft's
 `glyph->y` is positive upwards and pixman's is positive downwards); a box sized
 without the advance (the short and the long message are the same width); no
 timer (the plate is still there after the timeout); `notify_show()` left out of
-the reload path (the error is on the channel and not on the screen).
+the reload path (the message is in the log and not on the screen).
 
 Skipped when the build has no fcft: without a font there is nothing to draw, and
 the compositor says so once in its log.
@@ -190,22 +190,20 @@ def main():
                 "the plate is still there %d ms after it was shown"
                 % TIMEOUT_MS)
 
-        # The path a keybind takes: a file that does not parse, reloaded. The
-        # channel answers err, and the same error is the message on the screen
+                # The path a keybind takes: a file with a line that does not read,
+        # reloaded. The reload is taken — one bad line is one line — and the
+        # message it reported is on the screen
+        # ...with the clock the rest of the scenario uses: the file that comes
+        # with the bad line is still the file for everything it says
         with open(config, "w") as file:
-            file.write("this is not a config line\n")
-        try:
-            compositor.ok("reload")
-        except fx.ScenarioError:
-            pass
-        else:
-            raise fx.ScenarioError(
-                "reload accepted a file that does not parse")
+            file.write("notify_timeout = %d\nthis is not a config line\n"
+                       % TIMEOUT_MS)
+        compositor.ok("reload")
         compositor.ok("settle")
         broken = plate(compositor, colour)
         if broken is None:
             raise fx.ScenarioError(
-                "the reload error is not on the screen: the frame is the"
+                "the reload's message is not on the screen: the frame is the"
                 " backdrop")
         if letters(broken) is None:
             raise fx.ScenarioError("the reload error's plate is empty")

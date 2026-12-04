@@ -122,8 +122,9 @@ def main():
             raise fx.ScenarioError("the log says there is no file, and there "
                                    "is one")
 
-    # A file that is there and does not parse: the toast, which names the line,
-    # and not the signpost, which is for a session that has no file
+    # A file that is there and has a line that does not read: the toast, at the
+    # top and naming the line — not the signpost, which is for a session with no
+    # file at all. The rest of the file is still the file
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
@@ -132,13 +133,17 @@ def main():
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         image = frame(compositor)
         log = read_log(compositor)
-        if "keeping the defaults" not in log:
-            raise fx.ScenarioError("a broken file is not reported: %s"
+        if "wet: config: line 1" not in log:
+            raise fx.ScenarioError("a broken line is not reported: %s"
                                    % log[-600:])
         if "no config file yet" in log:
             raise fx.ScenarioError("a broken file is treated as a missing one")
-        if plate_pixels(image) is not None:
-            raise fx.ScenarioError("a broken file shows the signpost")
+        span = plate_pixels(image)
+        if span is None:
+            raise fx.ScenarioError("a broken line shows no toast")
+        if span[1] >= HEIGHT // 2:
+            raise fx.ScenarioError("a broken line shows the signpost, not the "
+                                   "toast: rows %r..%r" % span)
 
     print("welcome: a session with no config file says what to type, once")
     return 0

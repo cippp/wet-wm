@@ -2394,15 +2394,57 @@ static bool config_entry_apply(struct conf_entry *entry, void *data, char *err,
 	return true;
 }
 
-/* Reads the file into `config`, which comes in holding the defaults. Returns
- * false with a message that names the line — the file is only applied when the
- * whole of it parses. Warnings about lines that parse but cannot do anything are
- * collected in `warnings`, which may be NULL. */
+/* The lines a lenient parse could not read, out with the warnings: they are the
+ * same kind of thing to a person — a line in the source that does nothing — and
+ * one list is one thing to read. */
+static void errors_to_warnings(const struct conf_errors *errors,
+		struct warnings *warnings) {
+	for (int i = 0; i < errors->count; i++) {
+		warn_add(warnings, "%s", errors->text[i]);
+	}
+	if (errors->dropped > 0) {
+		warn_add(warnings, "and %d more lines like it", errors->dropped);
+	}
+}
+
+/* Reads the file into `config`, which comes in holding the defaults. A line that
+ * does not read is a message in `warnings` and its key keeps the default: one
+ * typo costs one line, not the file, and the rest of the file is still the file.
+ * Returns false only when the named file cannot be opened — a config that is
+ * there is always taken, whatever it says. `warnings` may be NULL, which keeps
+ * the messages away from a caller that only wants the values. */
 bool config_parse(const char *path, struct config *config, char *err,
 		size_t errlen, struct warnings *warnings) {
 	struct parse_state state = { .config = config, .warnings = warnings };
 	// The named file takes the first slot before anything is read: it is the
 	// file a person is looking at, and the first entry met is in a fragment
+	char full[PATH_MAX];
+	char resolved[CONFIG_FILE_PATH];
+	if (realpath(path, full) == NULL) {
+		snprintf(resolved, sizeof(resolved), "%.*s", CONFIG_FILE_PATH - 1, path);
+	} else {
+		snprintf(resolved, sizeof(resolved), "%.*s", CONFIG_FILE_PATH - 1, full);
+	}
+	config->origin_files = 0;
+	config_file_slot(config, resolved);
+	struct conf_errors errors = {0};
+	if (!conf_parse_file_lenient(path, config_entry_apply, &state, &errors)) {
+		snprintf(err, errlen, "cannot open %s", path);
+		return false;
+	}
+	errors_to_warnings(&errors, warnings);
+	config_resolve(config);
+	return true;
+}
+
+/* The live settings file, read strictly: it is a whole state the compositor
+ * dumped, so a file that does not parse is not a state to be half in — the
+ * session keeps what is on screen until the file parses again. The config file
+ * itself is the lenient read above: it is written by hand, and a typo there is a
+ * line and not a session. */
+bool config_parse_settings(const char *path, struct config *config, char *err,
+		size_t errlen) {
+	struct parse_state state = { .config = config, .warnings = NULL };
 	char full[PATH_MAX];
 	char resolved[CONFIG_FILE_PATH];
 	if (realpath(path, full) == NULL) {
@@ -2422,10 +2464,13 @@ bool config_parse(const char *path, struct config *config, char *err,
 bool config_parse_text(const char *text, struct config *config, char *err,
 		size_t errlen, struct warnings *warnings) {
 	struct parse_state state = { .config = config, .warnings = warnings };
-	if (!conf_parse_text(text, false, config_entry_apply, &state, err,
-			errlen)) {
+	struct conf_errors errors = {0};
+	if (!conf_parse_text_lenient(text, false, config_entry_apply, &state,
+			&errors)) {
+		snprintf(err, errlen, "the entries do not parse");
 		return false;
 	}
+	errors_to_warnings(&errors, warnings);
 	config_resolve(config);
 	return true;
 }
@@ -2464,10 +2509,13 @@ bool config_parse_location(const struct config_location *location,
 		// `WET_CONFIG` on one line: a `;` ends an entry, which is the whole
 		// difference from the file form
 		struct parse_state state = { .config = config, .warnings = warnings };
-		if (!conf_parse_text(location->text, true, config_entry_apply, &state,
-				err, errlen)) {
+		struct conf_errors errors = {0};
+		if (!conf_parse_text_lenient(location->text, true,
+				config_entry_apply, &state, &errors)) {
+			snprintf(err, errlen, "the entries do not parse");
 			return false;
 		}
+		errors_to_warnings(&errors, warnings);
 		config_resolve(config);
 		return true;
 	}

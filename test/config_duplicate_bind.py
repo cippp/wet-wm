@@ -20,8 +20,9 @@ The assertions are each one property:
   5, not to the actions of the first lines;
 * `reload` warns the same way — reading an unchanged file twice is two warnings
   for each key, so the second read's two are the reload's;
-* and a file that is refused whole warns about nothing: its duplicate is a
-  warning about a config nobody has, and the count stays where it was.
+* and a file with one line that does not read is still read line by line: the
+  bad line is its own message, the duplicate below it warns like any other, and
+  the bindings it names are the file's.
 
 The file is not edited behind the compositor's back — and nothing watches it any
 more (`test/settings_watch.py` is the live half, and it is another file) — so the
@@ -50,12 +51,12 @@ bind super+g = workspace 5
 bind super+f = close
 """
 
-# A duplicate and then a line that does not parse: the file is refused, so the
-# duplicate in it never happens
+# A line that does not read, and then a duplicate: the bad line is one message
+# and the rest of the file is still read
 BROKEN = """\
-bind super+y = quit
-bind super+y = close
 gaps = banana
+bind super+e = workspace 4
+bind super+e = workspace 2
 """
 
 
@@ -138,20 +139,16 @@ def main():
         compositor.ok("reload")
         expect(4, warnings(compositor), "the duplicates a reload read")
 
-        # A file that does not parse is not a config, so its duplicate is not
-        # worth a word — and the bindings that are in force stay in force
+        # One bad line does not hide the rest: the duplicate below it warns like
+        # any other, and the file — the two lines it could read — is in force
         write_config(directory, BROKEN)
-        try:
-            compositor.ok("reload")
-        except fx.ScenarioError as error:
-            if "line 3" not in str(error):
-                raise
-        else:
-            raise fx.ScenarioError("a config that does not parse was accepted")
-        expect(4, warnings(compositor), "after a refused reload")
+        compositor.ok("reload")
+        expect(5, warnings(compositor), "the duplicate after a bad line")
         compositor.ok("key e")
-        if workspace(compositor) != "workspace 3":
-            raise fx.ScenarioError("the refused file changed the bindings")
+        if workspace(compositor) != "workspace 2":
+            raise fx.ScenarioError(
+                "the file after the bad line is not in force: %s"
+                % workspace(compositor))
 
     print("config_duplicate_bind: a key written twice warns, and the last line "
           "wins")

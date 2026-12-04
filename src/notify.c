@@ -373,6 +373,19 @@ void notify_show(struct wm *wm, const char *text,
 	}
 
 #ifdef HAVE_FCFT
+	// A message before the first screen: the config is read before the backend
+	// names an output, and the plate is placed against the layout. Held for the
+	// output that arrives, which is the first frame there is to read it on
+	struct wlr_box box;
+	if (!notify_box(wm, &box)) {
+		snprintf(wm->notify.pending, sizeof(wm->notify.pending), "%s", text);
+		wm->notify.pending_urgency = (int)urgency;
+		wm->notify.has_pending = true;
+		wlr_log(WLR_INFO, "wet: no screen yet, the message waits for the "
+				"first output");
+		return;
+	}
+
 	struct wlr_buffer *buffer = notify_draw(wm, text, urgency, detail);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the message: %s", text);
@@ -394,10 +407,7 @@ void notify_show(struct wm *wm, const char *text,
 		wlr_scene_buffer_set_corner_radii(scene_buffer, wm->corner_radii);
 	}
 	wm->notify.tree = tree;
-	struct wlr_box box;
-	if (notify_box(wm, &box)) {
-		notify_place(wm, scene_buffer, &box);
-	}
+	notify_place(wm, scene_buffer, &box);
 
 	if (wm->notify.timer == NULL) {
 		wm->notify.timer = wl_event_loop_add_timer(
@@ -430,6 +440,17 @@ void notify_show(struct wm *wm, const char *text,
 		sound_play(wm, file, name);
 	}
 #endif
+}
+
+void notify_pending_show(struct wm *wm) {
+	if (!wm->notify.has_pending) {
+		return;
+	}
+	wm->notify.has_pending = false;
+	char text[sizeof(wm->notify.pending)];
+	snprintf(text, sizeof(text), "%s", wm->notify.pending);
+	notify_show(wm, text, (enum notify_urgency)wm->notify.pending_urgency,
+			NULL);
 }
 
 bool notify_init(struct wm *wm) {
