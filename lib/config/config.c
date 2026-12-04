@@ -281,13 +281,17 @@ static const struct key keys[] = {
 	// the entries name
 	{ "bar", KEY_BAR_LIST, offsetof(struct config, bar), 0, 0, 0, 0, 0,
 			"bar = <name> [<name> ...]", false, true },
-	// The launcher's menu: the rows its list shows, and the names it puts at the
-	// top while the field is empty — the bar's kind of name, in the bar's order,
-	// so a session that fixed a bar has the same list in the menu without
-	// repeating which programs it uses
+	// The launcher's menu: the rows its list shows, the height of their pictures
+	// (0: the row's line), and the names it puts at the top while the field is
+	// empty — the bar's kind of name, in the bar's order, so a session that fixed
+	// a bar has the same list in the menu without repeating which programs it
+	// uses
 	{ "menu_rows", KEY_INT, offsetof(struct config, menu_rows), 0, MENU_ROWS_MIN,
 			MENU_ROWS_MAX, MENU_ROWS_DEFAULT, 0,
 			"menu_rows = <rows 1..64>", false, true },
+	{ "menu_icon", KEY_INT, offsetof(struct config, menu_icon), 0, MENU_ICON_MIN,
+			MENU_ICON_MAX, MENU_ICON_DEFAULT, 0,
+			"menu_icon = <px 0..96>", false, true },
 	{ "menu_prefer", KEY_MENU_LIST, offsetof(struct config, menu_prefer), 0, 0, 0,
 			0, 0, "menu_prefer = <name> [<name> ...]", false, true },
 	{ "icon_size", KEY_INT, offsetof(struct config, icon_size), 0, 8, 96, 24, 0,

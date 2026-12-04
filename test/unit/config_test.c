@@ -609,10 +609,11 @@ static void test_map_form(void) {
 	}
 }
 
-/* The menu's two keys: a number of rows the parser refuses at 0, and a list of
- * names that is the bar's list in another place — split on spaces, emptied by an
- * empty value, and written back by the dump exactly when it has something in it
- * and `menu_rows` when it is not the default */
+/* The menu's keys: a number of rows the parser refuses at 0, the height of a
+ * row's picture (0 is the row's line and is the default), and a list of names
+ * that is the bar's list in another place — split on spaces, emptied by an empty
+ * value, and written back by the dump exactly when it has something in it, and
+ * `menu_rows`/`menu_icon` when they are not the default */
 static void test_menu_keys(void) {
 	struct config config;
 	config_defaults(&config);
@@ -628,6 +629,8 @@ static void test_menu_keys(void) {
 		return;
 	}
 	CHECK("the rows the line asks for", config.menu_rows == 3);
+	CHECK("and no picture height until a line asks for one",
+			config.menu_icon == 0);
 	CHECK("the names in the order the line writes them",
 			config.menu_prefer.count == 3
 			&& strcmp(config.menu_prefer.name[0], "firefox") == 0
@@ -638,6 +641,21 @@ static void test_menu_keys(void) {
 	if (parse_inline("menu_rows = 0\n", &config, err, sizeof(err), NULL)
 			|| strstr(err, "line 1") == NULL) {
 		fprintf(stderr, "config: menu_rows = 0 was taken: %s\n", err);
+		failures++;
+	}
+
+	// A picture two lines tall: the number the menu measures its rows with
+	if (!parse_inline("menu_icon = 32\n", &config, err, sizeof(err), NULL)
+			|| config.menu_icon != 32) {
+		fprintf(stderr, "config: menu_icon = 32: %s\n", err);
+		failures++;
+	}
+	// ...and one past the ceiling is the line's, not a plate taller than the
+	// screen has room for
+	err[0] = '\0';
+	if (parse_inline("menu_icon = 400\n", &config, err, sizeof(err), NULL)
+			|| strstr(err, "line 1") == NULL) {
+		fprintf(stderr, "config: menu_icon = 400 was taken: %s\n", err);
 		failures++;
 	}
 
@@ -653,8 +671,9 @@ static void test_menu_keys(void) {
 	}
 
 	// The dump writes what a file would have to say to get here
-	if (!parse_inline("menu_rows = 3\nmenu_prefer = firefox kitty\n",
-				&config, err, sizeof(err), NULL)) {
+		if (!parse_inline("menu_rows = 3\nmenu_icon = 32\n"
+			"menu_prefer = firefox kitty\n",
+			&config, err, sizeof(err), NULL)) {
 		fprintf(stderr, "config: the menu to dump: %s\n", err);
 		failures++;
 		return;
@@ -675,6 +694,8 @@ static void test_menu_keys(void) {
 	fclose(stream);
 	CHECK("the dump writes the rows", text != NULL
 			&& strstr(text, "menu_rows = 3") != NULL);
+	CHECK("and the picture height", text != NULL
+			&& strstr(text, "menu_icon = 32") != NULL);
 	CHECK("and the preferred names", text != NULL
 			&& strstr(text, "menu_prefer = firefox kitty") != NULL);
 

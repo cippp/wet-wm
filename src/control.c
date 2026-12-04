@@ -1940,17 +1940,20 @@ static void key_press(struct control *control, char **argv, struct wm *wm,
 		return;
 	}
 	// The menu takes the keyboard while it is up, the same answer the
-	// keyboard's handler gives: a binding is not what a key does with a menu
-	// open, and the one that got through would act behind the plate
+	// keyboard's handler gives: a letter is the field's and never a binding's.
+	// A chord is the WM's, as it is without the plate — `key super+s` is the
+	// screenshot of a screen with the menu in it
 	if (wm->menu.open) {
 		if (menu_press(wm, sym)) {
 			control_reply_ok(control, argv[0]);
-		} else {
+			return;
+		}
+		if ((mods & ~WLR_MODIFIER_SHIFT) == 0) {
 			control_reply_err(control, argv[0], "the menu is open: `type` "
 				"writes the field, and %s is not a key it answers",
 				argv[1]);
+			return;
 		}
-		return;
 	}
 	if (!handle_keybinding(wm, sym, mods)) {
 		control_reply_err(control, argv[0], "%s is not handled", argv[1]);

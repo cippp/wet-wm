@@ -31,14 +31,23 @@ What the scenario asserts, one property each:
 * Escape takes the plate down and the window under it still has the focus.
 
 * a row whose entry has a picture in the theme starts with it, at the row's left
-  edge and as tall as the line, and a row with none is its name.
+  edge and as tall as the line, and a row with none is its name;
+* a picture installed at 96 px (a path `Icon=`, the way 0 A.D. ships one) is drawn
+  at the row's height and not at the file's, so it stays inside its row;
+* an empty field has its cursor drawn — the plate says it is waiting for a key;
+* `menu_icon` makes the rows taller by the picture, and the icons that tall;
+* a chord is a binding while the plate is up, so Super+s photographs the menu.
 
 Mutations caught: the list drawn with every entry regardless of the field (the
 count does not move); the rows drawn under the plate instead of in it (the plate's
 height does not follow the count); the preferred names ignored (the first row is
 `File Manager`, not `Kitty`); keys passed to the client (it paints); Escape
 leaving the plate up, or leaving the focus nowhere; the pictures not asked for (the
-first pixel of `File Manager`'s row is the plate's colour).
+first pixel of `File Manager`'s row is the plate's colour); the picture baked into
+the row's line (a 96 px `Icon=` draws over the row below, and the pixel at the
+row's bottom edge is the picture's); the cursor drawn only once there is text (the
+field's left edge is the plate's); `menu_icon` ignored (the rows keep the line's
+height); a chord swallowed by the plate (Super+f does not float the window).
 """
 
 import os
@@ -67,7 +76,13 @@ BLUE = (0, 0, 255)
 # The one entry with a picture, and the picture the theme has for it: a colour
 # nothing else in the plate is, so a row with an icon is a pixel of it
 MAGENTA = (255, 0, 255)
+# A picture installed at 96 px, named by a path in `Icon=` rather than found in
+# the theme: 0 A.D.'s own entry is one of these
+ORANGE = (255, 128, 0)
+BIG_NAME = "big-picture.png"
 ICON_NAME = "wet-menu-icon"
+# The ink the WM draws its own text with (`notify_text_color`'s default)
+INK = (235, 219, 178)
 
 # Where the plate is, from the menu's own geometry: half the screen wide, a
 # quarter of the way down
@@ -82,6 +97,7 @@ ENTRIES = {
     "kitty": "Kitty",
     "files": "File Manager",
     "gimp": "Gimp",
+    "big": "Big Picture",
 }
 
 CONFIG = """\
@@ -94,7 +110,12 @@ icon_theme = hicolor
 menu_rows = 3
 menu_prefer = kitty firefox
 bind super+d = menu
+bind super+f = float
 """
+
+# The same plate with pictures two lines tall: every row grows by the difference
+# between `menu_icon` and the text's line
+CONFIG_ICONS = CONFIG.replace("menu_rows = 3", "menu_rows = 3\nmenu_icon = 32")
 
 
 def desktop_client(color):
@@ -126,7 +147,7 @@ def write_entries(directory):
     applications = os.path.join(directory, "applications")
     os.makedirs(applications, exist_ok=True)
     colors = {"firefox": "ff0000", "kitty": "00ff00", "files": "0000ff",
-              "gimp": "ffffff"}
+              "gimp": "ffffff", "big": "808080"}
     for key, name in ENTRIES.items():
         path = os.path.join(applications, "%s.desktop" % key)
         with open(path, "w") as file:
@@ -136,6 +157,11 @@ def write_entries(directory):
                        "Exec=%s\n" % (name, desktop_client(colors[key])))
             if key == "files":
                 file.write("Icon=%s\n" % ICON_NAME)
+            elif key == "big":
+                # The path form of `Icon=`, and a file four times the row's
+                # height: what the decoder hands back as it is, which is what
+                # the scene has to scale
+                file.write("Icon=%s\n" % os.path.join(directory, BIG_NAME))
     # The theme: a fixed 24 px directory, which is the nearest one above the
     # row's line and what a real theme answers a launcher with
     theme = os.path.join(directory, "icons", "hicolor")
@@ -151,6 +177,7 @@ def write_entries(directory):
                    "Context=Applications\n")
     write_png(os.path.join(theme, "24x24", "apps", ICON_NAME + ".png"),
               MAGENTA, 24)
+    write_png(os.path.join(directory, BIG_NAME), ORANGE, 96)
     os.environ["XDG_DATA_HOME"] = directory
     os.environ["XDG_DATA_DIRS"] = "/nonexistent"
 
@@ -195,6 +222,20 @@ def type_letters(compositor, letters):
 def backspace(compositor, count):
     for _ in range(count):
         compositor.ok("key backspace")
+
+
+def client_state(compositor, index):
+    """The words on client `index`'s line of the state file: its layout is the
+    third one (`float` or `tile`), and the file is the only record of a binding
+    that ran while nothing painted"""
+    path = os.path.join(compositor.runtime, "wet", "state")
+    with open(path, "r") as file:
+        for line in file:
+            words = line.split()
+            if len(words) > 3 and words[0] == "client" \
+                    and words[1] == str(index):
+                return words
+    return []
 
 
 def focused_client(compositor):
@@ -265,6 +306,13 @@ def main():
             raise fx.ScenarioError("the plate did not come back after "
                                    "BackSpace")
 
+        # The field with nothing in it: the cursor is drawn at its left edge, on
+        # the field's line, because that is the one state in which the plate has
+        # to say that it is waiting for a key
+        line = empty_rows - 2 * 8 - 6
+        check_pixel(image, PLATE_X + 8, PLATE_Y + 8 + line // 2,
+                    "the empty field's cursor", want=INK)
+
         # `Up` from the first row wraps to the last entry, and the plate
         # scrolls so the chosen one is on it
         compositor.ok("key up")
@@ -305,18 +353,38 @@ def main():
                     "the icon of the row the theme has one for", want=MAGENTA)
         backspace(compositor, 4)
 
-        # The plate holds the keyboard: `n` is Super+n, the minimize, and with
-        # the menu up it is refused instead of run — the window is where it was
-        try:
-            compositor.ok("key n")
-        except fx.ScenarioError as error:
-            if "the menu is open" not in str(error):
-                raise
-        else:
-            raise fx.ScenarioError("a binding ran behind the menu")
+        # A picture the theme does not hold — an `Icon=` that is a path, and 96 px
+        # square, which is 0 A.D.'s: it is drawn at the row's height and the row
+        # below it is untouched. The two pixels are the picture's centre and the
+        # bottom edge of its own row
+        type_letters(compositor, "big")
         image = frame(compositor)
-        check_pixel(image, 100, 100, "the window while the menu is open",
-                    want=RED)
+        span = plate_span(image)
+        if span is None:
+            raise fx.ScenarioError("`big` left no plate")
+        check_pixel(image, PLATE_X + 8 + line // 2,
+                    span[0] + 8 + line + 6 + line // 2,
+                    "a picture installed at 96 px, drawn at the row's line",
+                    want=ORANGE)
+        check_pixel(image, PLATE_X + 8 + 2, span[1] - 3,
+                    "the row under a 96 px picture", want=PLATE)
+        backspace(compositor, 3)
+
+        # The plate holds the typing and not the chords: Super+f is the layout's
+        # binding and it runs with the plate up, which is what leaves the plate
+        # on the screen and the window floating under it. A letter is the
+        # field's — that is `menu_type`'s, and the keyboard's handler asks this
+        # same question of the modifiers — so a chord is the only key that gets
+        # past the plate, and `key super+s` is how a screen with the menu in it
+        # is photographed
+        compositor.ok("key super+f")
+        image = frame(compositor)
+        if plate_span(image) is None:
+            raise fx.ScenarioError("a chord took the plate down")
+        words = client_state(compositor, 1)
+        if "float" not in words:
+            raise fx.ScenarioError("Super+f did not run with the menu up: %r"
+                                   % (words,))
 
         # Escape takes the plate down
         compositor.ok("key escape")
@@ -368,8 +436,30 @@ def main():
             raise fx.ScenarioError("the launched window did not take the "
                                    "focus")
 
-    print("menu: the plate filters as it is typed, keeps the keys, runs the row "
-          "chosen, and its window comes up focused")
+    # `menu_icon`: the same plate with the pictures two lines tall. Every row is
+    # taller by the difference, and the picture is drawn that wide — the theme's
+    # 24 px file scaled by the scene, not a bigger file
+    with open(path, "w") as file:
+        file.write(CONFIG_ICONS)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("key super+d")
+        image = frame(compositor)
+        tall = plate_height(image)
+        grown = rows + 3 * (32 - line)
+        if tall != grown:
+            raise fx.ScenarioError("menu_icon = 32 made the plate %d px, not %d"
+                                   % (tall, grown))
+        compositor.ok("type file")
+        image = frame(compositor)
+        span = plate_span(image)
+        if span is None:
+            raise fx.ScenarioError("menu_icon = 32 left no plate")
+        check_pixel(image, PLATE_X + 8 + 32 - 4,
+                    span[0] + 8 + line + 6 + (32 - line) // 2 + 8,
+                    "a picture drawn `menu_icon` wide", want=MAGENTA)
+
+    print("menu: the plate filters as it is typed, holds the typing and not the "
+          "chords, runs the row chosen, and its window comes up focused")
     return 0
 
 

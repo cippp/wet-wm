@@ -500,14 +500,19 @@ icon_size = 24
 # The menu is the launcher without the strip: a `bind` with the action `menu`
 # opens a plate with a field and the list of the programs the desktop installs —
 # the same `.desktop` entries `bar` names, all of them — and what is typed
-# filters the list. It is the WM's own plate and not a client: while it is up
-# every key is the menu's, so nothing typed reaches the window under it. Return
-# runs the row chosen, Up and Down move through the list, and Escape (or a press
-# outside the plate, or a press on a row) puts it away. A row runs its entry's
-# `Exec` through `/bin/sh`, as a `bind` runs its command, and with
-# `XDG_ACTIVATION_TOKEN` in its environment: a window that had no input of its
-# own comes up focused. The plate is the bar's in everything else — `bar_color`,
-# `font`, `radius`, `icon_size`, on the screen the window with the focus is on.
+# filters the list. It is the WM's own plate and not a client: while it is up the
+# typing is the menu's, so no letter reaches the window under it, and the field's
+# cursor is drawn at the left of the line until something is typed — the plate
+# says it is waiting for a key. A chord is not typing: Super+s takes the
+# screenshot of a screen with the menu in it, and every other binding keeps
+# working with the plate up. Return runs the row chosen, Up and Down move through
+# the list, and Escape (or a press outside the plate, or a press on a row) puts
+# it away. A row runs its entry's `Exec` through `/bin/sh`, as a `bind` runs its
+# command, and with `XDG_ACTIVATION_TOKEN` in its environment: a window that had
+# no input of its own comes up focused. The plate is the bar's in everything
+# else — `bar_color`, `font`, `radius`, `animations[bar]` — and it sits on a
+# blurred backdrop when `blur` is on, because a plate with an alpha is a plate
+# the picture shows through; on the screen the window with the focus is on.
 #
 # It is on `mod+shift+d` by default (the key is in `--dump-config` like any
 # other), and a file that writes its own keys with `default_binds = 0` names it:
@@ -517,6 +522,14 @@ icon_size = 24
 # them, and a list longer than the plate scrolls with the arrow keys rather than
 # running off it.
 menu_rows = 8
+
+# The height of a row's picture in px, 0..96, default 0: the row's own line, so
+# every icon is as tall as the name beside it and the plate is lines of text. A
+# number makes the rows that much taller and the pictures that big — a launcher
+# with 24 or 32 px icons is this line — and the theme's file is scaled to it,
+# whatever size it was installed at: a row is as tall as the taller of its
+# picture and its text, so a picture is always drawn inside its own row.
+# menu_icon = 24
 
 # The names that come first while the field is empty, in the order written: the
 # bar's kind of name, so a session that already lists its programs has the same

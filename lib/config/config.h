@@ -124,12 +124,18 @@ struct name_list {
 	char name[BAR_ENTRIES][BAR_NAME_MAX];
 };
 
-/* The launcher's menu: how many rows the list shows, and the names it puts at
- * the top while the field is empty. The rows are one line each, so the plate is
- * at most `menu_rows` of them plus the field's own line */
+/* The launcher's menu: how many rows the list shows, the height of a row's
+ * picture, and the names it puts at the top while the field is empty. The rows
+ * are one line each, so the plate is at most `menu_rows` of them plus the field's
+ * own line; the row is as tall as the taller of its picture and its text, and
+ * `menu_icon = 0` is the text's line — a picture exactly as tall as the name
+ * beside it, which is what a menu without the line has */
 #define MENU_ROWS_MIN 1
 #define MENU_ROWS_MAX 64
 #define MENU_ROWS_DEFAULT 8
+#define MENU_ICON_MIN 0
+#define MENU_ICON_MAX 96
+#define MENU_ICON_DEFAULT 0
 
 /* The infobar's modules: commands it runs on a clock, the last line of each
  * printed in its own slot. A module is a name (the slot's, for the log and the
@@ -514,10 +520,14 @@ struct config {
 	// drawn on. The names are resolved through `lib/desktop` when the WM starts
 	struct name_list bar;
 	// The launcher's menu, the plate a key opens: how many rows its list shows,
-	// and the names that come first while the field is empty, in the order the
-	// line writes them. The rest of the menu's look is the bar's — `bar_color`,
-	// `font`, `icon_size`, `radius`, `animations[bar]`
+	// the height of the entries' pictures, and the names that come first while
+	// the field is empty, in the order the line writes them. The rest of the
+	// menu's look is the bar's — `bar_color`, `font`, `radius`,
+	// `animations[bar]`
 	int menu_rows;
+	// The pictures' height in px: 0 is the row's own line, so a file that does
+	// not name one draws every icon as tall as the name beside it
+	int menu_icon;
 	struct name_list menu_prefer;
 	// The infobar: the second bar, at an edge of its own, with the workspace
 	// dots and the command modules. Independent of the launchbar above: a

@@ -1022,11 +1022,12 @@ struct wm {
 		int count;
 		int chosen, top;
 		// The theme the rows' pictures come from, loaded once at open, and one
-		// picture per entry run as tall as a row's line: `tried` is the entry
+		// buffer per entry — the picture the theme installed, which the scene
+		// scales to `menu_icon` (or to the row's line). `tried` is the entry
 		// that was looked up, so a theme with no such icon is asked once and
 		// not on every keystroke
 		struct icon_theme *theme;
-		struct icon_image *icon;
+		struct wlr_buffer **icon;
 		bool *icon_tried;
 		// The slide it came down with: the clock it started on, where it comes
 		// to rest, and how far up it is drawn right now — `animations[bar]` ms,

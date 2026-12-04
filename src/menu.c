@@ -34,6 +34,7 @@
 #include "history.h"
 #include "icon.h"
 #include "menu_score.h"
+#include "picture.h"
 #include "text.h"
 #include "wm.h"
 
@@ -55,10 +56,34 @@ static int menu_line(const struct wm *wm) {
  * the pointer is not the row that gets picked. One entry with a second line is
  * enough — a launcher whose rows change height as the field narrows is a launcher
  * whose list jumps under the typing */
-static int menu_row_height(const struct wm *wm) {
+/* A row's first line: the text's line, or the picture when the file asks for one
+ * taller than the text (`menu_icon`). Everything a row is measured with goes
+ * through here, so a picture is never taller than the line it is drawn on — which
+ * is what a path `Icon=` at 96 px used to be, over the row above and the row
+ * below */
+static int menu_row_line(const struct wm *wm) {
 	int line = menu_line(wm);
-	int lines = wm->menu.lines > 1 ? 2 : 1;
-	return line > 0 ? lines * line + MENU_ROW_GAP : 0;
+	if (wm->config.menu_icon > line) {
+		return wm->config.menu_icon;
+	}
+	return line;
+}
+
+/* A row is one line, or two when the menu holds an entry with a `GenericName`:
+ * the rows are all the same height, because the scroll and the press read that
+ * height for every row, and a list of mixed heights is a list where the row under
+ * the pointer is not the row that gets picked. One entry with a second line is
+ * enough — a launcher whose rows change height as the field narrows is a launcher
+ * whose list jumps under the typing */
+static int menu_row_height(const struct wm *wm) {
+	int line = menu_row_line(wm);
+	if (line <= 0) {
+		return 0;
+	}
+	if (wm->menu.lines > 1) {
+		return line + menu_line(wm) + MENU_ROW_GAP;
+	}
+	return line + MENU_ROW_GAP;
 }
 
 /* The ink of a row's second line: the plate showing through the ink, so the line
@@ -80,7 +105,7 @@ static uint32_t menu_dim_ink(const struct wm *wm) {
  * not the icon's, so a theme with a 48 px icon does not make a 48 px row, and
  * every name is the same size beside the same-sized picture */
 static int menu_icon_size(const struct wm *wm) {
-	return menu_line(wm);
+	return menu_row_line(wm);
 }
 
 static int menu_rows_shown(const struct wm *wm) {
@@ -205,7 +230,7 @@ static void menu_theme_open(struct wm *wm) {
  * a menu of the desktop's programs is a few hundred lookups when it opens and a
  * few when it is typed in, so only the rows that are drawn are asked for. NULL
  * when the theme has no such picture, and the row is its name */
-static const struct icon_image *menu_row_icon(struct wm *wm, int index) {
+static struct wlr_buffer *menu_row_icon(struct wm *wm, int index) {
 	struct menu *menu = &wm->menu;
 	if (menu->theme == NULL || menu->icon == NULL || index < 0
 			|| index >= menu->all_count) {
@@ -218,13 +243,21 @@ static const struct icon_image *menu_row_icon(struct wm *wm, int index) {
 		snprintf(name, sizeof(name), "%s",
 			entry->icon[0] != '\0' ? entry->icon : entry->id);
 		char err[ICON_MESSAGE_MAX] = "";
-		if (!icon_lookup(menu->theme, name, menu_icon_size(wm),
-				&menu->icon[index], err, sizeof(err))) {
+		struct icon_image image;
+		if (!icon_lookup(menu->theme, name, menu_icon_size(wm), &image,
+				err, sizeof(err))) {
 			wlr_log(WLR_DEBUG, "wet: the menu has no icon for %s (%s)",
 				entry->id, err);
+			return NULL;
 		}
+		// The pixels move into the buffer, so the lookup is paid once and
+		// every frame of the plate draws the same picture: a PNG is installed
+		// at the size the theme ships (96 px for a path `Icon=` like 0 A.D.'s)
+		// and the scene scales it to the row
+		menu->icon[index] = picture_buffer(&image);
+		icon_image_fini(&image);
 	}
-	return menu->icon[index].pixels != NULL ? &menu->icon[index] : NULL;
+	return menu->icon[index];
 }
 
 /* A row: the entry's picture and its name on one line, and the entry's generic
@@ -234,13 +267,29 @@ static struct wlr_scene_buffer *menu_row(struct wm *wm,
 		struct wlr_scene_tree *tree, int index, uint32_t color, int x, int y,
 		int width) {
 	const struct desktop_entry *entry = &wm->menu.all[index];
-	struct wlr_scene_buffer *node = menu_node(tree,
-		text_draw_icon(text_font(wm->config.font), entry->name, color,
-		0x00000000, 0, width, menu_row_icon(wm, index), MENU_ICON_GAP),
-		x, y);
+	int line = menu_line(wm);
+	int row_line = menu_row_line(wm);
+	int size = menu_icon_size(wm);
+	struct wlr_buffer *picture = menu_row_icon(wm, index);
+	int lead = 0;
+	if (picture != NULL) {
+		// The picture is a node of its own, scaled by the scene to the row's
+		// line: the theme's size is the source's, and a picture taller than
+		// the line would be a row taller than its slots
+		struct wlr_scene_buffer *icon = wlr_scene_buffer_create(tree,
+			picture);
+		if (icon != NULL) {
+			lead = size + MENU_ICON_GAP;
+			wlr_scene_buffer_set_dest_size(icon, size, size);
+			wlr_scene_node_set_position(&icon->node, x,
+				y + (row_line - size) / 2);
+		}
+	}
+	struct wlr_scene_buffer *node = menu_text(wm, tree, entry->name, color,
+		x + lead, y + (row_line - line) / 2, width - lead);
 	if (wm->menu.lines > 1 && entry->generic[0] != '\0') {
-		menu_text(wm, tree, entry->generic, menu_dim_ink(wm), x, y
-			+ menu_line(wm), width);
+		menu_text(wm, tree, entry->generic, menu_dim_ink(wm), x,
+			y + row_line, width);
 	}
 	return node;
 }
@@ -372,6 +421,22 @@ static void menu_render(struct wm *wm) {
 		return;
 	}
 	wlr_scene_node_set_position(&tree->node, 0, -menu->slide_offset);
+	// The plate is translucent (`bar_color` carries the alpha), so what it
+	// shows through it is the backdrop: blurred, when this session blurs, and
+	// sharp otherwise. The node is the plate's size and corners and sits under
+	// it, so a plate with a radius is a rounded blur and not a sharp rectangle
+	// with a rounded sheet on top
+	if (wm->blur_passes > 0 && wm->blur_radius > 0) {
+		struct wlr_scene_blur *blur = wlr_scene_blur_create(tree,
+			box.width, box.height);
+		if (blur != NULL) {
+			if (!corner_radii_is_empty(wm->corner_radii)) {
+				wlr_scene_blur_set_corner_radii(blur,
+					wm->corner_radii);
+			}
+			wlr_scene_node_set_position(&blur->node, box.x, box.y);
+		}
+	}
 	float plate_color[4];
 	color_rgba(wm->config.bar_color, plate_color);
 	struct wlr_scene_rect *plate = wlr_scene_rect_create(tree, box.width,
@@ -391,11 +456,12 @@ static void menu_render(struct wm *wm) {
 	int text_width_max = box.width - 2 * MENU_PAD;
 
 	int y = box.y + MENU_PAD;
-	if (menu->len > 0) {
+	{
+		// The field's line, and the cursor after it — drawn on an empty field
+		// too, at its left edge, because a plate with no text and nothing
+		// marking it is a plate that does not say it is waiting for a key
 		struct wlr_scene_buffer *typed = menu_text(wm, tree, menu->typed,
 			ink, box.x + MENU_PAD, y, text_width_max);
-		// The cursor is a rectangle of the ink, after the last character:
-		// the field says where the typing goes without a font of its own
 		int cursor_x = box.x + MENU_PAD;
 		if (typed != NULL) {
 			cursor_x += (int)typed->buffer->width;
@@ -485,8 +551,8 @@ void menu_close(struct wm *wm) {
 	}
 	if (menu->icon_tried != NULL) {
 		for (int i = 0; i < menu->all_count; i++) {
-			if (menu->icon_tried[i]) {
-				icon_image_fini(&menu->icon[i]);
+			if (menu->icon_tried[i] && menu->icon[i] != NULL) {
+				wlr_buffer_drop(menu->icon[i]);
 			}
 		}
 	}
@@ -723,9 +789,11 @@ bool menu_key(struct wm *wm, struct wlr_keyboard *keyboard, uint32_t keycode,
 		& KEYBINDING_MODIFIERS;
 	if ((mods & ~WLR_MODIFIER_SHIFT) != 0) {
 		// A chord is not a letter, and nothing in the menu is bound to one:
-		// Super+q is the window's close in this WM, and the menu is a list
-		wlr_log(WLR_DEBUG, "wet: the menu refuses a chord");
-		return true;
+		// Super+q is the window's close in this WM, and the menu is a list.
+		// False, so the key is a binding's as it is without the plate up —
+		// Super+s takes the screenshot of a screen with the menu in it, which
+		// is the only way to photograph the plate
+		return false;
 	}
 	if (menu_press(wm, sym)) {
 		return true;

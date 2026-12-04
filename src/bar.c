@@ -4,67 +4,20 @@
 #include "wm.h"
 #include "bar.h"
 
-#include <drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_output_layout.h>
 
 #include "desktop/desktop.h"
 #include "icon/icon.h"
+#include "picture.h"
 
 // The sweep is drawn with the icons (`bar_icons_place()`) and started from the
 // focus (`bar_focus_sweep()`), and both are below the two it needs
 static void bar_sweep_apply(struct wm *wm, struct output *output);
 static void bar_frame_request(struct wm *wm);
-
-/* The icon's pixels as a buffer the scene can sample, in the layout `lib/icon`
- * writes: premultiplied ARGB8888 with the rows packed. One per name, locked by
- * every output's node, so one decoding feeds the whole session. */
-struct bar_image {
-	struct wlr_buffer base;
-	uint32_t *pixels;
-	size_t stride;
-};
-
-static void bar_image_destroy(struct wlr_buffer *buffer) {
-	struct bar_image *image = wl_container_of(buffer, image, base);
-	free(image->pixels);
-	free(image);
-}
-
-static bool bar_image_begin_access(struct wlr_buffer *buffer, uint32_t flags,
-		void **data, uint32_t *format, size_t *stride) {
-	struct bar_image *image = wl_container_of(buffer, image, base);
-	*data = image->pixels;
-	*format = DRM_FORMAT_ARGB8888;
-	*stride = image->stride;
-	return true;
-}
-
-static void bar_image_end_access(struct wlr_buffer *buffer) {
-}
-
-static const struct wlr_buffer_impl bar_image_impl = {
-	.destroy = bar_image_destroy,
-	.begin_data_ptr_access = bar_image_begin_access,
-	.end_data_ptr_access = bar_image_end_access,
-};
-
-/* The pixels move into the buffer: the caller's copy is empty afterwards. */
-static struct wlr_buffer *bar_image_create(struct icon_image *icon) {
-	struct bar_image *image = calloc(1, sizeof(*image));
-	if (image == NULL) {
-		return NULL;
-	}
-	image->pixels = icon->pixels;
-	image->stride = (size_t)icon->width * 4;
-	icon->pixels = NULL;
-	wlr_buffer_init(&image->base, &bar_image_impl, icon->width, icon->height);
-	return &image->base;
-}
 
 /* The widest of the plate's four radii: `radius` sets all four, and
  * `corner_radii` can set them apart, and the padding is one number */
@@ -939,7 +892,7 @@ struct wlr_buffer *bar_theme_icon(struct wm *wm, const char *app_id) {
 	struct wlr_buffer *buffer = NULL;
 	if (icon_lookup(&theme, name, wm->config.icon_size, &image, err,
 			sizeof(err))) {
-		buffer = bar_image_create(&image);
+		buffer = picture_buffer(&image);
 		icon_image_fini(&image);
 	}
 	icon_theme_fini(&theme);
@@ -964,7 +917,7 @@ static bool bar_icon_lookup(struct wm *wm, const struct icon_theme *theme,
 			err);
 		return false;
 	}
-	struct wlr_buffer *buffer = bar_image_create(&image);
+	struct wlr_buffer *buffer = picture_buffer(&image);
 	if (buffer == NULL) {
 		icon_image_fini(&image);
 		return false;
