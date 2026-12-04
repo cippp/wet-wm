@@ -113,11 +113,13 @@ def main():
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.spawn_client("%s --size %dx%d --color ff0000"
                                 % (CLIENT, WIN_W, WIN_H))
+        compositor.wait_mapped(1)
         whole(frame(compositor), RED, "a compositor started in monocle")
 
         # ...and a reload does not take the windows back to it
         compositor.spawn_client("%s --size %dx%d --color 00ff00"
                                 % (CLIENT, WIN_W, WIN_H))
+        compositor.wait_mapped(2)
         tiled_frame = tiled(compositor)
         check_pixel(tiled_frame, 100, 100, "switched to tile", want=GREEN)
         compositor.ok("reload")

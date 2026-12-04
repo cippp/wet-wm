@@ -333,7 +333,7 @@ if test_client != ''
 		'bar_glow',
 		'bar_off_output', 'bars_output_destroy',
 		'opacity', 'theater', 'menu', 'menu_output', 'menu_slide',
-		'menu_subtext', 'welcome',
+		'menu_subtext', 'control_fuzz', 'welcome',
 		'fullscreen_chrome', 'workspace_return',
 		'float_box', 'float_mix', 'tile_from_float', 'grid', 'deck', 'subsurface_radius', 'drag_tiling', 'drag_bar', 'drag_split', 'drag_reorder', 'drag_snap_output', 'pointer_screen',
 		'sloppy_focus']

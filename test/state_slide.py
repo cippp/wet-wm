@@ -28,6 +28,7 @@ it is going to (the ring is still drawn at fullscreen).
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", "umbrella", "test"))
@@ -74,6 +75,27 @@ def check(frame, x, y, want, what):
     if any(abs(a - b) > 8 for a, b in zip(got, want)):
         raise fx.ScenarioError("%s: (%d, %d) is %r, not %r"
                                % (what, x, y, got, want))
+
+
+def check_settled(compositor, x, y, want, what, timeout=2):
+    """The same check, on a frame the window has finished painting.
+
+    The slide runs on the pinned clock, so its own frames are deterministic; the
+    *window* is not: a window told it has a new box paints its old buffer in it
+    until its own commit arrives, and on a loaded machine that commit is later
+    than the next frame a scenario can ask for. The pixels are read until they are
+    the wanted ones or the time is out — the assertion is still exact, it just
+    waits for the client instead of assuming it was first.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        frame = compositor.dump("-")
+        got = pixel(frame, x, y)
+        if not any(abs(a - b) > 8 for a, b in zip(got, want)):
+            return frame
+        if time.monotonic() > deadline:
+            raise fx.ScenarioError("%s: (%d, %d) is %r, not %r"
+                                   % (what, x, y, got, want))
 
 
 def main():
@@ -134,17 +156,18 @@ def main():
             raise fx.ScenarioError("leaving fullscreen started no slide")
         compositor.ok("animation_clock %d" % (DURATION * 10 + DURATION + DURATION // 2))
         frame = compositor.dump("-")
-        check(frame, WIDTH - 10, HEIGHT // 2, RED,
-              "the stack the window gave back on the way out")
+        check_settled(compositor, WIDTH - 10, HEIGHT // 2, RED,
+                      "the stack the window gave back on the way out")
         compositor.ok("animation_clock %d" % (DURATION * 10 + 2 * DURATION))
         frame = compositor.dump("-")
         if sliding(compositor):
             raise fx.ScenarioError("the slide out of fullscreen has not ended: %r"
                                    % (sliding(compositor),))
         check(frame, 1, HEIGHT // 2, RING, "the master's ring back")
-        check(frame, MASTER_W // 2, HEIGHT // 2, BLUE,
-              "the master back in its tile")
-        check(frame, WIDTH - 10, HEIGHT // 2, RED, "the stack back in its tile")
+        check_settled(compositor, MASTER_W // 2, HEIGHT // 2, BLUE,
+                      "the master back in its tile")
+        check_settled(compositor, WIDTH - 10, HEIGHT // 2, RED,
+                      "the stack back in its tile")
 
         # Maximize is the same move and keeps the ring, which is what says it is
         # not fullscreen
@@ -156,7 +179,8 @@ def main():
         if sliding(compositor):
             raise fx.ScenarioError("the maximize slide has not ended: %r"
                                    % (sliding(compositor),))
-        check(frame, WIDTH - 10, HEIGHT // 2, BLUE, "the maximized window")
+        check_settled(compositor, WIDTH - 10, HEIGHT // 2, BLUE,
+                      "the maximized window")
         check(frame, 1, HEIGHT // 2, RING,
               "the ring of a maximized window, which fullscreen does not keep")
 
