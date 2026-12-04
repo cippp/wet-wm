@@ -495,7 +495,7 @@ icon_size = 24
 # anything. `animations[focus]` is the ring's business, not the sweep's.
 # bar_focus_sweep = 180
 
-## The launcher's menu
+## The launcher's menu — Super+Shift+d out of the box
 
 # The menu is the launcher without the strip: a `bind` with the action `menu`
 # opens a plate with a field and the list of the programs the desktop installs —
@@ -707,11 +707,17 @@ mod = super
 # layout tile/monocle/float (`grid` and `deck` are the other two names, for a
 # `bind` line or the channel), Super+1..9 workspace n, Super+Shift+1..9 send n,
 # Super+Print a screenshot of the screen and Super+Shift+Print one of the
-# focused window (see `shot_dir` below). A line replaces the binding on the same
-# modifiers and key, and a reload starts from the defaults again.
+# focused window (see `shot_dir` below), and Super+Shift+d the launcher's menu
+# (below). A line replaces the binding on the same modifiers and key, and a
+# reload starts from the defaults again.
 bind super+return = spawn foot
+# The menu is a default and needs no line here; the line below is how a file
+# with `default_binds = 0` puts it back. A launcher program of your own wants a
+# key of its own — Super+Shift+d is the menu's, and a line on it *replaces* the
+# menu rather than adding to it.
+# bind super+shift+d = menu
 # Super+d is the defaults' `incnmaster -1`: a launcher takes the shift of it.
-bind super+shift+d = spawn fuzzel
+bind super+alt+d = spawn fuzzel
 bind super+j = workspace 2
 bind super+shift+j = send 2
 bind super+r = reload
