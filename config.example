@@ -502,8 +502,8 @@ icon_size = 24
 # the same `.desktop` entries `bar` names, all of them — and what is typed
 # filters the list. It is the WM's own plate and not a client: while it is up the
 # typing is the menu's, so no letter reaches the window under it, and the field's
-# cursor is drawn at the left of the line until something is typed — the plate
-# says it is waiting for a key. A chord is not typing: Super+s takes the
+# cursor blinks there until something is typed — 600 ms lit, 400 ms dark, and a
+# key starts it over lit — the plate says it is waiting for a key. A chord is not typing: Super+s takes the
 # screenshot of a screen with the menu in it, and every other binding keeps
 # working with the plate up. Return runs the row chosen, Up and Down move through
 # the list, and Escape (or a press outside the plate, or a press on a row) puts

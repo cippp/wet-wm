@@ -22,6 +22,8 @@
 #include <string.h>
 #include <strings.h>
 
+#include <wayland-server-core.h>
+
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
@@ -45,6 +47,10 @@
 #define MENU_GAP 6
 /* The air between a row's picture and the name after it */
 #define MENU_ICON_GAP 6
+/* The cursor's blink, in ms: lit for the first half, dark for the second, and
+ * reset to lit by every key — a terminal's cursor, because the field is one */
+#define MENU_BLINK_ON 600
+#define MENU_BLINK_OFF 400
 
 static int menu_line(const struct wm *wm) {
 	return text_height(text_font(wm->config.font));
@@ -392,6 +398,78 @@ static void menu_scroll(struct wm *wm) {
 	}
 }
 
+/* Whether the cursor is lit: the first half of the blink after the last key, and
+ * dark for the second. The clock is the animation clock, which is fixed in a
+ * scenario — a plate whose cursor blinks on the wall clock would be a plate whose
+ * pixels a scenario could not read */
+static bool menu_cursor_lit(struct wm *wm) {
+	int64_t since = wm->menu.cursor_since;
+	int64_t now = animation_now(wm);
+	int period = MENU_BLINK_ON + MENU_BLINK_OFF;
+	int64_t phase = (now - since) % period;
+	if (phase < 0) {
+		phase += period;
+	}
+	return phase < MENU_BLINK_ON;
+}
+
+/* Turns the cursor to what the clock says, and asks for the frame that shows it:
+ * the node is the plate's, so a cursor that is not on the screen is a cursor with
+ * nothing to do */
+static void menu_cursor_apply(struct wm *wm) {
+	if (wm->menu.cursor == NULL) {
+		return;
+	}
+	bool lit = menu_cursor_lit(wm);
+	if (wm->menu.cursor->node.enabled == lit) {
+		return;
+	}
+	wlr_scene_node_set_enabled(&wm->menu.cursor->node, lit);
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (output->wlr_output != NULL) {
+			wlr_output_schedule_frame(output->wlr_output);
+		}
+	}
+}
+
+/* The next half of the blink, as the timer that wakes the session for it: the
+ * loop has nothing else to do while a launcher is up, so the cursor is the one
+ * thing that asks for a frame */
+static void menu_blink_arm(struct wm *wm) {
+	if (wm->menu.blink == NULL) {
+		return;
+	}
+	int period = MENU_BLINK_ON + MENU_BLINK_OFF;
+	int64_t phase = (animation_now(wm) - wm->menu.cursor_since) % period;
+	if (phase < 0) {
+		phase += period;
+	}
+	int64_t wait = phase < MENU_BLINK_ON ? MENU_BLINK_ON - phase
+		: period - phase;
+	if (wait < 1) {
+		wait = 1;
+	}
+	wl_event_source_timer_update(wm->menu.blink, (int)wait);
+}
+
+static int menu_blink_tick(void *data) {
+	struct wm *wm = data;
+	if (!wm->menu.open) {
+		return 0;
+	}
+	menu_cursor_apply(wm);
+	menu_blink_arm(wm);
+	return 0;
+}
+
+/* A key was the field's: the cursor starts over, lit, the way a terminal's does */
+static void menu_cursor_reset(struct wm *wm) {
+	wm->menu.cursor_since = animation_now(wm);
+	menu_cursor_apply(wm);
+	menu_blink_arm(wm);
+}
+
 /* The plate, drawn again: a reload of the list is a new set of nodes, because a
  * row is a picture and a picture is not resized. The tree is the menu's own, above
  * everything, and it is what `open` means */
@@ -473,7 +551,10 @@ static void menu_render(struct wm *wm) {
 		if (cursor != NULL) {
 			wlr_scene_node_set_position(&cursor->node, cursor_x, y);
 			wlr_scene_node_raise_to_top(&cursor->node);
+			wlr_scene_node_set_enabled(&cursor->node,
+				menu_cursor_lit(wm));
 		}
+		menu->cursor = cursor;
 	}
 
 	int shown = menu_rows_shown(wm);
@@ -532,6 +613,10 @@ bool menu_update(struct wm *wm) {
 	if (!menu->open || menu->tree == NULL) {
 		return false;
 	}
+	// The blink is read on every frame as well: a scenario that steps the fixed
+	// clock takes the cursor to its other half with the frame it asks for, which
+	// a timer armed in wall-clock ms could not follow
+	menu_cursor_apply(wm);
 	struct wlr_box box = menu->box;
 	box.y = menu->base_y;
 	int offset = menu_slide_offset(wm, &box);
@@ -545,6 +630,10 @@ bool menu_update(struct wm *wm) {
 
 void menu_close(struct wm *wm) {
 	struct menu *menu = &wm->menu;
+	if (menu->blink != NULL) {
+		wl_event_source_timer_update(menu->blink, 0);
+	}
+	menu->cursor = NULL;
 	if (menu->tree != NULL) {
 		wlr_scene_node_destroy(&menu->tree->node);
 		menu->tree = NULL;
@@ -662,12 +751,18 @@ void menu_open(struct wm *wm) {
 	menu_theme_open(wm);
 	menu->open = true;
 	menu->slide_since = animation_now(wm);
+	menu->cursor_since = animation_now(wm);
+	if (menu->blink == NULL) {
+		menu->blink = wl_event_loop_add_timer(
+			wl_display_get_event_loop(wm->display), menu_blink_tick, wm);
+	}
 	menu->output = output;
 	menu->len = 0;
 	menu->typed[0] = '\0';
 	menu->chosen = 0;
 	menu->top = 0;
 	menu_render(wm);
+	menu_blink_arm(wm);
 	wlr_log(WLR_INFO, "wet: the menu is open with %d entries",
 		menu->all_count);
 }
@@ -722,6 +817,7 @@ void menu_type(struct wm *wm, const char *text) {
 	wm->menu.chosen = 0;
 	wm->menu.top = 0;
 	menu_render(wm);
+	menu_cursor_reset(wm);
 }
 
 /* A key as a symbol: the keys the menu answers itself, false for everything else
@@ -753,6 +849,7 @@ bool menu_press(struct wm *wm, xkb_keysym_t sym) {
 			wm->menu.chosen = 0;
 			wm->menu.top = 0;
 			menu_render(wm);
+			menu_cursor_reset(wm);
 		}
 		return true;
 	case XKB_KEY_Up:
@@ -762,6 +859,7 @@ bool menu_press(struct wm *wm, xkb_keysym_t sym) {
 			wm->menu.chosen = (wm->menu.chosen + step
 				+ wm->menu.count) % wm->menu.count;
 			menu_render(wm);
+			menu_cursor_reset(wm);
 		}
 		return true;
 	default:

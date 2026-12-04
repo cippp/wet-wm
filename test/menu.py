@@ -34,7 +34,8 @@ What the scenario asserts, one property each:
   edge and as tall as the line, and a row with none is its name;
 * a picture installed at 96 px (a path `Icon=`, the way 0 A.D. ships one) is drawn
   at the row's height and not at the file's, so it stays inside its row;
-* an empty field has its cursor drawn — the plate says it is waiting for a key;
+* an empty field has its cursor drawn — the plate says it is waiting for a key —
+  and the cursor blinks: dark in the second half, lit again after a key;
 * `menu_icon` makes the rows taller by the picture, and the icons that tall;
 * a chord is a binding while the plate is up, so Super+s photographs the menu.
 
@@ -47,7 +48,9 @@ first pixel of `File Manager`'s row is the plate's colour); the picture baked in
 the row's line (a 96 px `Icon=` draws over the row below, and the pixel at the
 row's bottom edge is the picture's); the cursor drawn only once there is text (the
 field's left edge is the plate's); `menu_icon` ignored (the rows keep the line's
-height); a chord swallowed by the plate (Super+f does not float the window).
+height); a chord swallowed by the plate (Super+f does not float the window); a
+cursor that does not blink, or one that blinks on the wall clock instead of the
+fixed one (the two halves read the same).
 """
 
 import os
@@ -269,8 +272,13 @@ def main():
         image = frame(compositor)
         check_pixel(image, 100, 100, "the window before the menu", want=RED)
 
-        # The plate, with the field empty: the preferred names first, three rows
+        # The plate, with the field empty: the preferred names first, three rows.
+        # The clock is fixed before the plate opens and stepped past the slide
+        # after it: the slide is `menu_slide`'s subject and the cursor's blink is
+        # a phase this scenario reads, and neither is a race with the machine
+        compositor.ok("animation_clock 0")
         compositor.ok("key super+d")
+        compositor.ok("animation_clock 1000")
         image = frame(compositor)
         check_pixel(image, PLATE_X + 4, PLATE_Y + 4, "the menu's plate",
                     want=PLATE)
@@ -312,6 +320,18 @@ def main():
         line = empty_rows - 2 * 8 - 6
         check_pixel(image, PLATE_X + 8, PLATE_Y + 8 + line // 2,
                     "the empty field's cursor", want=INK)
+
+        # ...and it blinks: the second half of the blink is the plate again, and
+        # a key takes it back to the lit half — the clock is the fixed one, so
+        # the two halves are two readings of it and not a wait
+        compositor.ok("animation_clock 1600")
+        image = frame(compositor)
+        check_pixel(image, PLATE_X + 8, PLATE_Y + 8 + line // 2,
+                    "the cursor in the dark half of its blink", want=PLATE)
+        compositor.ok("animation_clock 1000")
+        image = frame(compositor)
+        check_pixel(image, PLATE_X + 8, PLATE_Y + 8 + line // 2,
+                    "the cursor lit again at the next phase", want=INK)
 
         # `Up` from the first row wraps to the last entry, and the plate
         # scrolls so the chosen one is on it
@@ -442,7 +462,9 @@ def main():
     with open(path, "w") as file:
         file.write(CONFIG_ICONS)
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("animation_clock 0")
         compositor.ok("key super+d")
+        compositor.ok("animation_clock 1000")
         image = frame(compositor)
         tall = plate_height(image)
         grown = rows + 3 * (32 - line)

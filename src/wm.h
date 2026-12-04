@@ -1039,6 +1039,13 @@ struct wm {
 		// one and the cursor goes after the other
 		char typed[64];
 		int len;
+		// The cursor after it, and the blink: the node it is drawn as, the
+		// clock reading the last key reset it to, and the timer that wakes the
+		// session at the next half of the blink. Lit from the key to the end of
+		// the first half, which is why the plate never opens with a dark field
+		struct wlr_scene_rect *cursor;
+		int64_t cursor_since;
+		struct wl_event_source *blink;
 		// How many lines a row has: two when any entry the menu holds has a
 		// `GenericName`, and one otherwise. Read when the entries are, because
 		// the height is the same for every row
