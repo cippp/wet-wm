@@ -98,10 +98,15 @@ static void handle_capture_request(struct wl_listener *listener, void *data) {
 	struct wlr_ext_image_capture_source_v1 *source = NULL;
 
 	if (client != NULL) {
+		// The session's own resolution for a window's picture: 0 is the
+		// window's size, which is what a screenshot wants, and a smaller
+		// number is a recorder paying less per window
+		double scale = capture->wm->config.capture_scale;
 		source = wlr_ext_image_capture_source_v1_create_with_scene_node(
 			&client->group->node,
 			wl_display_get_event_loop(capture->wm->display),
-			capture->wm->allocator, capture->wm->renderer);
+			capture->wm->allocator, capture->wm->renderer,
+			scale > 0.0 ? scale : 1.0);
 	}
 	if (source != NULL) {
 		// Takes the source: from here it is destroyed with the resource, or

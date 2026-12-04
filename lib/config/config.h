@@ -519,6 +519,11 @@ struct config {
 	// icons, no work), the size of a resting icon in px, and the edge it is
 	// drawn on. The names are resolved through `lib/desktop` when the WM starts
 	struct name_list bar;
+	// The resolution a window's capture source is rendered at, as a fraction of
+	// the window's own size: 0 (the default) is the window as it is on screen,
+	// and 0.5 is a picture half as wide, for a recorder that takes many windows
+	// at once. A screenshot wants the default — the point of it is the pixels
+	float capture_scale;
 	// The launcher's menu, the plate a key opens: how many rows its list shows,
 	// the height of the entries' pictures, and the names that come first while
 	// the field is empty, in the order the line writes them. The rest of the

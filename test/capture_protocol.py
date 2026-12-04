@@ -18,7 +18,11 @@ the node can do:
 * a window dragged half off the output comes out whole, because nothing in the
   path knows where the output's edge is. The compositor's own `shoot window`
   crops the frame, so there the same window comes out cut in half: the two are
-  different answers on purpose.
+  different answers on purpose;
+* `capture_scale = 0.5` makes the source render the same window into half the
+  pixels — the recorder's setting, and the source is the same node, so the
+  picture is the window's at half the size (0 is the window's own size, and the
+  session above is that).
 
 The identifier is a token of the compositor's and exists nowhere else, so the
 test client prints it (`--log-toplevels`); the scenario reads it out of the
@@ -208,8 +212,33 @@ def main():
         expect(not os.path.exists(stale),
                "grim wrote a picture of a window that is closed")
 
+    # The session's resolution for a window's picture: half, which is a recorder
+    # that takes many windows at once paying a quarter of the pixels
+    with open(path, "w") as file:
+        file.write(CONFIG + "capture_scale = 0.5\n")
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.spawn_client("%s --size %dx%d --color ff00ff --log-toplevels"
+                                % (CLIENT, WIN_W, WIN_H), control=True)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("key f")
+        compositor.ok("move 1 %d %d" % (WIN_X, WIN_Y))
+        compositor.ok("settle")
+        identifier = toplevel_identifier(compositor)
+        half = capture(compositor, identifier,
+                       os.path.join(directory, "half.ppm"))
+        expect((half["width"], half["height"]) == (SHOT_W // 2, SHOT_H // 2),
+               "capture_scale = 0.5 made a %dx%d picture, not %dx%d"
+               % (half["width"], half["height"], SHOT_W // 2, SHOT_H // 2))
+        # The same node, at half the pixels: the window's colour in the middle
+        # and the ring's at the corner, which is what a crop of the screen at
+        # these coordinates would not be
+        check(half, 1, 1, FOCUSED, "the ring's corner at half size")
+        check(half, SHOT_W // 4, SHOT_H // 4, MAGENTA,
+              "the window at half size")
+
     print("capture_protocol: grim names a window and photographs its node, "
-          "whole even when the window is off the screen")
+          "whole even when the window is off the screen, at the session's "
+          "capture_scale")
     return 0
 
 

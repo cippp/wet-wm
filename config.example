@@ -766,6 +766,16 @@ bind ctrl+shift+e = spawn foot -e vim
 # off its screen is the half that was on it. Empty, the default, is $HOME.
 shot_dir = ~/Pictures
 
+# The size a window's capture source is rendered at, as a fraction of the
+# window's own size, 0..1: 0 (the default) is the window as it is on screen.
+# This is the other capture — `ext-image-copy-capture-v1`, where a program (grim
+# `-T <identifier>`, a recorder) photographs one window's own node and gets the
+# whole window even when it hangs off the screen, unlike the crop above. At 0.5
+# that program gets the same picture in half the width and height: a recorder
+# taking twenty windows at once pays a quarter of the pixels for each, and a
+# screenshot that wants the pixels keeps the default.
+# capture_scale = 0.5
+
 ## Rules
 
 # What a window gets, by what it says about itself: `rule = <app_id> "<title>"`

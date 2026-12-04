@@ -609,6 +609,56 @@ static void test_map_form(void) {
 	}
 }
 
+/* The capture scale: a fraction of the window's own size, 0 for "as it is on
+ * screen" — the default, and the one a screenshot wants */
+static void test_capture_scale(void) {
+	struct config config;
+	config_defaults(&config);
+	CHECK("a window's capture is its own size until a line says otherwise",
+			config.capture_scale == 0.0);
+
+	char err[256] = "";
+	if (!parse_inline("capture_scale = 0.5\n", &config, err, sizeof(err),
+			NULL)) {
+		fprintf(stderr, "config: capture_scale = 0.5: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("half the window, as the line asks",
+			config.capture_scale > 0.49 && config.capture_scale < 0.51);
+
+	// Past the window's own size is a bigger picture than the window has
+	// pixels for, which is not what the line is for
+	err[0] = '\0';
+	if (parse_inline("capture_scale = 2\n", &config, err, sizeof(err), NULL)
+			|| strstr(err, "line 1") == NULL) {
+		fprintf(stderr, "config: capture_scale = 2 was taken: %s\n", err);
+		failures++;
+	}
+
+	// The dump writes what a file would have to say to get here
+	if (!parse_inline("capture_scale = 0.5\n", &config, err, sizeof(err),
+			NULL)) {
+		fprintf(stderr, "config: the capture scale to dump: %s\n", err);
+		failures++;
+		return;
+	}
+	char *text = NULL;
+	size_t used = 0;
+	FILE *stream = open_memstream(&text, &used);
+	if (stream == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	struct config_location location = { .inline_text = true,
+		.text = "$WET_CONFIG" };
+	config_dump(&config, &location, stream);
+	fclose(stream);
+	CHECK("the dump writes the capture scale", text != NULL
+			&& strstr(text, "capture_scale = 0.5") != NULL);
+}
+
 /* The menu's keys: a number of rows the parser refuses at 0, the height of a
  * row's picture (0 is the row's line and is the default), and a list of names
  * that is the bar's list in another place — split on spaces, emptied by an empty
@@ -1300,6 +1350,7 @@ int main(void) {
 	test_namespaces();
 	test_map_form();
 	test_menu_keys();
+	test_capture_scale();
 	test_opacity_modes();
 	test_animation_overrides();
 	test_dump_round_trip();

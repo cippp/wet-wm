@@ -286,6 +286,11 @@ static const struct key keys[] = {
 	// empty — the bar's kind of name, in the bar's order, so a session that fixed
 	// a bar has the same list in the menu without repeating which programs it
 	// uses
+	// The resolution a window's capture source renders at, as a fraction of the
+	// window's size: the session's answer to a recorder that takes many windows
+	// at once. 0 is the window's own size
+	{ "capture_scale", KEY_FLOAT, offsetof(struct config, capture_scale), 0, 0,
+			1, 0, 0, "capture_scale = <factor 0..1>", false, true },
 	{ "menu_rows", KEY_INT, offsetof(struct config, menu_rows), 0, MENU_ROWS_MIN,
 			MENU_ROWS_MAX, MENU_ROWS_DEFAULT, 0,
 			"menu_rows = <rows 1..64>", false, true },
