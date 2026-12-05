@@ -122,11 +122,16 @@ def main():
         compositor.ok("key super+shift+m")
         expect(compositor, 1, "normal", "the window back from maximize")
 
-        # The client's own request takes the same path
+        # The client's own request in a tile: nothing, the tile's box is the
+        # layout's and the client decides nothing about it
         compositor.client_command("maximize on")
-        expect(compositor, 1, "maximized", "the window the client maximized")
+        expect(compositor, 1, "normal", "a tiled window the client maximized")
+        # A float's box is its own, so the same request is taken there
+        compositor.ok("key super+f")
+        compositor.client_command("maximize on")
+        expect(compositor, 1, "maximized", "the float the client maximized")
         compositor.client_command("maximize off")
-        expect(compositor, 1, "normal", "the window the client unmaximized")
+        expect(compositor, 1, "normal", "the float the client unmaximized")
 
     print("state_maximize: maximize and fullscreen are in the state file when "
           "they happen")

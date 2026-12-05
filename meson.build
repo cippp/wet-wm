@@ -322,7 +322,7 @@ if test_client != ''
 		'layer_input', 'popup_panel', 'popup_corner', 'text_input_focus',
 		'idle_actions',
 		'layer_notification', 'notify_dbus', 'notify_history',
-		'maximize_early', 'maximize_late', 'float_ontop',
+		'maximize_early', 'maximize_late', 'maximize_float', 'float_ontop',
 		'default_binds', 'shadow_options', 'send_follow', 'send_tile', 'new_window',
 		'float_close', 'cursor_surface', 'state_maximize',
 		'input', 'monitor_description', 'monitor_position', 'placement',

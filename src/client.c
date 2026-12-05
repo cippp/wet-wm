@@ -507,9 +507,14 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		// leaves a window a state owns alone)
 		if (client->state != WINDOW_NORMAL) {
 			client_apply_state(client->wm, client);
-		} else if (client->wm->wm_mode) {
-			// Only a session places a float: the fixture keeps the corner it
-			// has always had, and a float is placed when it leaves the layout
+		} else if (client->wm->wm_mode
+				&& (client->floating
+				|| current_workspace(client->wm)->layout == LAYOUT_FLOAT)) {
+			// Only a float is given a box here: a tiled window's is the
+			// layout's, and the arrange() below gives it the tile — placing
+			// it first would draw it at its own size in the middle of the
+			// screen on the frame before the tile arrives (Vivaldi's own
+			// 1346x1258, with the wallpaper around it)
 			place_client(client->wm, client);
 		}
 	}
@@ -593,16 +598,43 @@ static void handle_request_configure(struct wl_listener *listener, void *data) {
 			.width = event->width, .height = event->height });
 }
 
+/* Whether the layout gives this window its box, which is the question the two
+ * ways a client asks for a state turn on. A window that has not mapped has no
+ * workspace of its own yet (`client->workspace` is 0, and the one it will map
+ * on is the one on screen), a float has its own box in every layout, and a
+ * workspace laid out floating is dwl's `layout == LAYOUT_FLOAT` — a window
+ * there is a float even when its own flag says otherwise. */
+static bool client_tiled(struct client *client) {
+	int workspace = client->workspace > 0 ? client->workspace
+		: client->wm->workspace;
+	return !client->floating
+		&& client->wm->workspaces[workspace - 1].layout != LAYOUT_FLOAT;
+}
+
 /* The client's own maximize request, on the same listener pattern: the state is
  * on the toplevel and the answer is a configure in both directions. It is
  * ignored while the window is fullscreen — fullscreen is the larger state — and
- * answered with the configure the protocol asks for anyway. */
+ * answered with the configure the protocol asks for anyway.
+ *
+ * It is ignored in a tile as well, which is the layout's whole point: a tiled
+ * window's box is the tile's, and a client that could fill the screen from the
+ * grid would be laying itself out. Dwm has no maximize at all, and this one is
+ * for the windows the layout does not place — a float, or every window of a
+ * workspace laid out floating, where the box is the client's own. Fullscreen is
+ * another state and stays the client's call in every layout, because a video
+ * player covering the screen from the grid is what the state is for. */
 static void handle_request_maximize(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, request_maximize);
 	bool maximized = client->x11 != NULL
 		? client->x11->maximized_horz || client->x11->maximized_vert
 		: client->toplevel->requested.maximized;
 
+	if (client_tiled(client)) {
+			// Answered anyway: the protocol wants a configure for every request,
+		// and the answer is the tile the layout gives the window
+		client_schedule_configure(client);
+		return;
+	}
 	if (client->state == WINDOW_FULLSCREEN
 			|| maximized == (client->state == WINDOW_MAXIMIZED)) {
 		client_schedule_configure(client);

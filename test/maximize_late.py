@@ -1,29 +1,34 @@
 #!/usr/bin/env python3
-"""A window that maps in the state it asked for, at its own size.
+"""A window that maps in a tile asking for a maximize the tile keeps.
 
 Vivaldi with a saved maximized window is the case: the toplevel asks for
 `set_maximized` after its first configure and before its buffer, and then draws
 the first buffer at the size it had (1346x1258 on a 1920x1080 panel) — the
 configure that answered the request is one it ignored. The compositor told the
-layout that the window is maximized, so `tile` does not place it, and the map
-path used to place it as a float: the window sat in the middle of the screen at
-its own size, with the wallpaper around it. It is on screen for anyone looking,
-and it is not maximized.
+layout the window is maximized, so `tile` did not place it, and the map path used
+to place it as a float: the window sat in the middle of the screen at its own
+size, with the wallpaper around it. It is on screen for anyone looking, and it is
+not maximized.
 
-What the fix is: a window that maps in a state the layout does not place asks for
-the state's box again once it is mapped — the configure sent before its buffer is
-one it may have drawn past. The assertion is the corner of the screen: a
-maximized window with `border = 0` covers it, and the window that was placed as a
-float at 300x200 does not.
+What the decision is: in a tile the client decides nothing about its box. The
+tile's box is the layout's answer, a maximize belongs to the windows the layout
+does not place (a float, or every window of a workspace laid out floating), and
+fullscreen is the one state the grid still gives up to the client. The request is
+answered anyway — the protocol wants a configure for it — and the answer is the
+tile.
 
-Mutations caught: `place_client()` called for every window at map (the window is
-the float box in the middle); the state's box not asked for again after the map
-(the client keeps the size it mapped with, so the corner is the backdrop);
-`tile` placing a maximized window in a column (the corner is the far tile's, which
-is another colour or the backdrop).
+The assertion is the state word and the box: the window is `normal`, not
+`maximized`, and the only tile of an 800x600 output is the whole output, border
+included, so its corner is the window and not the wallpaper.
+
+Mutations caught: the request honored in a tile (the state word says `maximized`);
+the window placed at its own size instead of the tile (the corner and the middle
+are the backdrop, with a 300x200 window between them); the request not answered
+(the client waits for a configure and never maps).
 """
 
 import os
+import re
 import sys
 import tempfile
 
@@ -39,6 +44,22 @@ WIDTH, HEIGHT = 800, 600
 
 MAGENTA = (255, 0, 255)
 BACKDROP = (0, 255, 0)
+
+# The state word on the window's line, wherever the rest of it has got to
+STATE = re.compile(r"^client 1 .* (normal|maximized|fullscreen) ")
+
+
+def read_state(compositor):
+    """The state word on the only window's line, or None if it has none."""
+    path = os.path.join(compositor.runtime, "wet", "state")
+    if not os.path.exists(path):
+        return None
+    with open(path) as file:
+        for line in file:
+            found = STATE.match(line)
+            if found:
+                return found.group(1)
+    return None
 
 
 def main():
@@ -57,22 +78,26 @@ def main():
         compositor.ok("settle")
 
         frame = compositor.dump("-")
-        # The far corner: the window covers the output
+        # The only tile covers the output: the corner is the window
         got = pixel(frame, WIDTH - 3, HEIGHT - 3)
         if got != MAGENTA:
             raise fx.ScenarioError(
-                "the window that mapped maximized is not the screen: %r at the "
-                "corner, %r at the middle"
+                "the window that asked for a maximize is not the tile: %r at "
+                "the corner, %r in the middle"
                 % (got, pixel(frame, WIDTH // 2, HEIGHT // 2)))
-        # And it is the window and not a scaled copy of it: the middle is its
-        # colour too, so the whole box is covered
         middle = pixel(frame, WIDTH // 2, HEIGHT // 2)
         if middle != MAGENTA:
-            raise fx.ScenarioError("the maximized window has a hole: %r at the "
-                                   "middle" % (middle,))
+            raise fx.ScenarioError("the tile has a hole: %r in the middle"
+                                   % (middle,))
+        # And the state is the tile's: the request changed nothing
+        state = read_state(compositor)
+        if state != "normal":
+            raise fx.ScenarioError(
+                "the client's maximize reached the tiled window: the state "
+                "says %r, expected 'normal'" % (state,))
 
-    print("maximize_late: a window that maps in the state it asked for gets the "
-          "state's box once it is on screen")
+    print("maximize_late: a tiled window keeps its tile when the client asks "
+          "for a maximize")
     return 0
 
 
