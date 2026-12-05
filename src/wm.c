@@ -2705,8 +2705,11 @@ static struct wlr_box state_box(struct wm *wm, struct client *client) {
 }
 
 /* Puts the window where its state says it goes, in the same configure that says
- * the state: a client that honours xdg-shell has nothing left to guess. */
-static void client_apply_state(struct wm *wm, struct client *client) {
+ * the state: a client that honours xdg-shell has nothing left to guess. Public
+ * because a window that maps in one of the two states asks here again: the
+ * configure sent before its first commit is one it may have drawn past, and the
+ * layout does not place a window a state owns (`handle_client_map()`). */
+void client_apply_state(struct wm *wm, struct client *client) {
 	client_ask_box(client, state_box(wm, client));
 }
 

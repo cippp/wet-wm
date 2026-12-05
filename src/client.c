@@ -494,13 +494,22 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		client->placed = true;
 		// The screen the window is born on: the pointer's, which is dwl's
 		// selmon — a tiled window is moved onto it, and the layout hands out
-		// the tile from there. A float gets its whole box on that screen, and
-		// only a session has one to give it (the fixture keeps the corner it
-		// has always had, and a float is placed when it leaves the layout)
+		// the tile from there
 		if (!client->floating) {
 			client_open_on_pointer_screen(client->wm, client);
 		}
-		if (client->wm->wm_mode) {
+		// The placement is for a window the layout has not placed yet. One that
+		// maps maximized or fullscreen has a box from its state and not from the
+		// layout, and placing it would configure it to its own size — the
+		// state's box is asked for again instead, because the configure sent
+		// before the first buffer is one a client may have drawn past (Vivaldi
+		// maps 1346x1258 into a maximize it asked for, and the tile layout
+		// leaves a window a state owns alone)
+		if (client->state != WINDOW_NORMAL) {
+			client_apply_state(client->wm, client);
+		} else if (client->wm->wm_mode) {
+			// Only a session places a float: the fixture keeps the corner it
+			// has always had, and a float is placed when it leaves the layout
 			place_client(client->wm, client);
 		}
 	}

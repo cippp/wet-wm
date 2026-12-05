@@ -2157,6 +2157,11 @@ void capture_toplevel_remove(struct client *client);
 void client_set_fullscreen(struct wm *wm, struct client *client,
 		bool fullscreen);
 void client_set_tiled(struct client *client, bool tiled);
+/* The configure the window's state asks for: the output's usable area for
+ * maximize, the whole output for fullscreen. A window that maps in one of them
+ * asks again here — the configure sent before its first commit is one it may
+ * have drawn past, and the layout does not place what a state owns */
+void client_apply_state(struct wm *wm, struct client *client);
 void client_set_state(struct wm *wm, struct client *client,
 		enum window_state state);
 void client_apply_configure_request(struct wm *wm, struct client *client,
