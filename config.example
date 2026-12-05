@@ -344,6 +344,12 @@ radius = 6
 # the edges, which is a spotlight hole.
 # vignette = 0.6 0.5 1.2
 
+# The colour of a window that does not have the focus: saturation, brightness and
+# contrast, each 1 for untouched and so all three 1 is the default. `0 1 1` is
+# the grey version of the window — the quieter one without the theater mode's
+# black card behind it — and `1 0.7 1` is the same window dimmed.
+# filter_unfocused = 0 1 1
+
 # The shadow's sigma, and 0 for none: with the border, what makes a floating
 # window look above the tiled ones.
 shadow = 12

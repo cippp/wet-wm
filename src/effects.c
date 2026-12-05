@@ -125,6 +125,21 @@ void client_opacity_apply(struct client *client) {
 		&opacity);
 }
 
+/* The colour filter of one buffer: the three knobs are the whole of it, and a
+ * filter of all ones is the identity the shader skips */
+static void set_color_filter(struct wlr_scene_buffer *buffer, int sx, int sy,
+		void *data) {
+	wlr_scene_buffer_set_color_filter(buffer, data);
+}
+
+void client_filter_apply(struct client *client) {
+	struct wm *wm = client->wm;
+	struct fx_color_filter filter = client->id == wm->focused
+		? FX_COLOR_FILTER_NONE : wm->filter_unfocused;
+	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_color_filter,
+		&filter);
+}
+
 /* The card under a quiet window, on or off. The mode says whether there is one
  * at all, the focus says which windows it is under, and both of them move
  * without the effects being rebuilt — so every place that changes either one
@@ -475,6 +490,9 @@ void client_apply_focus(struct client *client) {
 	// The window's strength is the focus's too, in the theater mode: the ramp
 	// starts here, and the frame that it moves is not the ring but the buffers
 	client_opacity_focus(client);
+	// The colour filter is the focus's, and it is not a ramp: a window either is
+	// the quiet one or it is not, so it is written here rather than walked
+	client_filter_apply(client);
 	// X11 wants to be told, even though the keys do not depend on it: the seat
 	// hands them to the surface and Xwayland routes them to the X window it has
 	// told X is focused, so typing works without this — what does not is the
@@ -869,6 +887,7 @@ void client_apply_effects(struct client *client) {
 
 	client_apply_corner_radii(client);
 	client_opacity_apply(client);
+	client_filter_apply(client);
 
 	// The window is created before the effects, so it has to stay on top
 	wlr_scene_node_raise_to_top(&client->scene_tree->node);

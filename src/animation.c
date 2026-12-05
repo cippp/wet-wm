@@ -503,6 +503,9 @@ void client_opacity_focus(struct client *client) {
 	// window that just gained the focus is lit again without waiting for a
 	// rebuild of its effects
 	client_dim_apply(client);
+	// The colour of a quiet window follows the focus in the same pass, and it is
+	// not a ramp: a filter either is the unfocused one or it is not
+	client_filter_apply(client);
 	// A frame that follows its window is painted with the strength it is heading
 	// for, so the ring does not wait for the next focus change to notice
 	client_paint_border(client);

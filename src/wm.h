@@ -1358,6 +1358,11 @@ struct wm {
 	// fx (fx_vignette), one per output, and nothing but a draw: no pass, no
 	// copy of the frame
 	struct fx_vignette vignette;
+	// The colour of a window without the focus: `filter_unfocused`, all three
+	// knobs 1 for untouched. Every buffer of a client's tree carries it, and the
+	// focused window is always given the identity — this is a filter for the
+	// ones the keys are not going into
+	struct fx_color_filter filter_unfocused;
 
 	// The backdrop under everything: solid green unless a scenario asks for the
 	// checker, which is what gives a blur something to actually blur. Set to
@@ -1724,6 +1729,11 @@ void client_paint_titlebar(struct client *client);
 void client_paint_border(struct client *client);
 float client_opacity_target(struct client *client);
 void client_opacity_apply(struct client *client);
+
+/* The colour filter of this window: `filter_unfocused` for the windows without
+ * the focus, and the identity for the one with it. Every buffer of the tree
+ * comes along, so a menu over a quiet window is filtered with it. */
+void client_filter_apply(struct client *client);
 /* The black card under a window in the theater mode, on or off. Not part of the
  * opacity ramp: the card is opaque, and the alpha over it is the window's */
 void client_dim_apply(struct client *client);

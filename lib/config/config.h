@@ -28,6 +28,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include <wlr/types/fx/clipped_region.h>
+#include <wlr/types/fx/color_filter.h>
 #include <wlr/types/fx/vignette.h>
 #include <wlr/types/wlr_keyboard.h>
 
@@ -349,7 +350,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 89
+#define CONFIG_KEY_MAX 90
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -662,6 +663,9 @@ struct config {
 	// draws nothing, and that is the whole of the effect being off.
 	// `inner`/`outer` are fractions of the screen's half-size from its centre
 	struct fx_vignette vignette;
+	// The colour of a window without the focus: saturation, brightness and
+	// contrast, all 1 (the default) for the window the scene draws anyway
+	struct fx_color_filter filter_unfocused;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
 	// The backdrop, as the file writes it: one key, and the kind it names —

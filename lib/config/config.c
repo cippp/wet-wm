@@ -62,6 +62,9 @@ enum key_type {
 	// `vignette`: three floats in the struct at `offset` — strength, and where
 	// the falloff starts and ends
 	KEY_VIGNETTE,
+	// `filter_unfocused`: three floats in the struct at `offset` — the
+	// saturation, brightness and contrast of a window without the focus
+	KEY_COLOR_FILTER,
 	// `radius`: one int for all four corners. A shorthand for `corner_radii`,
 	// so the dump writes the general key and never this one
 	KEY_RADIUS,
@@ -500,6 +503,13 @@ static const struct key keys[] = {
 	// and `outer` below `inner` is the hole of a spotlight.
 	{ "vignette", KEY_VIGNETTE, offsetof(struct config, vignette), 0, 0, 1, 0, 0,
 			"vignette = <strength 0..1> <inner 0..4> <outer 0..4>", false, true },
+	// The colour of a window without the focus: the saturation, the brightness
+	// and the contrast, each 1 for untouched (the default), so a session that
+	// does not say the line draws the windows it always did.
+	{ "filter_unfocused", KEY_COLOR_FILTER,
+			offsetof(struct config, filter_unfocused), 0, 0, 4, 0, 0,
+			"filter_unfocused = <saturation 0..4> <brightness 0..4> <contrast 0..4>",
+			false, true },
 	// No gradient until the file asks for one; the stops under it are the two
 	// colours the border already has, so a file that only says `gradient = 45`
 	// gets the focus colour running into the resting one
@@ -704,6 +714,11 @@ void config_defaults(struct config *config) {
 			// Zero is off: the rectangle is not drawn at all, so a frame with
 			// this line at its default is the frame without the line
 			*(struct fx_vignette *)(base + key->offset) = FX_VIGNETTE_NONE;
+			break;
+		case KEY_COLOR_FILTER:
+			// All three at 1: the shader is told it has nothing to do
+			*(struct fx_color_filter *)(base + key->offset) =
+				FX_COLOR_FILTER_NONE;
 			break;
 		case KEY_GRADIENT:
 			*(bool *)(base + key->offset) = key->def_a != 0;
@@ -2010,6 +2025,26 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		config->animation_set[kind] = true;
 		return true;
 	}
+	case KEY_COLOR_FILTER: {
+		float saturation = 0.0f, brightness = 0.0f, contrast = 0.0f;
+		char extra[8] = "";
+		if (sscanf(value, "%f %f %f %7s", &saturation, &brightness,
+				&contrast, extra) != 3) {
+			break;
+		}
+		if (!(saturation >= 0.0f && saturation <= 4.0f)
+				|| !(brightness >= 0.0f && brightness <= 4.0f)
+				|| !(contrast >= 0.0f && contrast <= 4.0f)) {
+			break;
+		}
+		*(struct fx_color_filter *)(base + key->offset) =
+			(struct fx_color_filter) {
+				.saturation = saturation,
+				.brightness = brightness,
+				.contrast = contrast,
+			};
+		return true;
+	}
 	case KEY_VIGNETTE: {
 		float strength = 0.0f, inner = 0.0f, outer = 0.0f;
 		char extra[8] = "";
@@ -2880,6 +2915,15 @@ void config_dump(const struct config *config,
 			fprintf(out, "corner_radii = %d %d %d %d\n",
 					radii->top_left, radii->top_right,
 					radii->bottom_right, radii->bottom_left);
+			break;
+		}
+		case KEY_COLOR_FILTER: {
+			const struct fx_color_filter *filter =
+				(const struct fx_color_filter *)(base + key->offset);
+			dump_origin(out, config, key);
+			fprintf(out, "filter_unfocused = %g %g %g\n",
+					(double)filter->saturation, (double)filter->brightness,
+					(double)filter->contrast);
 			break;
 		}
 		case KEY_VIGNETTE: {
