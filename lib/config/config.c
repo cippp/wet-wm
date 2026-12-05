@@ -59,6 +59,9 @@ enum key_type {
 	KEY_BLUR,
 	// `corner_radii`: four ints, in the struct at `offset`
 	KEY_RADII,
+	// `vignette`: three floats in the struct at `offset` — strength, and where
+	// the falloff starts and ends
+	KEY_VIGNETTE,
 	// `radius`: one int for all four corners. A shorthand for `corner_radii`,
 	// so the dump writes the general key and never this one
 	KEY_RADIUS,
@@ -490,6 +493,13 @@ static const struct key keys[] = {
 	{ "corner_radii", KEY_RADII, offsetof(struct config, corner_radii), 0, 0,
 			200, 0, 0,
 			"corner_radii = <tl> <tr> <br> <bl>, each 0..200", false, true },
+	// The vignette over the whole screen, drawn above the windows and below the
+	// bars: the strength of the darkening, and the distances (in fractions of
+	// the screen's half-size from its centre) where it starts and where it is
+	// at full strength. 0 is off; `inner` and `outer` equal is a uniform dim,
+	// and `outer` below `inner` is the hole of a spotlight.
+	{ "vignette", KEY_VIGNETTE, offsetof(struct config, vignette), 0, 0, 1, 0, 0,
+			"vignette = <strength 0..1> <inner 0..4> <outer 0..4>", false, true },
 	// No gradient until the file asks for one; the stops under it are the two
 	// colours the border already has, so a file that only says `gradient = 45`
 	// gets the focus colour running into the resting one
@@ -689,6 +699,11 @@ void config_defaults(struct config *config) {
 		case KEY_RADII:
 			*(struct fx_corner_radii *)(base + key->offset) =
 				corner_radii_all((int)key->def_a);
+			break;
+		case KEY_VIGNETTE:
+			// Zero is off: the rectangle is not drawn at all, so a frame with
+			// this line at its default is the frame without the line
+			*(struct fx_vignette *)(base + key->offset) = FX_VIGNETTE_NONE;
 			break;
 		case KEY_GRADIENT:
 			*(bool *)(base + key->offset) = key->def_a != 0;
@@ -1995,6 +2010,25 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		config->animation_set[kind] = true;
 		return true;
 	}
+	case KEY_VIGNETTE: {
+		float strength = 0.0f, inner = 0.0f, outer = 0.0f;
+		char extra[8] = "";
+		if (sscanf(value, "%f %f %f %7s", &strength, &inner, &outer,
+				extra) != 3) {
+			break;
+		}
+		if (!(strength >= 0.0f && strength <= 1.0f)
+				|| !(inner >= 0.0f && inner <= 4.0f)
+				|| !(outer >= 0.0f && outer <= 4.0f)) {
+			break;
+		}
+		*(struct fx_vignette *)(base + key->offset) = (struct fx_vignette) {
+			.strength = strength,
+			.inner = inner,
+			.outer = outer,
+		};
+		return true;
+	}
 	case KEY_RADII: {
 		int radii[4] = {0};
 		char extra[8] = "";
@@ -2846,6 +2880,14 @@ void config_dump(const struct config *config,
 			fprintf(out, "corner_radii = %d %d %d %d\n",
 					radii->top_left, radii->top_right,
 					radii->bottom_right, radii->bottom_left);
+			break;
+		}
+		case KEY_VIGNETTE: {
+			const struct fx_vignette *vignette =
+				(const struct fx_vignette *)(base + key->offset);
+			dump_origin(out, config, key);
+			fprintf(out, "vignette = %g %g %g\n", (double)vignette->strength,
+					(double)vignette->inner, (double)vignette->outer);
 			break;
 		}
 		case KEY_GRADIENT:

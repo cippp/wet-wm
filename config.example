@@ -336,6 +336,14 @@ radius = 6
 # bar filled by a gradient will not follow it.
 # squircle = 4
 
+# The vignette over the whole screen: the strength of the darkening, and where it
+# starts and where it is at full strength — distances from the centre in
+# fractions of half the screen, so 1 is the middle of an edge and 1.4 a corner.
+# 0 strength is off, and the default. Both distances equal is a uniform dim of
+# the whole screen, and `outer` below `inner` keeps the centre dark and clears
+# the edges, which is a spotlight hole.
+# vignette = 0.6 0.5 1.2
+
 # The shadow's sigma, and 0 for none: with the border, what makes a floating
 # window look above the tiled ones.
 shadow = 12

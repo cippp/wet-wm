@@ -402,6 +402,9 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	if (output->background_tree != NULL) {
 		wlr_scene_node_destroy(&output->background_tree->node);
 	}
+	if (output->vignette_tree != NULL) {
+		wlr_scene_node_destroy(&output->vignette_tree->node);
+	}
 	// The bar and the infobar are trees of their own, not children of the
 	// background, and a screen that is destroyed — a cable out, a resume that
 	// makes the DRM backend build its outputs again — leaves them in the scene
@@ -638,6 +641,55 @@ static void outputs_places_refresh(struct wm *wm) {
 	}
 }
 
+/* The vignette of one screen: a fullscreen rect above the windows, with the
+ * falloff of the wlrain fx (see fx_vignette). It is one draw and no pass: the
+ * rect's colour is black, and the effect turns its alpha into the falloff, so
+ * the centre is untouched and the corners are where the darkening is. 0 strength
+ * disables the node entirely, which is the frame without the line.
+ *
+ * The order is the point: raised above the windows (restack() raises them, and
+ * arrange() calls this after it), and then put under the bars and the lock so
+ * that their plates stay as bright as they were drawn. */
+void vignette_output_update(struct wm *wm, struct output *output) {
+	struct wlr_box box = output->box;
+	if (output->vignette_tree == NULL) {
+		return;
+	}
+	if (!(wm->vignette.strength > 0.0f) || box.width <= 0 || box.height <= 0) {
+		if (output->vignette != NULL) {
+			wlr_scene_node_set_enabled(&output->vignette->node, false);
+		}
+		return;
+	}
+	if (output->vignette == NULL) {
+		output->vignette = wlr_scene_rect_create(output->vignette_tree,
+			box.width, box.height, (float[4]) { 0.0f, 0.0f, 0.0f, 1.0f });
+		if (output->vignette == NULL) {
+			return;
+		}
+	}
+	wlr_scene_rect_set_size(output->vignette, box.width, box.height);
+	wlr_scene_node_set_position(&output->vignette->node, box.x, box.y);
+	wlr_scene_rect_set_vignette(output->vignette, wm->vignette);
+	wlr_scene_node_set_enabled(&output->vignette->node, true);
+
+	wlr_scene_node_raise_to_top(&output->vignette_tree->node);
+	if (output->bar_tree != NULL) {
+		wlr_scene_node_place_below(&output->vignette_tree->node,
+			&output->bar_tree->node);
+	} else if (lock_tree(wm) != NULL) {
+		wlr_scene_node_place_below(&output->vignette_tree->node,
+			&lock_tree(wm)->node);
+	}
+}
+
+void vignette_refresh(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		vignette_output_update(wm, output);
+	}
+}
+
 /* The scene side of an output: its window onto the scene, the backdrop under it
  * and the cached blur above that. Everything here exists while the output draws
  * and goes when it is switched off; the listeners and the tree the backdrop
@@ -664,6 +716,7 @@ static bool output_attach(struct wm *wm, struct output *output) {
 		output->scene_output);
 
 	wlr_output_layout_get_box(wm->output_layout, wlr_output, &output->box);
+	vignette_output_update(wm, output);
 	// A connector that comes back has no mode yet, so its box is 0x0: there is no
 	// backdrop to draw into one, and the frame that sets the mode calls this
 	// again through output_place(). A node made here would be one the next frame
@@ -1056,6 +1109,10 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 	if (output->background_tree != NULL) {
 		wlr_scene_node_lower_to_bottom(&output->background_tree->node);
 	}
+	// The vignette's tree, in the same place for the same reason: the rect in it
+	// is raised over the windows by vignette_output_update(), and the tree
+	// outlives a screen that is switched off and on again
+	output->vignette_tree = wlr_scene_tree_create(&wm->scene->tree);
 
 	// A timer, not a frame: a commit that failed is retried a frame later,
 	// outside the frame handler it failed in
@@ -1114,6 +1171,9 @@ void add_output(struct wm *wm, struct wlr_output *wlr_output) {
 		wl_list_remove(&output->link);
 		if (output->background_tree != NULL) {
 			wlr_scene_node_destroy(&output->background_tree->node);
+		}
+		if (output->vignette_tree != NULL) {
+			wlr_scene_node_destroy(&output->vignette_tree->node);
 		}
 		free(output);
 		return;

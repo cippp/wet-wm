@@ -28,6 +28,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include <wlr/types/fx/clipped_region.h>
+#include <wlr/types/fx/vignette.h>
 #include <wlr/types/wlr_keyboard.h>
 
 #include "background.h"
@@ -348,7 +349,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 88
+#define CONFIG_KEY_MAX 89
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -657,6 +658,10 @@ struct config {
 	// the radius box. 4 to 8 is what a display's corners look like.
 	float squircle;
 	struct fx_corner_radii corner_radii;
+	// The vignette over everything on each screen: 0 strength (the default)
+	// draws nothing, and that is the whole of the effect being off.
+	// `inner`/`outer` are fractions of the screen's half-size from its centre
+	struct fx_vignette vignette;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
 	// The backdrop, as the file writes it: one key, and the kind it names —

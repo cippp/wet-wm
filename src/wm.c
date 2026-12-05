@@ -2900,6 +2900,9 @@ void arrange(struct wm *wm) {
 			// Every window is floating now, so a window that was undecorated as the
 			// only tiled one has a frame again
 			effects_refresh_frames(wm);
+			// A window raised itself while it was placed; the vignette goes over
+			// whatever the restack left on top
+			vignette_refresh(wm);
 			return;
 		}
 	struct output *output;
@@ -2918,6 +2921,9 @@ void arrange(struct wm *wm) {
 	// every window of the new workspace still in the box it had on the old one,
 	// which is the one thing `state` is asked to say and the one it had wrong
 	runtime_state_changed(wm);
+	// Last, and above the boxes: the vignette is drawn over every window the
+	// restack put on top, and under the plates that raised themselves
+	vignette_refresh(wm);
 }
 
 /* The theme the session's pictures come from. It lives here because it is the

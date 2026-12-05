@@ -1286,6 +1286,10 @@ void effects_refresh(struct wm *wm) {
 	// existed; a rounded gradient keeps a circle anyway (see the renderers).
 	wlr_scene_set_corner_squircle(wm->scene, wm->config.squircle);
 
+	// The vignette is one rect per screen, and a reload that changes the numbers
+	// resizes and re-arms it here, the same way the radius is re-applied
+	vignette_refresh(wm);
+
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
 		client_apply_effects(client);

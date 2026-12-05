@@ -124,6 +124,13 @@ struct output {
 	// The cached blurred backdrop, dwl's `blur_layer`: one node per output, above
 	// the backdrop and below every window
 	struct wlr_scene_optimized_blur *blur_cache;
+	// The vignette over everything on this screen: one tree per output, above
+	// the windows and below the bars and the lock, so that the corners of the
+	// darkening fall where a fullscreen rect's would and the plates above stay
+	// as bright as they were drawn. The rect is created when the config asks
+	// for a strength, and the tree outlives it, like the backdrop's
+	struct wlr_scene_tree *vignette_tree;
+	struct wlr_scene_rect *vignette;
 
 	// The part of the output the windows may use: the box minus what the layer
 	// surfaces reserved with an exclusive zone, as arrange_layers() computes it.
@@ -1346,6 +1353,11 @@ struct wm {
 	// needs one corner rounded and three square, because a symmetric shape would
 	// not show a corner mapped to the wrong place.
 	struct fx_corner_radii corner_radii;
+	// The vignette over every screen: `vignette = <strength> <inner> <outer>`, 0
+	// strength for off. It is the scene's rect with the falloff of the wlrain
+	// fx (fx_vignette), one per output, and nothing but a draw: no pass, no
+	// copy of the frame
+	struct fx_vignette vignette;
 
 	// The backdrop under everything: solid green unless a scenario asks for the
 	// checker, which is what gives a blur something to actually blur. Set to
@@ -1525,6 +1537,16 @@ void handle_output_commit(struct wl_listener *listener, void *data);
 void handle_output_destroy(struct wl_listener *listener, void *data);
 // Replaces the backdrop of every output, and takes what `next` owns
 void background_apply(struct wm *wm, struct background *next);
+
+/* The vignette of one screen: its rect sized to the output's box, enabled when
+ * the config asks for a strength and disabled when it does not. Called when an
+ * output is attached and whenever the effects are refreshed, so a reload is the
+ * same call as a start-up. */
+void vignette_output_update(struct wm *wm, struct output *output);
+
+/* ...and every screen's, with the raise that keeps it above the windows (see
+ * arrange()). */
+void vignette_refresh(struct wm *wm);
 void add_output(struct wm *wm, struct wlr_output *wlr_output);
 void handle_new_output(struct wl_listener *listener, void *data);
 // `monitor <name> off`: out of the layout and out of the scene, still here
@@ -2045,6 +2067,9 @@ struct wlr_surface *lock_surface_at(struct wm *wm, double lx, double ly,
 		double *sx, double *sy);
 // The lock's tree back on top, after anything raised above it
 void lock_raise(struct wm *wm);
+/* The lock's tree when a lock is in force, NULL otherwise: what a node that has
+ * to stay under the lock places itself below. */
+struct wlr_scene_tree *lock_tree(struct wm *wm);
 // An output's box moved or changed size: its lock surface, and the black the
 // lock falls back to, follow it
 void lock_output_resized(struct wm *wm, struct output *output);

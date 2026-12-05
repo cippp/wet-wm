@@ -133,6 +133,10 @@ static void backdrop_set(struct wm *wm, bool on) {
 	}
 }
 
+struct wlr_scene_tree *lock_tree(struct wm *wm) {
+	return wm->lock != NULL ? wm->lock->tree : NULL;
+}
+
 void lock_raise(struct wm *wm) {
 	struct session_lock *lock = wm->lock;
 
