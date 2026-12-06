@@ -310,7 +310,7 @@ if test_client != ''
 		'focus_walk',
 		'effects_release', 'layer_corners', 'border_gradient',
 		'smart_border', 'squircle', 'close_animation', 'slide', 'state_slide', 'frame_follow',
-		'animation_choice', 'focus_fade', 'focus_sweep', 'vignette',
+		'animation_choice', 'focus_fade', 'focus_sweep', 'vignette', 'warp',
 		'vignette_pointer',
 		'filter_unfocused',
 		'workspace_slide',

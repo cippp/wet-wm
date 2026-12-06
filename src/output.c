@@ -102,6 +102,9 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	animating = infobar_update(wm) || animating;
 	// The launcher's plate coming down, on the same frames
 	animating = menu_update(wm) || animating;
+	// The wobble of a dragged window, on the animation clock and the model's own
+	// tick: it is the frames of its springs, not of the screen
+	animating = warp_update(wm) || animating;
 
 	// The timer of the frame this one replaces is read here: the reading is taken
 	// when the slot comes round again, not on the frame after the commit that

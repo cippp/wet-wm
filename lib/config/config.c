@@ -435,6 +435,11 @@ static const struct key keys[] = {
 			"blur = <passes 0..8> <radius 0..64>", false, true },
 	{ "shadow", KEY_FLOAT, offsetof(struct config, shadow_sigma), 0, 0, 200,
 			0, 0, "shadow = <sigma 0..200>", false, true },
+	// The wobble of a dragged window: how far it may trail behind the pointer,
+	// in px. Off (0) by default — a model that is never made costs nothing, and
+	// the window is drawn as its box (see warp_begin() in src/effects.c)
+	{ "warp", KEY_FLOAT, offsetof(struct config, warp_amplitude), 0, 0, 64,
+			0, 0, "warp = <amplitude 0..64>", false, true },
 	// The colour of the shadow, and the one it takes while its window has the
 	// focus; blue is what this compositor has always drawn, and the pair is what
 	// makes the focus readable without looking at the border

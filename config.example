@@ -360,6 +360,12 @@ shadow = 12
 # shadow_color = #0000ff
 # shadow_focus_color = #0000ff
 
+# The wobble: how far a dragged window trails behind its box, in px (0..64). `0`,
+# the default, is the effect off — the window is the box it always was and no
+# model is made. With it on, a move drags the window's own grid through a spring
+# model, and the release lets it settle.
+# warp = 24
+
 # Whether a tiled window gets a shadow (1, the default), and whether a panel or a
 # notification does (0, because a bar is part of the screen and a shadow under it
 # is a line along the edge). Fullscreen windows never have one.

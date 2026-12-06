@@ -28,6 +28,8 @@
 #include <wlr/render/gles2.h>
 #include <wlr/render/vulkan.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/types/fx/warp.h>
+#include <wlr/util/transform.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/backend.h>
 #include <wlr/backend/session.h>
@@ -1199,6 +1201,23 @@ struct wm {
 	bool animation_clock_pinned;
 	int64_t animation_clock_ms;
 
+	// The wobbly drag: the model the dragged window is drawn through, and the
+	// window and buffer it belongs to (see the warp code in effects.c). One at
+	// a time — a window is dragged by one pointer — and it outlives the release
+	// by however many frames the springs need to settle
+	struct warp_drag {
+		struct wlr_fx_warp *model;
+		struct client *client;
+		struct wlr_scene_buffer *buffer;
+		// Where the press was on the window, in its own pixels, and where the
+		// window was when the drag started (output coordinates)
+		double grab_x, grab_y;
+		int origin_x, origin_y;
+		// The clock of the last step: the model runs on the animation clock, so
+		// a scenario that pins it drives the wobble itself
+		int64_t last_ms;
+	} warp;
+
 	// One spawn in flight at a time: its reply is sent when its window arrives
 	bool spawn_pending;
 	pid_t spawn_pgid;
@@ -1265,6 +1284,10 @@ struct wm {
 	int blur_passes;
 	int blur_radius;
 	float shadow_sigma;
+	// How far a dragged window trails behind its box, in px: the wobble's
+	// amplitude, and 0 the effect off (no model is made, the buffer is drawn
+	// as it always was)
+	float warp_amplitude;
 	// The shadow's colour and the one it takes with the focus (0xRRGGBB), and
 	// whether a tiled window and a layer surface get a shadow at all
 	uint32_t shadow_color;
@@ -2210,6 +2233,16 @@ void arrange(struct wm *wm);
 
 /* effects.c */
 void effects_refresh(struct wm *wm);
+
+// The wobbly window (see effects.c): begun on the press that moves a window,
+// fed the window's own displacement while it is dragged, released at the end of
+// the drag, and stepped once per frame until the springs have settled
+void warp_begin(struct wm *wm, struct client *client, double lx, double ly);
+void warp_motion(struct wm *wm, struct client *client);
+void warp_release(struct wm *wm);
+bool warp_update(struct wm *wm);
+// The window the model belongs to is gone: the model is dropped with it
+void warp_forget(struct wm *wm, struct client *client);
 bool blur_cache_set(struct wm *wm, bool enable);
 // The backdrop and the cached blur were cut for the box the output had; an
 // output that changed size asks for them again

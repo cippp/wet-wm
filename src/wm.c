@@ -436,6 +436,11 @@ static void start_drag(struct wm *wm, struct client *client, struct wlr_box geo,
 	// window names its edge outright
 	wm->grab_left = left;
 	wm->grab_top = top;
+	// A move is the window thrown: the wobble starts at the press and the
+	// release lets the springs settle it
+	if (mode == CURSOR_MOVE) {
+		warp_begin(wm, client, wm->pointer_x, wm->pointer_y);
+	}
 	wlr_log(WLR_DEBUG, "wet: client %d %s from %d,%d (%u)", client->id,
 		mode == CURSOR_MOVE ? "moving" : "resizing", wm->grab_x, wm->grab_y,
 		button);
@@ -742,6 +747,7 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 			// goes back into the layout; a resize keeps the edges the drag
 			// gave it
 			if (wm->cursor_mode == CURSOR_MOVE) {
+				warp_release(wm);
 				if (wm->reorder) {
 					reorder_finish(wm, wm->grabbed);
 				} else {
@@ -927,6 +933,7 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 
 	if (wm->cursor_mode == CURSOR_MOVE) {
 		client_set_position(client, wm->grab_geo.x + dx, wm->grab_geo.y + dy);
+		warp_motion(wm, client);
 		return;
 	}
 

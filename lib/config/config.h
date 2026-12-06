@@ -350,7 +350,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 90
+#define CONFIG_KEY_MAX 91
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -666,6 +666,10 @@ struct config {
 	// The colour of a window without the focus: saturation, brightness and
 	// contrast, all 1 (the default) for the window the scene draws anyway
 	struct fx_color_filter filter_unfocused;
+	// How far a dragged window trails behind its box, in px: the amplitude of
+	// the warp. 0 (the default) is the effect off — no model is made and the
+	// window is drawn as the box it has always been
+	float warp_amplitude;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
 	// The backdrop, as the file writes it: one key, and the kind it names —

@@ -840,6 +840,9 @@ void handle_client_initial_commit(struct wl_listener *listener, void *data) {
  * destroyed, and an X11 surface dissociated before either — because everything
  * after the listeners is the same window leaving. */
 static void client_destroy(struct client *client) {
+	// The model a drag left on this window is the window's: it goes with it,
+	// before the nodes it damages are destroyed
+	warp_forget(client->wm, client);
 	// A window that was asking for the screen is going away: the bar's cell goes
 	// with it, from the state and not from a press
 	client_set_urgent(client->wm, client, false);

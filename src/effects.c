@@ -1461,3 +1461,208 @@ void output_effects_resized(struct wm *wm, struct output *output) {
 		wlr_scene_node_raise_to_top(&wm->blur_rect->node);
 	}
 }
+
+/* The wobble: the choreography of the warp model in wlrain
+ * (`wlr/types/fx/warp.h`). The model has no window in it — it is a grid of
+ * springs over a box — so what lives here is when a drag starts one, how far the
+ * grid may trail behind the window, and when the buffer goes back to being drawn
+ * as its box.
+ *
+ * The model works in the buffer's own pixels, and the mesh the scene samples it
+ * on is relative to the buffer's box (see `scene_buffer_warp_mesh()`): the window
+ * keeps moving to where the pointer says, and the point the press took stays
+ * where it was on the screen instead — the window trails behind its own anchor by
+ * the distance it has travelled, up to `warp` px. That distance is the whole of
+ * the effect: the springs pull the rest of the grid after the anchor, which is
+ * the couple of frames of lag a window has when it is thrown. */
+
+// The longest interval a step is given: a drag that stutters, or a window that
+// was drawn while nothing moved, is not a frame of an animation that ran longer
+#define WARP_MAX_STEP_MS 50
+
+static void warp_drop(struct wm *wm);
+
+/* The buffer a warp is drawn on: the window's toplevel surface, which is the
+ * buffer in the window's tree that a scene surface can be made from for it. A
+ * subsurface keeps its own box — it is a part of the window, not the window —
+ * and the tree is walked whole because the scene keeps a surface's node under a
+ * tree of its own. */
+static struct wlr_scene_buffer *warp_buffer_in(struct wlr_scene_tree *tree,
+		struct wlr_surface *surface) {
+	struct wlr_scene_node *node;
+	wl_list_for_each(node, &tree->children, link) {
+		if (node->type == WLR_SCENE_NODE_TREE) {
+			struct wlr_scene_buffer *found = warp_buffer_in(
+				wlr_scene_tree_from_node(node), surface);
+			if (found != NULL) {
+				return found;
+			}
+			continue;
+		}
+		if (node->type != WLR_SCENE_NODE_BUFFER) {
+			continue;
+		}
+		struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
+		struct wlr_scene_surface *scene_surface =
+			wlr_scene_surface_try_from_buffer(buffer);
+		if (scene_surface != NULL && scene_surface->surface == surface) {
+			return buffer;
+		}
+	}
+	return NULL;
+}
+
+static struct wlr_scene_buffer *warp_buffer(struct client *client) {
+	if (client->scene_tree == NULL) {
+		return NULL;
+	}
+	return warp_buffer_in(client->scene_tree, client_surface(client));
+}
+
+/* The size the buffer is drawn at, which is the box the model is laid over: the
+ * destination size when the node has one, the buffer's own otherwise (turned the
+ * way the buffer's transform does, as the node's bounding box is). */
+static void warp_buffer_size(struct wlr_scene_buffer *buffer, int *width,
+		int *height) {
+	*width = buffer->dst_width;
+	*height = buffer->dst_height;
+	if (*width > 0 && *height > 0) {
+		return;
+	}
+	if (buffer->buffer == NULL) {
+		*width = 0;
+		*height = 0;
+		return;
+	}
+	*width = buffer->buffer->width;
+	*height = buffer->buffer->height;
+	wlr_output_transform_coords(buffer->transform, width, height);
+}
+
+void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
+	if (!(wm->warp_amplitude > 0.0f) || client == NULL) {
+		return;
+	}
+	// One window is dragged at a time, and the one before it has either settled
+	// or is on its way: a new drag takes the model away from it
+	warp_drop(wm);
+	struct wlr_scene_buffer *buffer = warp_buffer(client);
+	if (buffer == NULL) {
+		return;
+	}
+	int width = 0, height = 0;
+	warp_buffer_size(buffer, &width, &height);
+	int bx = 0, by = 0;
+	if (width <= 0 || height <= 0
+			|| !wlr_scene_node_coords(&buffer->node, &bx, &by)) {
+		return;
+	}
+	struct wlr_fx_warp *model = wlr_fx_warp_create(0, 0, width, height);
+	if (model == NULL) {
+		return;
+	}
+	double gx = lx - bx, gy = ly - by;
+	if (gx < 0) {
+		gx = 0;
+	} else if (gx > width) {
+		gx = width;
+	}
+	if (gy < 0) {
+		gy = 0;
+	} else if (gy > height) {
+		gy = height;
+	}
+	wm->warp = (struct warp_drag){
+		.model = model,
+		.client = client,
+		.buffer = buffer,
+		.grab_x = gx,
+		.grab_y = gy,
+		.origin_x = bx,
+		.origin_y = by,
+		.last_ms = animation_now(wm),
+	};
+	wlr_fx_warp_grab(model, gx, gy);
+	wlr_scene_buffer_set_warp(buffer, model);
+}
+
+void warp_motion(struct wm *wm, struct client *client) {
+	struct warp_drag *drag = &wm->warp;
+	if (drag->model == NULL || drag->client != client) {
+		return;
+	}
+	int bx = 0, by = 0;
+	if (!wlr_scene_node_coords(&drag->buffer->node, &bx, &by)) {
+		return;
+	}
+	// How far the window has gone since the press. The anchor stays where it
+	// was on the screen, so inside the window it is that far the other way —
+	// and no further than the amplitude, which is what keeps a window thrown
+	// across the screen a window and not a rubber band
+	double max = wm->warp_amplitude;
+	double dx = (double)(drag->origin_x - bx);
+	double dy = (double)(drag->origin_y - by);
+	if (dx > max) {
+		dx = max;
+	} else if (dx < -max) {
+		dx = -max;
+	}
+	if (dy > max) {
+		dy = max;
+	} else if (dy < -max) {
+		dy = -max;
+	}
+	wlr_fx_warp_move(drag->model, drag->grab_x + dx, drag->grab_y + dy);
+}
+
+void warp_release(struct wm *wm) {
+	if (wm->warp.model != NULL) {
+		wlr_fx_warp_release(wm->warp.model);
+	}
+}
+
+bool warp_update(struct wm *wm) {
+	struct warp_drag *drag = &wm->warp;
+	if (drag->model == NULL) {
+		return false;
+	}
+	if (drag->client == NULL || drag->client->group == NULL) {
+		warp_drop(wm);
+		return false;
+	}
+	int64_t now = animation_now(wm);
+	int dt = (int)(now - drag->last_ms);
+	if (dt < 0) {
+		dt = 0;
+	} else if (dt > WARP_MAX_STEP_MS) {
+		dt = WARP_MAX_STEP_MS;
+	}
+	drag->last_ms = now;
+	bool moving = wlr_fx_warp_step(drag->model, dt);
+	// The pixels the patch left and the ones it moved to, and the next frame
+	// while the springs are still pulling
+	wlr_scene_buffer_warp_refresh(drag->buffer);
+	if (!moving) {
+		warp_drop(wm);
+		return false;
+	}
+	return true;
+}
+
+void warp_forget(struct wm *wm, struct client *client) {
+	if (wm->warp.model != NULL && wm->warp.client == client) {
+		warp_drop(wm);
+	}
+}
+
+static void warp_drop(struct wm *wm) {
+	struct warp_drag *drag = &wm->warp;
+	if (drag->model == NULL) {
+		return;
+	}
+	// A NULL model draws the buffer as its box again, and damages the box the
+	// patch was covering on the way out
+	wlr_scene_buffer_set_warp(drag->buffer, NULL);
+	wlr_fx_warp_destroy(drag->model);
+	wm->warp = (struct warp_drag){0};
+}
