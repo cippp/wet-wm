@@ -647,9 +647,45 @@ static void outputs_places_refresh(struct wm *wm) {
  * the centre is untouched and the corners are where the darkening is. 0 strength
  * disables the node entirely, which is the frame without the line.
  *
- * The order is the point: raised above the windows (restack() raises them, and
- * arrange() calls this after it), and then put under the bars and the lock so
- * that their plates stay as bright as they were drawn. */
+ * The order is the point: raised above the windows, and then put under the bars
+ * and the lock so that their plates stay as bright as they were drawn. Both
+ * passes that reorder the scene say it — arrange() at its end and restack(),
+ * which a window mapping, closing or taking the focus runs — because whichever
+ * of the two runs last is the one the frame is drawn with.
+ *
+ * It takes no pointer events: a picture over the whole screen is not a thing to
+ * click on, and a scene rect is a hit-test target by default (that was the bug:
+ * after a workspace switch every point on the screen was the vignette, so no
+ * window under it got hover or a click until a restack put it back below them). */
+static void vignette_place(struct wm *wm, struct output *output) {
+	if (output->vignette == NULL) {
+		return;
+	}
+	wlr_scene_node_raise_to_top(&output->vignette_tree->node);
+	// Under the lowest plate there is, which is the launcher's bar: restack()
+	// raises the bar first and the infobar over it, and the lock over all
+	struct wlr_scene_node *plate = output->bar_tree != NULL
+		? &output->bar_tree->node
+		: (output->infobar_tree != NULL ? &output->infobar_tree->node : NULL);
+	if (plate != NULL) {
+		wlr_scene_node_place_below(&output->vignette_tree->node, plate);
+	} else if (lock_tree(wm) != NULL) {
+		wlr_scene_node_place_below(&output->vignette_tree->node,
+			&lock_tree(wm)->node);
+	}
+}
+
+/* The vignette goes back over the windows after anything that raised them: a
+ * restack, which a window mapping, closing or taking the focus runs. Without it
+ * the order depends on which pass ran last, and the effect is there in one and
+ * gone in the other. */
+void vignette_raise(struct wm *wm) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		vignette_place(wm, output);
+	}
+}
+
 void vignette_output_update(struct wm *wm, struct output *output) {
 	struct wlr_box box = output->box;
 	if (output->vignette_tree == NULL) {
@@ -667,20 +703,15 @@ void vignette_output_update(struct wm *wm, struct output *output) {
 		if (output->vignette == NULL) {
 			return;
 		}
+		// Drawn over everything, heard by nothing: it is the screen's picture
+		wlr_scene_node_set_accepts_input(&output->vignette->node, false);
 	}
 	wlr_scene_rect_set_size(output->vignette, box.width, box.height);
 	wlr_scene_node_set_position(&output->vignette->node, box.x, box.y);
 	wlr_scene_rect_set_vignette(output->vignette, wm->vignette);
 	wlr_scene_node_set_enabled(&output->vignette->node, true);
 
-	wlr_scene_node_raise_to_top(&output->vignette_tree->node);
-	if (output->bar_tree != NULL) {
-		wlr_scene_node_place_below(&output->vignette_tree->node,
-			&output->bar_tree->node);
-	} else if (lock_tree(wm) != NULL) {
-		wlr_scene_node_place_below(&output->vignette_tree->node,
-			&lock_tree(wm)->node);
-	}
+	vignette_place(wm, output);
 }
 
 void vignette_refresh(struct wm *wm) {

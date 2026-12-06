@@ -537,6 +537,11 @@ void restack(struct wm *wm) {
 			wlr_scene_node_raise_to_top(&client->group->node);
 		}
 	}
+	// The vignette is the screen's: above every window the restack just raised,
+	// and under the plates below. A frame that renders between this pass and the
+	// arrange() that follows would otherwise show the effect gone (or, with the
+	// rect on top, a screen no click could reach)
+	vignette_raise(wm);
 	// The bar is not a client and is not in the focus order: it is above
 	// whatever a client does, and a restack in progress can put a window over
 	// it without knowing it is there

@@ -1552,6 +1552,9 @@ void vignette_output_update(struct wm *wm, struct output *output);
 /* ...and every screen's, with the raise that keeps it above the windows (see
  * arrange()). */
 void vignette_refresh(struct wm *wm);
+/* Back over the windows, under the plates: what restack() says after it raised
+ * them, so the frame is the same whichever pass ran last. */
+void vignette_raise(struct wm *wm);
 void add_output(struct wm *wm, struct wlr_output *wlr_output);
 void handle_new_output(struct wl_listener *listener, void *data);
 // `monitor <name> off`: out of the layout and out of the scene, still here
