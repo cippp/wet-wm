@@ -317,7 +317,7 @@ if test_client != ''
 		'slide_width',
 		'config_example',
 		'multi_output', 'monitor_off', 'monitor_follow', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
-		'wallpaper_cache', 'blur_resample', 'blur_corner',
+		'wallpaper_cache', 'blur_resample', 'blur_corner', 'buttons_arc',
 		'background_gradient', 'background_fit', 'config_dump',
 		'runtime_files', 'ls', 'settings_watch', 'runtime_owner',
 		'border_unfocused',

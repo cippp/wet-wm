@@ -10,6 +10,8 @@
  * opposite — white ink on a dark bar, black on a light one — because a bar
  * painted with a red border and lettered in the same red says nothing.
  */
+#include <math.h>
+
 #include "wm.h"
 
 #include "text.h"
@@ -17,6 +19,7 @@
 static void titlebar_sweep_build(struct client *client);
 static void titlebar_sweep_place(struct client *client);
 static void titlebar_paint_buttons(struct client *client);
+static int titlebar_buttons_width(struct client *client, int height);
 
 /* The air above and below the line, and the inset of the buttons from the bar's
  * edges. The bar's height is the font's line plus twice this, unless the file
@@ -152,8 +155,7 @@ static void titlebar_draw_text(struct client *client, bool force) {
 
 	int height = client_titlebar(client);
 	struct wlr_box box = titlebar_box(client, height);
-	int buttons = client->titlebar_button[0] != NULL
-		? TITLEBAR_BUTTONS * button_side(height) : 0;
+	int buttons = titlebar_buttons_width(client, height);
 	int width = box.width - buttons - 2 * TITLEBAR_TEXT_PAD;
 	if (width < 1) {
 		return;
@@ -176,6 +178,55 @@ static void titlebar_draw_text(struct client *client, bool force) {
 static int button_side(int height) {
 	int side = height - 2 * TITLEBAR_PAD;
 	return side < 8 ? height : side;
+}
+
+/* How far the row of buttons has to come in from the bar's right edge to stay
+ * inside its rounded corner. The bar's top right radius is a quarter circle and
+ * the button at the end is a circle of its own, so the tightest place is the
+ * top of that button: the arc's half width there is sqrt(r^2 - (r - top)^2), and
+ * the rest of the radius is what the row is short of the edge. A bar with no
+ * radius is square and the row is flush, which is what it was before. */
+static int button_row_inset(struct client *client, int height, int side) {
+	float radius = (float)client->wm->corner_radii.top_right;
+	float limit = height / 2.0f;
+	if (radius > limit) {
+		// The radius the shader can draw on a bar this tall, which is what the
+		// corner actually is
+		radius = limit;
+	}
+	if (radius <= 0.0f) {
+		return 0;
+	}
+	float top = (height - side) / 2.0f;
+	float dy = radius > top ? radius - top : 0.0f;
+	float reach = radius > dy ? sqrtf(radius * radius - dy * dy) : 0.0f;
+	float inset = radius - reach;
+	return inset > 0.0f ? (int)ceilf(inset) : 0;
+}
+
+/* How much of the bar's right end the buttons take, their inset included: where
+ * the title has to stop */
+static int titlebar_buttons_width(struct client *client, int height) {
+	if (height <= 0 || client->titlebar_button[0] == NULL) {
+		return 0;
+	}
+	int side = button_side(height);
+	return TITLEBAR_BUTTONS * side + button_row_inset(client, height, side);
+}
+
+/* The buttons take the bar's own rounding, up to a pill: a square button in a
+ * rounded bar is a shape the bar does not have, and the bar's radius is the one
+ * number the rest of the frame is built from */
+static void titlebar_button_round(struct client *client, struct wlr_scene_rect *rect,
+		int side) {
+	int radius = client->wm->corner_radii.top_right;
+	if (radius <= 0) {
+		return;
+	}
+	if (radius > side / 2) {
+		radius = side / 2;
+	}
+	wlr_scene_rect_set_corner_radii(rect, corner_radii_all(radius));
 }
 
 /* How much of its colour a button shows when the pointer is not on it: the bar
@@ -220,11 +271,12 @@ static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 	struct wm *wm = client->wm;
 	int side = button_side(box.height);
 	int top = box.y + (box.height - side) / 2;
+	int inset = button_row_inset(client, box.height, side);
 	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
 		if (!titlebar_button_shown(client, i)) {
 			continue;
 		}
-		int x = box.width - (i + 1) * side;
+		int x = box.width - inset - (i + 1) * side;
 		if (x < 0) {
 			break;
 		}
@@ -236,6 +288,7 @@ static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 		if (client->titlebar_button[i] != NULL) {
 			wlr_scene_node_set_position(&client->titlebar_button[i]->node,
 				x, top);
+			titlebar_button_round(client, client->titlebar_button[i], side);
 		}
 	}
 }
@@ -244,13 +297,14 @@ static void titlebar_build_buttons(struct client *client, struct wlr_box box) {
 static void titlebar_place_buttons(struct client *client, struct wlr_box box) {
 	int side = button_side(box.height);
 	int top = box.y + (box.height - side) / 2;
+	int inset = button_row_inset(client, box.height, side);
 	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
 		if (client->titlebar_button[i] == NULL
 				|| !titlebar_button_shown(client, i)) {
 			continue;
 		}
 		wlr_scene_node_set_position(&client->titlebar_button[i]->node,
-			box.width - (i + 1) * side, top);
+			box.width - inset - (i + 1) * side, top);
 	}
 }
 
@@ -444,8 +498,7 @@ void client_titlebar_resize(struct client *client) {
 	}
 	wlr_scene_node_set_position(&client->titlebar_text_node->node,
 		TITLEBAR_TEXT_PAD, box.y + TITLEBAR_PAD);
-	int buttons = client->titlebar_button[0] != NULL
-		? TITLEBAR_BUTTONS * button_side(height) : 0;
+	int buttons = titlebar_buttons_width(client, height);
 	if (box.width - buttons - 2 * TITLEBAR_TEXT_PAD
 			< client->titlebar_title_width) {
 		titlebar_draw_text(client, true);
