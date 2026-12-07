@@ -258,6 +258,10 @@ static const struct key keys[] = {
 			TITLEBAR_FLOAT, 0, "titlebar = <float|all|none>", false, true },
 	// The bar's height, 0 being the font's line plus the padding above and
 	// below it: a file that sets a height does not have to know the font's
+	// A bar shorter than `radius` is the one shape the frame cannot draw as two
+	// nodes: the outer arc starts at the top of the bar and ends on the body
+	// below it, so the bar's corner square does not hold it and neither does the
+	// body's (see `docs/wet-wm.md`, the title bar section)
 	{ "titlebar_height", KEY_INT, offsetof(struct config, titlebar_height), 0,
 			0, 512, 0, 0, "titlebar_height = <px 0..512, 0 for the font's>",
 			false, true },
