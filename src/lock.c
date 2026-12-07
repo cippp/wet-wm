@@ -342,6 +342,9 @@ static void handle_new_lock(struct wl_listener *listener, void *data) {
 	// window, the drag in progress is dropped where it is, and nothing under the
 	// lock hears the pointer. The order matters — `wm_set_focus()` refuses to
 	// move the focus while `wm->lock` is set
+	if (wm->grabbed != NULL) {
+		wm->grabbed->reordering = false;
+	}
 	wm->cursor_mode = CURSOR_PASSTHROUGH;
 	wm->grabbed = NULL;
 	wm->reorder = false;
