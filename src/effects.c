@@ -840,6 +840,16 @@ void client_apply_effects(struct client *client) {
 			// Below the shadow, as in dwl: a blur that sampled the shadow would
 			// blur the window's own shadow into its backdrop
 			wlr_scene_node_lower_to_bottom(&client->blur->node);
+			// The corners are the window's, as they are for a popup's blur: a
+			// square sheet of blurred backdrop under a rounded window is a
+			// corner the window's own rounding does not cover. The top ones are
+			// square when the bar covers that edge — the same rule the body's own
+			// radii follow (see client_apply_corner_radii())
+			struct fx_corner_radii blur_radii = radii;
+			if (title > 0) {
+				blur_radii.top_left = blur_radii.top_right = 0;
+			}
+			wlr_scene_blur_set_corner_radii(client->blur, blur_radii);
 			// With the cache on, the window samples the cached backdrop; without
 			// it, the scene below it, frame by frame
 			wlr_scene_blur_set_should_only_blur_bottom_layer(client->blur,
