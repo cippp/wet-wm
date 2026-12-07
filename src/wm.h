@@ -703,6 +703,10 @@ struct history_entry {
 	int urgency;
 };
 
+// The most decorations a dragged window has: the frame's four sides (or the one
+// ring), the bar, its buttons and the dim plate
+#define WARP_RECTS_MAX 16
+
 struct wm {
 	struct wl_display *display;
 	struct wlr_backend *backend;
@@ -1214,9 +1218,20 @@ struct wm {
 		struct wlr_fx_warp *model;
 		struct client *client;
 		struct wlr_scene_buffer *buffer;
+		// The window's decorations, which are drawn through the same model so
+		// they bend with the window instead of standing still while it moves:
+		// the frame, the bar, its buttons and the dimming plate, each with where
+		// its top-left sits in the model's space (the window's own pixels)
+		struct warp_rect {
+			struct wlr_scene_rect *rect;
+			int x, y;
+		} rects[WARP_RECTS_MAX];
+		size_t rects_len;
 		// Where the press was on the window, in its own pixels, and where the
 		// window was when the drag started (output coordinates)
 		double grab_x, grab_y;
+		// The size the model's field was last laid out over (see warp_update())
+		int model_width, model_height;
 		int origin_x, origin_y;
 		// The clock of the last step: the model runs on the animation clock, so
 		// a scenario that pins it drives the wobble itself

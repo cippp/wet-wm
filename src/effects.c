@@ -1504,6 +1504,64 @@ void output_effects_resized(struct wm *wm, struct output *output) {
 
 static void warp_drop(struct wm *wm);
 
+/* A decoration drawn through the drag's model. The model is the window's own
+ * box, so a node measures where it sits against the body's top-left: the frame
+ * a pixel outside the window, the bar above it, the buttons on the bar. The
+ * model's patch extends past its box smoothly, which is what makes one model
+ * enough for all of them — the window, the frame and the bar bend together
+ * instead of the frame standing still while the window moves inside it. */
+static void warp_add_rect(struct warp_drag *drag, struct wlr_scene_rect *rect,
+		double bx, double by) {
+	if (rect == NULL || drag->rects_len >= WARP_RECTS_MAX) {
+		return;
+	}
+	int x = 0, y = 0;
+	if (!wlr_scene_node_coords(&rect->node, &x, &y)) {
+		return;
+	}
+	drag->rects[drag->rects_len++] = (struct warp_rect){
+		.rect = rect,
+		.x = (int)lround(x - bx),
+		.y = (int)lround(y - by),
+	};
+	wlr_scene_rect_set_warp(rect, drag->model, drag->rects[drag->rects_len - 1].x,
+		drag->rects[drag->rects_len - 1].y);
+}
+
+/* The decorations of the window being dragged, all through one model. The
+ * animation's own sweeps are left out: they are a flash, not a part of the
+ * window. */
+// The shadow is the one decoration the mesh cannot carry: it is a shader over
+// its box, not triangles, so it would sit rigid under a window that has moved
+// out of it. It is painted away for the length of the wobble — the colour, not
+// the node, because a rebuild mid-drag replaces the node (the bar appearing, a
+// radius changing) and a pointer kept across frames would be the one left
+// behind. `client_paint_shadow()` puts it back from the config it is drawn with,
+// so a shadow that is off stays off.
+static void warp_hide_shadow(struct client *client) {
+	if (client == NULL || client->shadow == NULL) {
+		return;
+	}
+	float clear[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+	wlr_scene_shadow_set_color(client->shadow, clear);
+}
+
+static void warp_collect_rects(struct warp_drag *drag, struct client *client,
+		double bx, double by) {
+	// The list is rebuilt, not extended: `client_apply_effects()` can take the
+	// frame apart and put it back with other nodes while the drag is running, and
+	// a node kept from before that is a node to write to that is not there
+	drag->rects_len = 0;
+	for (int i = 0; i < client->border_count; i++) {
+		warp_add_rect(drag, client->border[i], bx, by);
+	}
+	warp_add_rect(drag, client->titlebar, bx, by);
+	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
+		warp_add_rect(drag, client->titlebar_button[i], bx, by);
+	}
+	warp_add_rect(drag, client->dim, bx, by);
+}
+
 /* The buffer a warp is drawn on: the window's toplevel surface, which is the
  * buffer in the window's tree that a scene surface can be made from for it. A
  * subsurface keeps its own box — it is a part of the window, not the window —
@@ -1600,12 +1658,19 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 		.buffer = buffer,
 		.grab_x = gx,
 		.grab_y = gy,
+		.model_width = width,
+		.model_height = height,
 		.origin_x = bx,
 		.origin_y = by,
 		.last_ms = animation_now(wm),
 	};
 	wlr_fx_warp_grab(model, gx, gy);
 	wlr_scene_buffer_set_warp(buffer, model);
+	// The frame and the bar are the same window: they bend with it, or the
+	// window's content slides out of its own frame in the middle of a drag
+	warp_collect_rects(&wm->warp, client, bx, by);
+	// ...and the shadow, which has no mesh, is painted away (warp_hide_shadow())
+	warp_hide_shadow(client);
 }
 
 void warp_motion(struct wm *wm, struct client *client) {
@@ -1660,10 +1725,38 @@ bool warp_update(struct wm *wm) {
 		dt = WARP_MAX_STEP_MS;
 	}
 	drag->last_ms = now;
+	// Where the window is now: the decorations are placed against its current
+	// position, not against where the drag started
+	int bx = 0, by = 0;
+	if (!wlr_scene_node_coords(&drag->buffer->node, &bx, &by)) {
+		warp_drop(wm);
+		return false;
+	}
+	// A window dragged out of the layout is resized on the way, and the field is
+	// the window's own pixels: a model left over the tile it came from stretches
+	// the content over the part of that box it now covers, right over its own bar
+	int width = 0, height = 0;
+	warp_buffer_size(drag->buffer, &width, &height);
+	if (width > 0 && height > 0 &&
+			(width != drag->model_width || height != drag->model_height)) {
+		wlr_fx_warp_resize(drag->model, width, height);
+		drag->model_width = width;
+		drag->model_height = height;
+		drag->grab_x = fmin(drag->grab_x, (double)width);
+		drag->grab_y = fmin(drag->grab_y, (double)height);
+	}
 	bool moving = wlr_fx_warp_step(drag->model, dt);
 	// The pixels the patch left and the ones it moved to, and the next frame
 	// while the springs are still pulling
 	wlr_scene_buffer_warp_refresh(drag->buffer);
+	// The decorations are read again every frame: the window's own frame is
+	// rebuilt when its shape changes (the bar comes or goes, a radius moves) and
+	// the nodes the model was on are gone with it
+	warp_collect_rects(drag, drag->client, bx, by);
+	warp_hide_shadow(drag->client);
+	for (size_t i = 0; i < drag->rects_len; i++) {
+		wlr_scene_rect_warp_refresh(drag->rects[i].rect);
+	}
 	if (!moving) {
 		warp_drop(wm);
 		return false;
@@ -1682,9 +1775,26 @@ static void warp_drop(struct wm *wm) {
 	if (drag->model == NULL) {
 		return;
 	}
-	// A NULL model draws the buffer as its box again, and damages the box the
-	// patch was covering on the way out
-	wlr_scene_buffer_set_warp(drag->buffer, NULL);
+	// A window that is gone took its nodes with it (`warp_forget()` runs before
+	// they are destroyed), so there is nothing to hand back
+	if (drag->client != NULL) {
+		// The nodes the model was left on, read again: the frame may have been
+		// rebuilt since the last frame this list was filled in
+		int bx = 0, by = 0;
+		if (wlr_scene_node_coords(&drag->buffer->node, &bx, &by)) {
+			warp_collect_rects(drag, drag->client, bx, by);
+		}
+		// A NULL model draws the buffer as its box again, and damages the box the
+		// patch was covering on the way out
+		wlr_scene_buffer_set_warp(drag->buffer, NULL);
+		for (size_t i = 0; i < drag->rects_len; i++) {
+			wlr_scene_rect_set_warp(drag->rects[i].rect, NULL, 0, 0);
+		}
+		// The shadow was painted away while the window wobbled: the colour it
+		// comes back with is the one the config gives it now (see
+		// warp_hide_shadow())
+		client_paint_shadow(drag->client);
+	}
 	wlr_fx_warp_destroy(drag->model);
 	wm->warp = (struct warp_drag){0};
 }

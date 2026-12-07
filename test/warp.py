@@ -64,6 +64,17 @@ animations = 0
 
 WOBBLY = BASE + "warp = %d\n" % AMPLITUDE
 STILL = BASE + "warp = 0\n"
+# The wobble with a shadow, which is the one decoration it cannot carry
+SHADOWED = BASE.replace("shadow = 0", "shadow = 12") + "warp = %d\n" % AMPLITUDE
+# The wobble with the window's own frame and bar, which are rects drawn through
+# the same model: they sit outside the model's box and are read through it
+DECORATED = (BASE.replace("border = 0", "border = 6")
+             .replace("titlebar = none", "titlebar = float")
+             .replace("radius = 0", "radius = 8")
+             # A decorated window, not the "smart" bare one a single window
+             # would get: the bar and the ring are what this run is about
+             + "titlebar_height = 24\nsmart_border = 0\nwarp = %d\n"
+             % AMPLITUDE)
 
 
 def blue_box(frame):
@@ -172,6 +183,106 @@ def wobbles(compositor):
           % (drawn, mid, settled))
 
 
+def bar_rows(frame, content):
+    """How many rows of frame/bar the window draws above its content."""
+    x = content[0] + content[2] // 2
+    rows = 0
+    y = content[1] - 1
+    while y >= 0:
+        px = pixel(frame, x, y)
+        if px == (0, 255, 0) or px == BLUE:
+            break
+        rows += 1
+        y -= 1
+    return rows
+
+
+def decorated(compositor):
+    """The frame and the bar bend with the window, and stay bars.
+
+    They are rects outside the model's own box: the bar above it, the ring around
+    it. Read through the wrong part of the field, or clipped to the box, they come
+    out as a line — which is what a drag of a decorated window did on a live
+    session while the same drag headless was clean."""
+    open_window(compositor)
+    # A decorated window is bigger than its content, so centring can push it off
+    # the top of the output: put it somewhere with room for its bar
+    compositor.ok("move 1 200 200")
+    compositor.ok("settle")
+    box = blue_box(compositor.dump("-"))
+    if box is None:
+        raise fx.ScenarioError("the window is not drawn")
+    frame = compositor.dump("-")
+    at_rest = bar_rows(frame, box)
+    print("warp: the decorated window draws %d rows above its content at rest"
+          % at_rest)
+    if at_rest < 4:
+        raise fx.ScenarioError("the frame is not drawn at rest: %d rows" % at_rest)
+
+    drag(compositor, box)
+    box = blue_box(compositor.dump("-"))
+    if box is None:
+        raise fx.ScenarioError("the dragged window is not drawn")
+    mid = bar_rows(compositor.dump("-"), box)
+    print("warp: mid-drag it draws %d rows above its content" % mid)
+    if mid < at_rest - 2:
+        raise fx.ScenarioError(
+            "the bar is cut mid-drag: %d rows above the content, %d at rest"
+            % (mid, at_rest))
+
+
+def rebuilt(compositor):
+    """The frame is rebuilt in the middle of the drag: the model survives it.
+
+    `set_effects shadow 0` destroys the shadow's node while the model is still
+    drawing, and `border`/`corner_radii` change the frame under it. The drag
+    draws through the window's current nodes, so this is where a pointer kept
+    from before the rebuild writes to freed memory — the shadow's node was the
+    one that segfaulted a live session — and where a drop that does not hand the
+    warp back leaves the frame deformed after the window is at rest."""
+    box = open_window(compositor)
+    drag(compositor, box)
+    moved = (box[0] + 100, box[1] + 100, WIN_W, WIN_H)
+
+    compositor.ok("set_effects shadow 0")
+    compositor.ok("border 6")
+    compositor.ok("corner_radii 12 12 12 12")
+    compositor.ok("settle")
+    # The drag is still running and the window is still being drawn: the ring is
+    # a new node, on the same model
+    compositor.ok("pointer_motion %d %d" % (box[0] + 160, box[1] + 140))
+    compositor.ok("settle")
+
+    # Let go and settle. The blue is the window's own pixels, so the box it
+    # settles on is the same one the drag took it to — the ring is a colour of
+    # its own and sits outside it
+    compositor.ok("pointer_release left")
+    compositor.ok("settle")
+    ms = 1030
+    settled = None
+    for _ in range(100):
+        ms += 50
+        grow(compositor, ms)
+        settled = blue_box(compositor.dump("-"))
+        if settled is not None and settled[2:] == (WIN_W, WIN_H) \
+                and settled[0] >= moved[0] + 50:
+            break
+    if settled is None:
+        raise fx.ScenarioError("the window is not drawn once it settled")
+    print("warp: after a rebuild mid-drag it settles at %r" % (settled,))
+    if settled[2:] != (WIN_W, WIN_H):
+        raise fx.ScenarioError("the window settled as %r, not the %dx%d box it "
+                               "was dragged as" % (settled, WIN_W, WIN_H))
+
+    # The compositor is still here and the drag is over: the warp is off the
+    # window, so nothing is drawn where the deformation was
+    frame = compositor.dump("-")
+    box_after = blue_box(frame)
+    if box_after != settled:
+        raise fx.ScenarioError("the window moved on the frames after the "
+                               "release: %r, then %r" % (settled, box_after))
+
+
 def still(compositor):
     box = open_window(compositor)
     drag(compositor, box)
@@ -209,6 +320,10 @@ def main():
     if run(WOBBLY, wobbles) != 0:
         return 1
     if run(WOBBLY, wobbles, renderer="vulkan") != 0:
+        return 1
+    if run(DECORATED, decorated) != 0:
+        return 1
+    if run(SHADOWED, rebuilt) != 0:
         return 1
     if run(STILL, still) != 0:
         return 1
