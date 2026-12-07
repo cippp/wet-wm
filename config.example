@@ -331,9 +331,10 @@ radius = 6
 # while still fitting the radius, the way a display's corner is drawn; 4 to 6 is
 # the range that reads as a display rather than a circle, 12 is a square with its
 # corners cut. It is one number for the whole scene: windows, the bar, the menu,
-# the popups and the shadows behind them. A rounded *gradient* keeps its circular
-# corners on both renderers (the Vulkan pipeline is at the attribute limit), so a
-# bar filled by a gradient will not follow it.
+# the popups, the shadows around them and a gradient-filled rect (the Vulkan
+# pipeline is at the attribute limit, so the gradient's exponent rides in the
+# free half of its origin vector). A bar drawn by a gradient follows the window's
+# corner with the rest of its ring.
 # squircle = 4
 
 # The vignette over the whole screen: the strength of the darkening, and where it
