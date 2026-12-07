@@ -691,6 +691,18 @@ void client_apply_corner_radii(struct client *client) {
 			.height = surface->current.height };
 	}
 	box.x = box.y = 0;
+	// A window with a bar is not round at the top, because that edge of the
+	// surface is not the window's edge: the bar covers it, and it is a node of
+	// the group, above this tree. Left in, the body rounded its own top corners
+	// under a straight bar and the wallpaper showed through the notch, on both
+	// ends of the bar. The box grows up by the bar so no buffer in the tree
+	// reaches its top edge — the bar shorter than the radius is the one case
+	// this does not answer, there the outer arc runs over both (TODO.md)
+	int title = client_titlebar(client);
+	if (title > 0) {
+		box.y = -title;
+		box.height += title;
+	}
 	apply_corner_radii(client->scene_tree, box, radii);
 }
 
