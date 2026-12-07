@@ -35,6 +35,15 @@ static void titlebar_paint_buttons(struct client *client);
  * `smart_border` and a border of 0 do not take it away. */
 int client_titlebar(struct client *client) {
 	struct wm *wm = client->wm;
+	// The layout's drag lifts a tiled window out for the length of the gesture
+	// and draws it like a float, but it is not one: the press that reorders is
+	// not the press that takes the window out of the tiling, and the release
+	// puts it back in the order. A bar on it would be the frame of a window that
+	// never became a float — and it is the bar's height that the frame, the ring
+	// and the shadow grow by, so nothing is left standing where it was
+	if (client->reordering) {
+		return 0;
+	}
 	enum titlebar titlebar = client->titlebar_rule >= 0
 		? (enum titlebar)client->titlebar_rule : wm->titlebar;
 	if (titlebar == TITLEBAR_NONE

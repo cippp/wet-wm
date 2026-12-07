@@ -228,10 +228,49 @@ def main():
             raise fx.ScenarioError("`drag_float_mod` without `mod` left %r "
                                    "(one float expected)" % (got,))
 
+    # 5. The lift is not a float, so it does not get a float's bar: `titlebar =
+    # float` is what a window dragged out of the layout gets, and the layout's
+    # own drag never takes it out. The bar's colour is one nothing else in the
+    # frame uses, so a bar anywhere during the drag is a bar
+    write_config(CONFIG.replace("titlebar = none",
+                                "titlebar = float\ntitlebar_height = 28"))
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("animation_clock 0")
+        for color in ("ff0000", "0000ff", "ffff00"):
+            compositor.spawn_client(
+                "%s --size 200x150 --color %s" % (CLIENT, color))
+            compositor.wait_mapped(len(tiled(compositor)) + 1)
+        compositor.ok("settle")
+
+        compositor.ok("pointer_press %d %d left super" % MASTER)
+        compositor.ok("pointer_motion %d %d" % STACK_BOTTOM)
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        # The focused frame's colour (effects.c, BORDER_FOCUSED), which is the
+        # bar's: with `border = 0` nothing else on this frame is that colour
+        # A bar is a band as wide as the window and 28 rows tall, so every
+        # fourth row and column is a sample of every bar there can be: the whole
+        # frame read pixel by pixel is half a million calls, which is the test
+        # slowing the runner down for nothing
+        bars = [(x, y) for y in range(0, HEIGHT, 4) for x in range(0, WIDTH, 4)
+                if pixel(frame, x, y) == (0x00, 0x54, 0x78)]
+        if bars:
+            raise fx.ScenarioError("the lifted tile drew a bar: %r" % (bars[0],))
+        # ...and the lift is still the lift: the window is out of the layout
+        # while the press is held (the flags say float, the decorations do not)
+        lifted = [line for line in tiled(compositor) if line.endswith(" float")]
+        if len(lifted) != 1:
+            raise fx.ScenarioError("the lift mid-drag is %r, not one float"
+                                   % (tiled(compositor),))
+
+        compositor.ok("pointer_release left")
+        compositor.ok("settle")
+        expect_tiled(compositor, 3, "the tiles after the reorder")
+
     os.environ.pop("WET_CONFIG", None)
     print("drag_reorder: `mod` and the left button reorder the tiles, a drop on "
-          "nothing goes to the end of the list, a grid has no split, and the "
-          "two chords are two")
+          "nothing goes to the end of the list, a grid has no split, the two "
+          "chords are two, and the lift has no bar")
     return 0
 
 

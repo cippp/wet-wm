@@ -291,6 +291,11 @@ struct client {
 	// Out of the layout: the window keeps the geometry it has and `arrange()`
 	// leaves it alone (Super+f, or a dialog that asks to float)
 	bool floating;
+	// Lifted out for the layout's own drag: `floating` is on for the length of
+	// the gesture, but this is not a window taken out of the tiling — it goes
+	// back into the order when the button is let go, so it does not get a
+	// float's decorations (the bar), just the picture of a lifted window
+	bool reordering;
 	// The rules are still waiting for a title: a rule that matches on one cannot
 	// be applied to a window that has not said what it is called yet, and the
 	// first title that does match is the only chance the rules get — a browser

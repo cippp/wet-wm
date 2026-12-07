@@ -520,6 +520,7 @@ static void reorder_finish(struct wm *wm, struct client *client) {
 	// counts below ask, and this window is a float for as long as the drag
 	// lasts
 	client->floating = false;
+	client->reordering = false;
 	client->snapped = false;
 	client_set_tiled(client, true);
 
@@ -615,8 +616,11 @@ void begin_drag(struct wm *wm, enum cursor_mode mode, uint32_t button) {
 		}
 		// The layout's own drag: the window is lifted out for the length of
 		// it, the same picture a float drag has, and the release puts it back
-		// into the tiling order where it was dropped
+		// into the tiling order where it was dropped. Not a float, though: the
+		// flag on the window is what the decorations ask, before the drag
+		// makes it a float for the length of the gesture
 		wm->reorder = true;
+		client->reordering = true;
 		start_drag(wm, client, geo, mode, button, false, false);
 		return;
 	}
@@ -743,6 +747,12 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 	}
 	if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
 		if (wm->cursor_mode != CURSOR_PASSTHROUGH) {
+			// The layout's drag is over, whatever the release finds: the flag
+			// is the decorations', and a lift that ends early would leave the
+			// window without a bar for the rest of its life
+			if (wm->grabbed != NULL) {
+				wm->grabbed->reordering = false;
+			}
 			// Where a move ends is where a snap can happen, or where a tile
 			// goes back into the layout; a resize keeps the edges the drag
 			// gave it
@@ -919,6 +929,9 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 	if (client == NULL || client->group == NULL) {
 		wm->cursor_mode = CURSOR_PASSTHROUGH;
 		wm->reorder = false;
+		if (client != NULL) {
+			client->reordering = false;
+		}
 		return;
 	}
 	// The split a tiled window was resized with: the line follows the pointer,
