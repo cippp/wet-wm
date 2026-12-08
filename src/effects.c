@@ -1546,6 +1546,21 @@ static void warp_hide_shadow(struct client *client) {
 	wlr_scene_shadow_set_color(client->shadow, clear);
 }
 
+// The blur is the second decoration the mesh cannot carry: it is a pass over the
+// window's box, not triangles, so it stays where that box was while the window
+// bends out of it — a square of blurred backdrop left outside the window. Seen on
+// the owner's session as a green rim around a dragged window: the blur samples
+// the cached backdrop (the wallpaper), and the wallpaper was bright green. Alpha
+// 0 rather than the node: a blur at 0 is a node the scene does not draw and does
+// not keep in the render list, and a rebuild mid-drag replaces the node, so this
+// is set again every frame like the shadow (see `warp_collect_rects()`).
+static void warp_hide_blur(struct client *client) {
+	if (client == NULL || client->blur == NULL) {
+		return;
+	}
+	wlr_scene_blur_set_alpha(client->blur, 0.0f);
+}
+
 static void warp_collect_rects(struct warp_drag *drag, struct client *client,
 		double bx, double by) {
 	// The list is rebuilt, not extended: `client_apply_effects()` can take the
@@ -1669,8 +1684,10 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 	// The frame and the bar are the same window: they bend with it, or the
 	// window's content slides out of its own frame in the middle of a drag
 	warp_collect_rects(&wm->warp, client, bx, by);
-	// ...and the shadow, which has no mesh, is painted away (warp_hide_shadow())
+	// ...and the two decorations that have no mesh: the shadow and the blur are
+	// painted away (warp_hide_shadow(), warp_hide_blur())
 	warp_hide_shadow(client);
+	warp_hide_blur(client);
 }
 
 void warp_motion(struct wm *wm, struct client *client) {
@@ -1754,6 +1771,7 @@ bool warp_update(struct wm *wm) {
 	// the nodes the model was on are gone with it
 	warp_collect_rects(drag, drag->client, bx, by);
 	warp_hide_shadow(drag->client);
+	warp_hide_blur(drag->client);
 	for (size_t i = 0; i < drag->rects_len; i++) {
 		wlr_scene_rect_warp_refresh(drag->rects[i].rect);
 	}
@@ -1792,8 +1810,12 @@ static void warp_drop(struct wm *wm) {
 		}
 		// The shadow was painted away while the window wobbled: the colour it
 		// comes back with is the one the config gives it now (see
-		// warp_hide_shadow())
+		// warp_hide_shadow()). The blur's only off is its alpha, which is 1.0
+		// on a node the scene makes
 		client_paint_shadow(drag->client);
+		if (drag->client->blur != NULL) {
+			wlr_scene_blur_set_alpha(drag->client->blur, 1.0f);
+		}
 	}
 	wlr_fx_warp_destroy(drag->model);
 	wm->warp = (struct warp_drag){0};
