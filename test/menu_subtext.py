@@ -1,30 +1,33 @@
 #!/usr/bin/env python3
-"""The launcher's rows: a `GenericName` is a second line under the name.
+"""The launcher's rows: a `GenericName` is written after the name, on its line.
 
 `GenericName` is what a `.desktop` file calls a program's kind (`Web Browser`,
-`Text Editor`) and what a launcher puts under the name to say what the entry is.
-The rows take that line as a whole: an entry with a generic name is a two-line
-row, and — because the scroll and the press read one height for every row — one
-entry with a second line makes every row two lines, whether that entry is in the
-list or not.
+`Text Editor`) and what a launcher says about an entry. It used to be a second
+line under the name, and — because the scroll and the press read one height for
+every row — one entry with a kind made *every* row two lines, with an empty line
+under the entries that had none: a list that read as two lists.
 
-The fixture is two entries, one of them with a `GenericName`, and the plate's
-height is the thing read: the field's line is measured on its own (a field with
-nothing matching), the row's line from it, and the plate has two lines per row.
-The second line's ink is the ink mixed with the plate, so a pixel of it is neither
-the plate nor the name's colour.
+It is now the rest of the name's line, in a dimmer ink, and a row is one line
+whether its entry has a kind or not.
+
+The fixture is two entries, one of them with a `GenericName`. The plate's height
+is the thing read: the field's line is measured on its own (a field matching
+nothing), the row's line from it, and the plate is one line per row.
+
+The pointer is the other half of this: a row is the chosen one when the pointer is
+over it, so the band that the arrow keys move is the band the pointer moves — which
+is also what a plate opened by a click starts with.
 
 What the scenario asserts:
 
-* every row is two lines tall while one entry has a generic name, and the plate is
-  exactly that tall;
-* the second line is drawn in a dimmer ink than the name;
-* the press picks the row under the pointer with the two-line height (a press on
-  the second line's half picks the row above it, not the row after).
+* every row is one line tall, and the plate is exactly that tall;
+* the kind is drawn on the name's line, to the right of the name, in a dimmer ink;
+* moving the pointer takes the band to the row under it, and a press runs that row.
 
-Mutations caught: the generic name read but not drawn (the second line is the
-plate); the row height left at one line (the plate is short by a line per row);
-the press still counting one line per row (the wrong entry starts).
+Mutations caught: the second line put back under the name (the plate is a line per
+row too tall, and the kind is not on the name's line); the kind drawn in the name's
+ink (no dim run); the pointer not read at all (the band stays on the first row).
+
 """
 
 import os
@@ -50,8 +53,7 @@ MENU_ROWS = 2
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
 
-# The two entries are two programs a scenario can tell apart on the screen: the
-# press in the middle of a row has to start the one at the top
+# The two entries are two programs a scenario can tell apart on the screen
 ENTRIES = {
     "firefox": ("Firefox", "Web Browser", "60x60", "ff0000"),
     "kitty": ("Kitty", None, "200x200", "0000ff"),
@@ -92,6 +94,10 @@ def plate_span(frame):
     return min(ys), max(ys)
 
 
+def brightness(value):
+    return value[0] + value[1] + value[2]
+
+
 def main():
     directory = tempfile.mkdtemp()
     write_entries(directory)
@@ -121,83 +127,93 @@ def main():
         compositor.ok("key backspace")
 
         # The row's line, from the two heights: the field is `2 * PAD + line +
-        # MENU_GAP` and a row is `lines * line + MENU_GAP`
+        # MENU_GAP` and a row is `line + MENU_GAP`
         line = empty - 2 * 8 - 6
         if line <= 0:
             raise fx.ScenarioError("no line under the field: %d" % empty)
-        want = empty + MENU_ROWS * (2 * line + 6)
+        want = empty + MENU_ROWS * (line + 6)
         if full != want:
-            raise fx.ScenarioError("the plate is %d tall, not the %d two lines "
-                                   "per row take" % (full, want))
+            raise fx.ScenarioError("the plate is %d tall, not the %d one line "
+                                   "per row takes" % (full, want))
 
-        # The generic line, in the chosen row's second half: drawn, and dimmer
-        # than the name above it. Read by brightness, because an antialiased line
-        # is every mix of its ink and what is behind it — and what is behind it
-        # here is the chosen row's shade, so the channels are not a range
         image = compositor.dump("-")
         span = plate_span(image)
-        name_y = span[0] + 8 + line + 6 + line // 2
-        top = span[0] + 8 + line + 6 + line
+        top = span[0]
 
-        def brightness(value):
-            return value[0] + value[1] + value[2]
+        def row_line(index):
+            """The middle of a row's line, in the plate's own coordinates."""
+            first = top + 8 + line + 6
+            return first + index * (line + 6) + 3 + line // 2
 
-        name_lum = max(brightness(pixel(image, x, name_y))
-                       for x in range(PLATE_X + 8, PLATE_X + 300))
-        if name_lum <= brightness(PLATE):
-            raise fx.ScenarioError("the name is not drawn: no ink on its line")
+        # The pointer takes the band: it is on the first row at open, and over
+        # the second row after a motion — read at a column past the names, in
+        # the shade the band lays over the plate
+        outside = pixel(image, PLATE_COLUMN - 4, row_line(0))
+        if outside == PLATE:
+            raise fx.ScenarioError("the first row has no band")
+        compositor.ok("pointer_motion %d %d" % (PLATE_X + 100, row_line(1)))
+        image = compositor.dump("-")
+        span = plate_span(image)
+        top = span[0]
+        if pixel(image, PLATE_COLUMN - 4, row_line(0)) != PLATE:
+            raise fx.ScenarioError("the band stayed on the first row")
+        if pixel(image, PLATE_COLUMN - 4, row_line(1)) == PLATE:
+            raise fx.ScenarioError("the second row has no band under the "
+                                   "pointer")
 
-        seen = dimmer = False
-        for x in range(PLATE_X + 8, PLATE_X + 300):
-            value = pixel(image, x, top + line // 2)
+        # The kind, on the name's line and after it: an antialiased line is every
+        # mix of its ink and the plate, so the two runs are read by brightness —
+        # the name's ink first, and a dimmer one to its right
+        name_y = row_line(0)
+        name_lum = 0
+        dim_after = None
+        last_bright = -1
+        for x in range(PLATE_X + 8, PLATE_COLUMN + 40):
+            value = pixel(image, x, name_y)
             if value == PLATE:
                 continue
-            seen = True
-            if brightness(value) >= name_lum:
-                raise fx.ScenarioError("the second line at (%d, %d) is %r, as "
-                                       "bright as the name %d"
-                                       % (x, top + line // 2, value, name_lum))
-            if brightness(value) < name_lum - 30:
-                dimmer = True
-        if not seen:
-            raise fx.ScenarioError("the second line is not drawn")
-        if not dimmer:
-            raise fx.ScenarioError("the second line is the name's ink, not a "
-                                   "dimmer one")
+            if brightness(value) >= brightness(PLATE) + 60:
+                name_lum = max(name_lum, brightness(value))
+                last_bright = x
+        if name_lum == 0:
+            raise fx.ScenarioError("the name is not drawn: no ink on its line")
+        for x in range(last_bright + 1, PLATE_COLUMN + 40):
+            value = pixel(image, x, name_y)
+            if value == PLATE:
+                continue
+            if brightness(value) <= name_lum - 30:
+                dim_after = x
+                break
+        if dim_after is None:
+            raise fx.ScenarioError("the kind is not drawn after the name: no "
+                                   "dim ink to the right of the name's line")
 
-        # A press on the second line's half of the first row picks the first
-        # row: with one line per row it would be the second one, which starts
-        # the other program
-        compositor.ok("key escape")
-        compositor.ok("key super+d")
-        compositor.ok("pointer_press %d %d left" % (PLATE_X + 20,
-                                                    top + line // 2))
+        # A press runs the row the pointer is on, which is the second one now
+        compositor.ok("pointer_press %d %d left" % (PLATE_X + 100, row_line(1)))
         frame = compositor.dump("-")
         if plate_span(frame) is not None:
             raise fx.ScenarioError("the press did not run a row and put the "
                                    "plate away")
-        # The press is on the second line of the first row, so it is that row:
-        # `Firefox` is 60x60 red and `Kitty` 200x200 blue, and the corner of the
-        # screen is only blue when the wrong one started
         timeout = time.monotonic() + 10
+        blue = red = False
         while time.monotonic() < timeout:
             frame = compositor.dump("-")
-            red = any(pixel(frame, x, y) == RED
-                      for x in range(0, WIDTH, 5) for y in range(0, HEIGHT, 5))
             blue = any(pixel(frame, x, y) == BLUE
                        for x in range(0, WIDTH, 5) for y in range(0, HEIGHT, 5))
-            if red or blue:
+            red = any(pixel(frame, x, y) == RED
+                      for x in range(0, WIDTH, 5) for y in range(0, HEIGHT, 5))
+            if blue or red:
                 break
             time.sleep(0.05)
-        if not red:
-            raise fx.ScenarioError("the press on the first row started the "
-                                   "other entry: no red window")
-        if blue:
-            raise fx.ScenarioError("the press on the first row started the "
-                                   "second entry")
+        if not blue:
+            raise fx.ScenarioError("the press under the pointer did not start "
+                                   "the row it was on: no blue window")
+        if red:
+            raise fx.ScenarioError("the press started the first row, not the "
+                                   "one under the pointer")
 
-    print("menu_subtext: a row with a `GenericName` is two lines, the second one "
-          "dimmed, and the press counts both")
+    print("menu_subtext: a row is one line, the `GenericName` follows the name on "
+          "it in a dimmer ink, and the pointer takes the band with it")
     return 0
 
 

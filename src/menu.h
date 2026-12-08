@@ -50,6 +50,12 @@ void menu_type(struct wm *wm, const char *text);
 bool menu_key(struct wm *wm, struct wlr_keyboard *keyboard, uint32_t keycode,
 		bool pressed);
 
+/* The pointer moved to layout coordinates, while the menu may be up: the row
+ * under it becomes the chosen one, so the band the keyboard moves is the band the
+ * pointer moves too, and a plate opened by a click already shows the row the click
+ * landed on. True when the chosen row changed (and the plate was drawn again) */
+bool menu_hover(struct wm *wm, double x, double y);
+
 /* A left press at layout coordinates, while the menu may be up: true when the
  * press was the menu's. Inside it picks the row under the pointer, outside it
  * takes the plate down — and either way the press is not passed on */

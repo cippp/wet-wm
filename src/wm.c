@@ -199,6 +199,9 @@ void process_cursor_motion_at(struct wm *wm, double lx, double ly,
 	// The infobar's cells say the application and not the window: a pointer
 	// that rests on one asks for the whole title
 	infobar_hover(wm, lx, ly);
+	// A menu over the screen takes the pointer the way it takes the presses: the
+	// row under it is the row a press would run, so it is the row with the band
+	menu_hover(wm, lx, ly);
 	// Sloppy focus: the window under the pointer takes the keyboard without a
 	// click, and without coming to the top. What is not a window keeps its own
 	// answer: a menu or a panel gives the keys nowhere else (`focus_layer`), the

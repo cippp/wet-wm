@@ -6,7 +6,9 @@
  * A plate of the WM's own and not a client, the calendar's sibling: no surface,
  * no rule, no seat. It is above everything while it is open, it takes every key
  * (that is the whole of what opening a menu means), and a press outside it puts
- * it away. What it draws is `lib/menu`'s order over `lib/desktop`'s entries and
+ * it away. The pointer is not the pointer of a surface either: a motion over the
+ * plate is read against the rows the plate draws, and the row under it is the row
+ * with the band — the same one the arrow keys make, and the one a press runs. What it draws is `lib/menu`'s order over `lib/desktop`'s entries and
  * `text`'s lines, so the parts that can be wrong on their own have their own
  * tests.
  *
@@ -56,13 +58,7 @@ static int menu_line(const struct wm *wm) {
 	return text_height(text_font(wm->config.font));
 }
 
-/* A row is one line, or two when the menu holds an entry with a `GenericName`:
- * the rows are all the same height, because the scroll and the press read that
- * height for every row, and a list of mixed heights is a list where the row under
- * the pointer is not the row that gets picked. One entry with a second line is
- * enough — a launcher whose rows change height as the field narrows is a launcher
- * whose list jumps under the typing */
-/* A row's first line: the text's line, or the picture when the file asks for one
+/* A row's line: the text's line, or the picture when the file asks for one
  * taller than the text (`menu_icon`). Everything a row is measured with goes
  * through here, so a picture is never taller than the line it is drawn on — which
  * is what a path `Icon=` at 96 px used to be, over the row above and the row
@@ -75,19 +71,16 @@ static int menu_row_line(const struct wm *wm) {
 	return line;
 }
 
-/* A row is one line, or two when the menu holds an entry with a `GenericName`:
- * the rows are all the same height, because the scroll and the press read that
- * height for every row, and a list of mixed heights is a list where the row under
- * the pointer is not the row that gets picked. One entry with a second line is
- * enough — a launcher whose rows change height as the field narrows is a launcher
- * whose list jumps under the typing */
+/* A row is one line, always: every row is the same height, because the scroll and
+ * the press read that height for every row, and the entry's kind (`GenericName`,
+ * `Web Browser`) is written after its name on that same line. It used to be a
+ * second line, and half the desktop's entries have no kind to put there: the rows
+ * that had one were two lines and the rows around them carried an empty line, so
+ * the list read as two lists that happened to be interleaved */
 static int menu_row_height(const struct wm *wm) {
 	int line = menu_row_line(wm);
 	if (line <= 0) {
 		return 0;
-	}
-	if (wm->menu.lines > 1) {
-		return line + menu_line(wm) + MENU_ROW_GAP;
 	}
 	return line + MENU_ROW_GAP;
 }
@@ -266,9 +259,11 @@ static struct wlr_buffer *menu_row_icon(struct wm *wm, int index) {
 	return menu->icon[index];
 }
 
-/* A row: the entry's picture and its name on one line, and the entry's generic
- * name under it in a dimmer ink when the row has two lines. The line is the row,
- * so a row with no picture is a name at the same place as the ones with */
+/* A row: the entry's picture, its name, and the entry's kind after the name in a
+ * dimmer ink — all on one line, because a kind is a thing the row says about
+ * itself and not a thing of its own. The line is the row, so a row with no
+ * picture is a name at the same place as the ones with, and a row whose entry
+ * has no kind is a name and nothing after it, which is not a gap */
 static struct wlr_scene_buffer *menu_row(struct wm *wm,
 		struct wlr_scene_tree *tree, int index, uint32_t color, int x, int y,
 		int width) {
@@ -293,9 +288,16 @@ static struct wlr_scene_buffer *menu_row(struct wm *wm,
 	}
 	struct wlr_scene_buffer *node = menu_text(wm, tree, entry->name, color,
 		x + lead, y + (row_line - line) / 2, width - lead);
-	if (wm->menu.lines > 1 && entry->generic[0] != '\0') {
-		menu_text(wm, tree, entry->generic, menu_dim_ink(wm), x,
-			y + row_line, width);
+	// The kind, after the name and on its line: the name's own width is what is
+	// left of the row, and a kind too long for that is cut by the same width the
+	// name is
+	if (entry->generic[0] != '\0' && node != NULL) {
+		int after = x + lead + (int)node->buffer->width + MENU_ICON_GAP;
+		int room = width - (after - x);
+		if (room > 0) {
+			menu_text(wm, tree, entry->generic, menu_dim_ink(wm), after,
+				y + (row_line - line) / 2, room);
+		}
 	}
 	return node;
 }
@@ -666,7 +668,6 @@ void menu_close(struct wm *wm) {
 	menu->top = 0;
 	menu->typed[0] = '\0';
 	menu->len = 0;
-	menu->lines = 1;
 }
 
 /* The entries, read now: `lib/desktop` walks the data directories and the
@@ -682,13 +683,6 @@ static bool menu_entries(struct wm *wm) {
 		return false;
 	}
 	menu->all_count = desktop_scan(menu->all, DESKTOP_ENTRIES);
-	menu->lines = 1;
-	for (int i = 0; i < menu->all_count; i++) {
-		if (menu->all[i].generic[0] != '\0') {
-			menu->lines = 2;
-			break;
-		}
-	}
 	if (menu->all_count == 0) {
 		wlr_log(WLR_ERROR, "wet: the menu has no entries to show");
 		return false;
@@ -762,6 +756,9 @@ void menu_open(struct wm *wm) {
 	menu->chosen = 0;
 	menu->top = 0;
 	menu_render(wm);
+	// A plate opened by a click has the pointer over it: the row under it is the
+	// one the band starts on, which is also the row a press would run
+	menu_hover(wm, wm->pointer_x, wm->pointer_y);
 	menu_blink_arm(wm);
 	wlr_log(WLR_INFO, "wet: the menu is open with %d entries",
 		menu->all_count);
@@ -906,6 +903,40 @@ bool menu_key(struct wm *wm, struct wlr_keyboard *keyboard, uint32_t keycode,
 	}
 	text[length] = '\0';
 	menu_type(wm, text);
+	return true;
+}
+
+bool menu_hover(struct wm *wm, double x, double y) {
+	struct menu *menu = &wm->menu;
+	if (!menu->open || menu->tree == NULL) {
+		return false;
+	}
+	int line = menu_line(wm);
+	int row_height = menu_row_height(wm);
+	if (line <= 0 || row_height <= 0) {
+		return false;
+	}
+	// The plate as it is drawn: `menu->box` is where the slide has it, which is
+	// the same box the press test reads
+	double left = menu->box.x + MENU_PAD;
+	double right = menu->box.x + menu->box.width - MENU_PAD;
+	double first = menu->box.y + MENU_PAD + line + MENU_GAP;
+	if (x < left || x >= right || y < first) {
+		return false;
+	}
+	int slot = (int)((y - first) / row_height);
+	if (slot < 0 || slot >= menu_rows_shown(wm)) {
+		return false;
+	}
+	int index = menu->top + slot;
+	if (index >= menu->count || index == menu->chosen) {
+		return false;
+	}
+	// The band is the chosen row, so a hover is the same thing the arrow keys
+	// do: the plate is drawn again, and the press a hover was followed by is the
+	// row the band is on
+	menu->chosen = index;
+	menu_render(wm);
 	return true;
 }
 

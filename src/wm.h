@@ -1064,10 +1064,6 @@ struct wm {
 		struct wlr_scene_rect *cursor;
 		int64_t cursor_since;
 		struct wl_event_source *blink;
-		// How many lines a row has: two when any entry the menu holds has a
-		// `GenericName`, and one otherwise. Read when the entries are, because
-		// the height is the same for every row
-		int lines;
 	} menu;
 	// The WM's own message on screen: a plate of ours with the text in it, above
 	// everything, for `notify_timeout` ms. One at a time
