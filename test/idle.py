@@ -18,6 +18,14 @@ mostly runs that loop by hand, with the test client as the daemon:
 * and the dot's colour is the switch's state and nothing else, so the two reads
   (lit while on, dim after) are what a person sees.
 
+The second half is the log, which is the only thing that answers "why did my
+screen not go out": a client that inhibits (a player, a browser tab) is *quiet by
+design*, so a session that stays awake over a film is the code working; what a
+person needs is the name of the window that did it. `idle_dpms` is short here and
+the client is named `film`: the line must name it, the screens must stay on while
+it is drawn, and they must go out once it is on another workspace, where an
+inhibitor counts for nothing.
+
 Mutations that caught bugs while this was written: `notify_activity()` missing
 from the input paths (the clock never restarts, and `resumed` never arrives), and
 `set_inhibited()` never called (the switch moves and the client still hears
@@ -52,6 +60,7 @@ PLATE = (29, 32, 33)
 
 TIMEOUT = 300
 INHIBIT = 1500
+DPMS = 500
 
 CONFIG = """\
 layout = float
@@ -60,6 +69,18 @@ idle_inhibit = %d
 background = #000000
 animations = 0
 """ % INHIBIT
+
+# The panels, and nothing else: no switch, no notification, so the only thing
+# that can keep this session awake is the client
+DPMS_CONFIG = """\
+layout = float
+infobar = bottom
+idle_dpms = %d
+background = #000000
+animations = 0
+""" % DPMS
+
+DARK = "wet: idle: the screens are dark"
 
 IDLE_DOT_X = ((WIDTH - (DOTS + BADGE + BADGE + 2 * PADDING)) // 2 + PADDING
               + DOTS + ICON // 2 + DOT + ICON // 2 + DOT // 2)
@@ -170,8 +191,78 @@ def main():
             raise fx.ScenarioError("the idle dot is %s after the timeout, "
                                    "not dim" % (colour,))
 
+    # The other half: a client's inhibitor, named in the log, and the panels that
+    # come back on their own once it is nobody's on screen
+    path = os.path.join(directory, "dpms")
+    with open(path, "w") as file:
+        file.write(DPMS_CONFIG)
+    os.environ["WET_CONFIG"] = path
+
+    named = ("wet: idle: the timer restarts, the idle inhibitor of film keeps "
+             "the session awake")
+
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.spawn_client("%s --size 200x150 --color ff0000 --app-id film "
+                                "--idle-inhibit" % CLIENT, control=True)
+        compositor.ok("wait_mapped 1")
+
+        # The line names the window: "somebody asked for quiet" is not an answer
+        wait_for_log(compositor, named)
+
+        # ...and the screens stay on over it, per the timeout and one more
+        time.sleep((DPMS / 1000.0) * 2.5)
+        if DARK in log_text(compositor):
+            raise fx.ScenarioError("the screens went dark while a client held an "
+                                   "idle inhibitor: %s"
+                                   % compositor.log_tail())
+
+        # A window on another workspace is not on screen, and an inhibitor on a
+        # surface nobody is looking at is nobody's: the panels go out on their
+        # own, without anybody touching anything
+        compositor.ok("workspace 2")
+        wait_for_log(compositor, DARK, timeout=DPMS / 1000.0 * 6)
+
+    # And the panels are every output there is: a second screen that stays lit
+    # over a session the first one put out is the one an owner notices
+    def states(compositor):
+        answers = {}
+        for line in compositor.ok("outputs"):
+            if line.startswith("output "):
+                words = line.split()
+                answers[words[1]] = words[-1]
+        return answers
+
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("add_output 640 480")
+        compositor.ok("spawn_client %s --size 200x150 --color ff0000" % CLIENT)
+        compositor.ok("wait_mapped 1")
+
+        before = states(compositor)
+        if len(before) != 2 or set(before.values()) != {"enabled"}:
+            raise fx.ScenarioError("the two outputs are not both on: %r"
+                                   % (before,))
+
+        time.sleep((DPMS / 1000.0) * 2.5)
+        dark = states(compositor)
+        if set(dark.values()) != {"disabled"}:
+            raise fx.ScenarioError("one of the screens stayed on over the "
+                                   "timeout: %r" % (dark,))
+
+        compositor.ok("pointer_press 100 100 left")
+        compositor.ok("pointer_release left")
+        deadline = time.monotonic() + 5
+        back = states(compositor)
+        while time.monotonic() < deadline and set(back.values()) != {"enabled"}:
+            time.sleep(0.05)
+            back = states(compositor)
+        if set(back.values()) != {"enabled"}:
+            raise fx.ScenarioError("a press did not bring both screens back: "
+                                   "%r" % (back,))
+
     print("idle: the session's clock runs, input resets it, and the bar's dot "
-          "keeps it quiet until the timeout")
+          "keeps it quiet until the timeout; a client's inhibitor is named in "
+          "the log and stops counting when its window leaves the screen; and "
+          "two outputs go out and come back together")
 
 
 main()

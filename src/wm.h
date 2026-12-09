@@ -740,6 +740,10 @@ struct wm {
 	// out because one of them fired
 	struct wl_list idle_timers; // idle_timer.link
 	bool idle_dark;
+	// Which answer last kept the timers quiet, as a line for the log: an
+	// empty string when none did. A clock that fires every five minutes over
+	// the same film says nothing new, so it is logged when it *changes*
+	char idle_quiet[96];
 	struct clipboard clipboard;
 	struct activation activation;
 	struct cursor_shape cursor_shape;

@@ -93,11 +93,29 @@ static int handle_idle_expiry(void *data) {
 	return 0;
 }
 
+/* A window's name for the log: the app_id, or what is there to say when a client
+ * gives none (an X11 window with no class, a surface of nobody's) */
+static const char *idle_window_name(struct client *client) {
+	const char *name = client_app_id(client);
+	return name != NULL && name[0] != '\0' ? name : "(no app_id)";
+}
+
+/* The name a line for the log says: `who` may be NULL when the caller wants only
+ * the answer and not the sentence */
+static void idle_say(char *who, size_t length, const char *text) {
+	if (who != NULL) {
+		snprintf(who, length, "%s", text);
+	}
+}
+
 /* Whether a surface an inhibitor was made on is on screen: its window is mapped,
  * on the workspace on screen and not minimized, or it is a panel that is mapped.
- * A surface from another client's tree (a popup's, say) is found by its root. */
+ * A surface from another client's tree (a popup's, say) is found by its root.
+ * When `who` is given it is handed the window's name, because a log that says "a
+ * client holds an inhibitor" is a log that names none of the windows it could
+ * be. */
 static bool inhibitor_surface_visible(struct wm *wm,
-		struct wlr_surface *surface) {
+		struct wlr_surface *surface, char *who, size_t length) {
 	if (surface == NULL) {
 		return false;
 	}
@@ -112,6 +130,7 @@ static bool inhibitor_surface_visible(struct wm *wm,
 		struct client *client;
 		wl_list_for_each(client, &wm->clients, link) {
 			if (client->toplevel == xdg->toplevel) {
+				idle_say(who, length, idle_window_name(client));
 				return client_visible(wm, client);
 			}
 		}
@@ -124,6 +143,7 @@ static bool inhibitor_surface_visible(struct wm *wm,
 		struct layer_surface *known;
 		wl_list_for_each(known, &wm->layer_surfaces, link) {
 			if (known->layer_surface == layer) {
+				idle_say(who, length, "a panel");
 				return known->mapped;
 			}
 		}
@@ -138,6 +158,7 @@ static bool inhibitor_surface_visible(struct wm *wm,
 		struct client *client;
 		wl_list_for_each(client, &wm->clients, link) {
 			if (client->x11 == x11) {
+				idle_say(who, length, idle_window_name(client));
 				return client_visible(wm, client);
 			}
 		}
@@ -146,11 +167,11 @@ static bool inhibitor_surface_visible(struct wm *wm,
 	return false;
 }
 
-static bool idle_inhibitor_visible(struct wm *wm) {
+static bool idle_inhibitor_visible(struct wm *wm, char *who, size_t length) {
 	struct idle_inhibitor *watch;
 	wl_list_for_each(watch, &wm->idle_inhibitors, link) {
 		if (inhibitor_surface_visible(wm,
-				watch->inhibitor->surface)) {
+				watch->inhibitor->surface, who, length)) {
 			return true;
 		}
 	}
@@ -211,18 +232,43 @@ static bool rule_inhibits(struct wm *wm, struct client *client) {
  * something, which is what a film is even when its client never asked), or a
  * rule that says so for an app. The rules are OR-ed and not "the last one
  * wins" like `float` and `workspace`: this is a question with more than one
- * answer that can be true at once. */
-static bool idle_quiet(struct wm *wm) {
-	if (wm->idle_inhibited || idle_inhibitor_visible(wm)) {
+ * answer that can be true at once.
+ *
+ * `why`, when it is given, comes back as the answer the first true one is — the
+ * line the log gets. A screen that would not go out is the report this exists
+ * for, and the reader needs to know which of the four said so and which window
+ * said it: the switch is the person's own, a fullscreen is what a film looks
+ * like, and only the client's inhibitor is the one worth acting on. */
+static bool idle_quiet(struct wm *wm, char *why, size_t length) {
+	if (why != NULL) {
+		why[0] = '\0';
+	}
+	char who[64] = "";
+	if (wm->idle_inhibited) {
+		idle_say(why, length, "the inhibitor switch");
+		return true;
+	}
+	if (idle_inhibitor_visible(wm, who, sizeof(who))) {
+		if (why != NULL) {
+			snprintf(why, length, "the idle inhibitor of %s", who);
+		}
 		return true;
 	}
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
 		if (client->state == WINDOW_FULLSCREEN
 				&& client_visible(wm, client)) {
+			if (why != NULL) {
+				snprintf(why, length, "the fullscreen window %s",
+					idle_window_name(client));
+			}
 			return true;
 		}
 		if (rule_inhibits(wm, client)) {
+			if (why != NULL) {
+				snprintf(why, length, "an inhibit_idle rule for %s",
+					idle_window_name(client));
+			}
 			return true;
 		}
 	}
@@ -238,7 +284,8 @@ void idle_sync(struct wm *wm) {
 	if (wm->idle_notifier == NULL) {
 		return;
 	}
-	wlr_idle_notifier_v1_set_inhibited(wm->idle_notifier, idle_quiet(wm));
+	wlr_idle_notifier_v1_set_inhibited(wm->idle_notifier,
+		idle_quiet(wm, NULL, 0));
 }
 
 /* The panels out, or back. A screen the file switched off (`monitor ... off`)
@@ -304,10 +351,22 @@ static int idle_timer_expire(void *data) {
 	// the moment the inhibitor does, which is what makes a video that ends
 	// leave the screens on until the person has been away for the whole
 	// timeout
-	if (idle_quiet(wm)) {
+	char why[96] = "";
+	if (idle_quiet(wm, why, sizeof(why))) {
+		// The answer is logged when it *changes*: a clock that fires every five
+		// minutes over the same film has nothing new to say, and a log full of
+		// the same line is a log nobody reads
+		if (strcmp(why, wm->idle_quiet) != 0) {
+			snprintf(wm->idle_quiet, sizeof(wm->idle_quiet), "%s", why);
+			wlr_log(WLR_INFO, "wet: idle: the timer restarts, %s keeps the "
+				"session awake", why);
+		}
 		wl_event_source_timer_update(timer->source, timer->timeout);
 		return 0;
 	}
+	// Nothing is quiet any more, so the line that said what was is a lie from
+	// here on
+	wm->idle_quiet[0] = '\0';
 	if (timer->dpms) {
 		idle_dpms_set(wm, true);
 		return 0;
