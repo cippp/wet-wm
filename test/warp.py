@@ -64,8 +64,17 @@ animations = 0
 
 WOBBLY = BASE + "warp = %d\n" % AMPLITUDE
 STILL = BASE + "warp = 0\n"
-# The wobble with a shadow, which is the one decoration it cannot carry
-SHADOWED = BASE.replace("shadow = 0", "shadow = 12") + "warp = %d\n" % AMPLITUDE
+# The wobble with a shadow. Its colour is black here, not the default blue: the
+# window is blue, and the shadow has to be told apart from it
+SHADOWED = (BASE.replace("shadow = 0", "shadow = 12")
+            # A lone window in the float layout is the desktop, and the desktop
+            # casts no shadow: the frame is asked for, and so is the shadow on a
+            # tiled window (which is what `shadow_tiled` is for)
+            .replace("layout = float", "layout = float\nsmart_border = 0\n"
+                     "shadow_tiled = 1")
+            .replace("background = #00ff00", "background = #00ff00\n"
+                     "shadow_color = #000000\nshadow_focus_color = #000000")
+            + "warp = %d\n" % AMPLITUDE)
 # The wobble with the window's own frame and bar, which are rects drawn through
 # the same model: they sit outside the model's box and are read through it
 DECORATED = (BASE.replace("border = 0", "border = 6")
@@ -283,6 +292,72 @@ def rebuilt(compositor):
                                "release: %r, then %r" % (settled, box_after))
 
 
+def shadow(frame):
+    """The box of the shadow on a frame: (x, y, w, h, count).
+
+    The shadow is the only thing this run draws besides the window (border 0,
+    no bar, no ring): every pixel that is neither the green background nor the
+    window's blue is shadow, dimmed where its Gaussian thins out."""
+    left, right, top, bottom, count = WIDTH, -1, HEIGHT, -1, 0
+    for y in range(HEIGHT):
+        for x in range(WIDTH):
+            px = pixel(frame, x, y)
+            if px == (0, 255, 0) or px == BLUE:
+                continue
+            left = min(left, x)
+            right = max(right, x)
+            top = min(top, y)
+            bottom = max(bottom, y)
+            count += 1
+    if right < left or bottom < top:
+        return None
+    return left, top, right - left + 1, bottom - top + 1, count
+
+
+def shadowed(compositor):
+    """The shadow is cast by the shape the window is drawn as.
+
+    It used to be painted away for the length of the wobble — a shader over its
+    box cannot follow a window that has left it — which is what a shadow that
+    disappears at the first frame of a drag looks like. It is drawn through the
+    window's own mesh now, so it is still there mid-drag and it has moved with
+    the window instead of staying under the box it left"""
+    box = open_window(compositor)
+    at_rest = shadow(compositor.dump("-"))
+    if at_rest is None or at_rest[4] < 100:
+        raise fx.ScenarioError("the window casts no shadow at rest: %r"
+                               % (at_rest,))
+    print("warp: at rest the shadow is %r over the %r box" % (at_rest, box))
+
+    drag(compositor, box)
+    drawn = blue_box(compositor.dump("-"))
+    if drawn is None:
+        raise fx.ScenarioError("the dragged window is not drawn")
+    frame = compositor.dump("-")
+    mid = shadow(frame)
+    if mid is None or mid[4] < 100:
+        raise fx.ScenarioError("the shadow is not drawn mid-drag: %r" % (mid,))
+    print("warp: mid-drag the shadow is %r over the shape %r" % (mid, drawn))
+
+    # The window went 100 px right and down, and the shadow with it: a shadow
+    # left on the box the window used to have would still start near that box's
+    # left edge, less the spread of its falloff
+    if mid[0] < box[0] + 40:
+        raise fx.ScenarioError(
+            "the shadow stayed where the box was: it starts at %d, the box was "
+            "at %d" % (mid[0], box[0]))
+    if mid[0] > drawn[0]:
+        raise fx.ScenarioError(
+            "the shadow is inside the window: it starts at %d, the shape at %d"
+            % (mid[0], drawn[0]))
+    # ...and it bends with it: the shape trails up and left of its box, and a
+    # shadow drawn as a rigid ring around that box would not reach as far
+    if mid[1] > drawn[1]:
+        raise fx.ScenarioError(
+            "the shadow is a ring around the box, not the shape: it starts at "
+            "%d, the shape at %d" % (mid[1], drawn[1]))
+
+
 def still(compositor):
     box = open_window(compositor)
     drag(compositor, box)
@@ -322,6 +397,10 @@ def main():
     if run(WOBBLY, wobbles, renderer="vulkan") != 0:
         return 1
     if run(DECORATED, decorated) != 0:
+        return 1
+    if run(SHADOWED, shadowed) != 0:
+        return 1
+    if run(SHADOWED, shadowed, renderer="vulkan") != 0:
         return 1
     if run(SHADOWED, rebuilt) != 0:
         return 1
