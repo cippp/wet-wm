@@ -24,9 +24,15 @@ What the scenario asserts:
 * the kind is drawn on the name's line, to the right of the name, in a dimmer ink;
 * moving the pointer takes the band to the row under it, and a press runs that row.
 
+The kind is read inside the plate's own right edge, on the row the band is *not*
+on: an earlier version of this scenario scanned past the edge, where the background
+is darker than the kind, and passed on a kind that was not drawn at all — a test
+that read the wallpaper as ink.
+
 Mutations caught: the second line put back under the name (the plate is a line per
 row too tall, and the kind is not on the name's line); the kind drawn in the name's
-ink (no dim run); the pointer not read at all (the band stays on the first row).
+ink (no dim run); the kind not drawn at all (no ink to the right of the name inside
+the plate); the pointer not read at all (the band stays on the first row).
 
 """
 
@@ -98,6 +104,14 @@ def brightness(value):
     return value[0] + value[1] + value[2]
 
 
+def plate_columns(frame, y):
+    """The plate's own left and right edge on the line `y`."""
+    xs = [x for x in range(WIDTH) if pixel(frame, x, y) == PLATE]
+    if not xs:
+        return None
+    return min(xs), max(xs)
+
+
 def main():
     directory = tempfile.mkdtemp()
     write_entries(directory)
@@ -163,30 +177,52 @@ def main():
 
         # The kind, on the name's line and after it: an antialiased line is every
         # mix of its ink and the plate, so the two runs are read by brightness —
-        # the name's ink first, and a dimmer one to its right
+        # the name's ink first, and a dimmer one to its right. The band is on the
+        # second row now, so the first row is the plain plate and the run read here
+        # is the kind's own (a read that took the background outside the plate for
+        # ink would pass with no kind drawn at all, which is what the kind did)
         name_y = row_line(0)
+        columns = plate_columns(image, name_y)
+        if columns is None:
+            raise fx.ScenarioError("the first row is not the plate")
+        left, right = columns
         name_lum = 0
-        dim_after = None
-        last_bright = -1
-        for x in range(PLATE_X + 8, PLATE_COLUMN + 40):
+        for x in range(left + 8, right + 1):
             value = pixel(image, x, name_y)
-            if value == PLATE:
-                continue
-            if brightness(value) >= brightness(PLATE) + 60:
+            if value != PLATE:
                 name_lum = max(name_lum, brightness(value))
-                last_bright = x
         if name_lum == 0:
             raise fx.ScenarioError("the name is not drawn: no ink on its line")
-        for x in range(last_bright + 1, PLATE_COLUMN + 40):
+        # The name's own ink, and the kind's: the name is the brightest thing on
+        # the line, and the kind is the ink mixed with the plate — well below the
+        # name and well above the plate it is drawn on. Counting the pixels and
+        # reading where they are is what tells the two runs apart: a kind drawn
+        # in the name's own ink would be name ink here, and a kind drawn with no
+        # alpha at all would be no ink (which is what it was)
+        last_name = -1
+        dim = []
+        for x in range(left + 8, right + 1):
             value = pixel(image, x, name_y)
             if value == PLATE:
                 continue
-            if brightness(value) <= name_lum - 30:
-                dim_after = x
-                break
-        if dim_after is None:
-            raise fx.ScenarioError("the kind is not drawn after the name: no "
-                                   "dim ink to the right of the name's line")
+            lum = brightness(value)
+            if lum >= name_lum - 100:
+                last_name = x
+            elif lum > brightness(PLATE) + 10:
+                dim.append(x)
+        # The name's own last columns are its antialiasing, which is every mix
+        # of its ink and the plate: the kind is read past them, as a run of its
+        # own to the right
+        after = [x for x in dim if x > last_name + 3]
+        if len(after) < 20:
+            raise fx.ScenarioError("the kind is not drawn after the name: %d "
+                                   "pixels of dim ink to the right of the "
+                                   "name's line (name ends at %d)"
+                                   % (len(after), last_name))
+        if after[-1] - after[0] < 30:
+            raise fx.ScenarioError("the dim ink after the name is %d px wide: "
+                                   "a fringe, not a kind"
+                                   % (after[-1] - after[0]))
 
         # A press runs the row the pointer is on, which is the second one now
         compositor.ok("pointer_press %d %d left" % (PLATE_X + 100, row_line(1)))
