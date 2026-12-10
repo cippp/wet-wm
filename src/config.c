@@ -278,15 +278,18 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// reorders a tile, the right one moves the split), and `drag_float_mod` the
 	// floating window's (move, resize, and a tile taken out of the layout). No
 	// line for the second is `mod` and Shift, which is the pair that keeps them
-	// apart wherever `mod` moves to. A chord that *contains* `mod` says the two
-	// are one gesture, and then no drag ever reorders: the lines are read as
+	// apart wherever `mod` moves to. `drag_float_mod` is a chord of its own: it
+	// holding *more* keys than `mod` is what keeps them apart (`mod` alone is
+	// still the layout's), while a chord `mod` already holds says the two are
+	// one gesture — `drag_float_mod = super` with `mod = super` holds on any
+	// press `mod` makes — and then no drag ever reorders: the lines are read as
 	// written and the log says so
 	wm->drag_float_mod = config->drag_float_mod != 0
 		? config->drag_float_mod
 		: (wm->mod_key | WLR_MODIFIER_SHIFT);
-	if ((wm->drag_float_mod & wm->mod_key) == wm->mod_key) {
-		wlr_log(WLR_INFO, "wet: drag_float_mod has every key of mod in it, "
-			"so a drag with it held is the float one and none reorders");
+	if ((wm->drag_float_mod & wm->mod_key) == wm->drag_float_mod) {
+		wlr_log(WLR_INFO, "wet: drag_float_mod is held by mod alone, "
+			"so a drag with mod is the float one and none reorders");
 	}
 	for (int i = 0; i < wm->binding_count; i++) {
 		if (!wm->bindings[i].from_file) {

@@ -36,12 +36,19 @@ neither the bar `titlebar = float` gives one nor a float's shadow while
 nothing else on the frame has — the bar's fill, and a magenta shadow over the
 blue tile.
 
+The last run is the two chords as lines: the default file (`mod` and Shift) is two
+gestures and the log says nothing about it, while `drag_float_mod = super` with
+`mod = super` is one — every press `mod` makes holds the float's chord too — and
+then the log names it and the press floats the window instead of reordering.
+
 Mutations caught: the release that never puts `floating` back (the window stays a
 float and the state says so), the insertion index always the head (the master
 column keeps its window and the pixels do not move), `grid`'s right button
 falling through to the float drag, and the decorations asking `floating`
 where the lift is that flag without being a float (a bar on the press, a shadow
-around it).
+around it), and the one-gesture warning asked of the wrong side of the two
+chords — `mod` holding `drag_float_mod` is the default's shape, and the warning
+would then be printed at every startup.
 """
 
 import os
@@ -107,6 +114,14 @@ def expect_tiled(compositor, count, what):
     got = tiled(compositor)
     if sorted(got) != sorted("client %d tile" % i for i in range(1, count + 1)):
         raise fx.ScenarioError("%s: %r" % (what, got))
+
+
+def drag_mod_warnings(compositor):
+    """The log's lines about the two chords, which a file should have none of
+    while they are two."""
+    with open(compositor.log_path, "r", errors="replace") as log:
+        return [line for line in log.read().splitlines()
+                if "drag_float_mod" in line]
 
 
 def colors(compositor, probes):
@@ -314,10 +329,46 @@ def main():
         compositor.ok("settle")
         expect_tiled(compositor, 3, "the tiles after the reorder")
 
+    # 7. The two chords as lines: `mod` and Shift is *more* keys than `mod`, and
+    # a press `mod` alone makes does not hold it — the file has two gestures and
+    # the log says nothing. `drag_float_mod = super` with `mod = super` is a
+    # chord `mod` already holds: one gesture, the log names it, and the press
+    # that would reorder floats the window
+    write_config(CONFIG)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        lines = drag_mod_warnings(compositor)
+        if lines:
+            raise fx.ScenarioError("the default chords are two, and the log "
+                                   "called them one: %r" % (lines,))
+
+    write_config(CONFIG + "drag_float_mod = super\n")
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        lines = drag_mod_warnings(compositor)
+        if len(lines) != 1:
+            raise fx.ScenarioError("`drag_float_mod = super` under `mod = "
+                                   "super` is one gesture, and the log has "
+                                   "%d line(s): %r" % (len(lines), lines))
+        for color in ("ff0000", "0000ff"):
+            compositor.spawn_client(
+                "%s --size 200x150 --color %s" % (CLIENT, color))
+            compositor.wait_mapped(len(tiled(compositor)) + 1)
+        compositor.ok("settle")
+        compositor.ok("pointer_press 200 300 left super")
+        compositor.ok("pointer_motion 400 400")
+        compositor.ok("pointer_release left")
+        compositor.ok("settle")
+        floats = [line for line in tiled(compositor) if line.endswith(" float")]
+        if len(floats) != 1:
+            raise fx.ScenarioError("one chord left %r, not one float"
+                                   % (tiled(compositor),))
+
     os.environ.pop("WET_CONFIG", None)
     print("drag_reorder: `mod` and the left button reorder the tiles, a drop on "
           "nothing goes to the end of the list, a grid has no split, the two "
-          "chords are two, and the lift has no bar and no shadow")
+          "chords are two while the log is quiet, and the lift has no bar and "
+          "no shadow")
     return 0
 
 
