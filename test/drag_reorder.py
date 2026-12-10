@@ -30,10 +30,18 @@ one place and it is taken. The third is `grid` and the right button: there is no
 split line in a grid, so the press does nothing at all — the window used to leave
 the layout on it, which is the surprise the whole item was about.
 
+The last two runs are what the lift is *not*: it is not a float, so it gets
+neither the bar `titlebar = float` gives one nor a float's shadow while
+`shadow_tiled = 0` says a tiled window has none. Both are read as a colour
+nothing else on the frame has — the bar's fill, and a magenta shadow over the
+blue tile.
+
 Mutations caught: the release that never puts `floating` back (the window stays a
 float and the state says so), the insertion index always the head (the master
-column keeps its window and the pixels do not move), and `grid`'s right button
-falling through to the float drag.
+column keeps its window and the pixels do not move), `grid`'s right button
+falling through to the float drag, and the decorations asking `floating`
+where the lift is that flag without being a float (a bar on the press, a shadow
+around it).
 """
 
 import os
@@ -267,10 +275,49 @@ def main():
         compositor.ok("settle")
         expect_tiled(compositor, 3, "the tiles after the reorder")
 
+    # 6. ...and no float's shadow either: `shadow_tiled = 0` is a window that
+    # has none, and the lift is still that window. The shadow's colour is a
+    # magenta nothing on this screen is, and the lifted window is dragged over
+    # the blue tile, so a shadow is the red channel of a pixel that reads pure
+    # blue with none — the same proof as the bar's, in the other decoration
+    write_config(CONFIG.replace("shadow = 0",
+                                "shadow = 12\nshadow_color = #ff00ff\n"
+                                "shadow_focus_color = #ff00ff\n"
+                                "shadow_tiled = 0\n"))
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("animation_clock 0")
+        for color in ("ff0000", "0000ff", "ffff00"):
+            compositor.spawn_client(
+                "%s --size 200x150 --color %s" % (CLIENT, color))
+            compositor.wait_mapped(len(tiled(compositor)) + 1)
+        compositor.ok("settle")
+
+        compositor.ok("pointer_press %d %d left super" % MASTER)
+        compositor.ok("pointer_motion %d %d" % STACK_BOTTOM)
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        # The master column is 440 px, so the drop at (620,450) puts the lifted
+        # window's left edge at 400: eight pixels outside it, over the blue
+        # tile the layout gave the window that took the master column
+        shadowed = [(x, y) for x in (394, 396, 398)
+                    for y in range(460, 600, 20)
+                    if pixel(frame, x, y)[0] > 20]
+        if shadowed:
+            raise fx.ScenarioError("the lifted tile drew a shadow: %r is %r"
+                                   % (shadowed[0], pixel(frame, *shadowed[0])))
+        lifted = [line for line in tiled(compositor) if line.endswith(" float")]
+        if len(lifted) != 1:
+            raise fx.ScenarioError("the lift mid-drag is %r, not one float"
+                                   % (tiled(compositor),))
+
+        compositor.ok("pointer_release left")
+        compositor.ok("settle")
+        expect_tiled(compositor, 3, "the tiles after the reorder")
+
     os.environ.pop("WET_CONFIG", None)
     print("drag_reorder: `mod` and the left button reorder the tiles, a drop on "
           "nothing goes to the end of the list, a grid has no split, the two "
-          "chords are two, and the lift has no bar")
+          "chords are two, and the lift has no bar and no shadow")
     return 0
 
 

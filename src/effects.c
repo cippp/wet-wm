@@ -241,6 +241,17 @@ void color_rgba(uint32_t color, float out[4]) {
 	out[3] = alpha;
 }
 
+/* Whether the window is a float as the decorations see it: the layout's reorder
+ * drag lifts a tiled window out for the length of the gesture and draws it like
+ * a float, but it is not one — the release puts it back into the tiling order.
+ * `shadow_tiled` is the line that decides whether it has a shadow, so a shadow
+ * that appeared on the press and left on the drop was the window changing
+ * places with itself. The bar asks the same question of `reordering` in
+ * client_titlebar() and answers it the same way. */
+static bool client_float_drawn(struct client *client) {
+	return client->floating && !client->reordering;
+}
+
 /* The shadow a window has: `shadow_color`, or `shadow_focus_color` while it is
  * the window in use. The focus moves often, so this is a setter on the node that
  * already exists rather than a rebuild. */
@@ -775,7 +786,7 @@ void client_apply_effects(struct client *client) {
 		}
 	}
 
-	bool shadowed = wm->shadow_tiled || client->floating;
+	bool shadowed = wm->shadow_tiled || client_float_drawn(client);
 	if (client->state == WINDOW_NORMAL && decorated && shadowed
 			&& wm->shadow_sigma > 0.0f) {
 		// The node is the window grown by one sigma on each side and moved in by
@@ -950,7 +961,7 @@ static struct frame_shape frame_shape_of(struct client *client) {
 	struct fx_corner_radii radii = client->state == WINDOW_NORMAL
 		&& decorated ? wm->corner_radii : (struct fx_corner_radii){0};
 	int border = client_border(client);
-	bool shadowed = wm->shadow_tiled || client->floating;
+	bool shadowed = wm->shadow_tiled || client_float_drawn(client);
 	return (struct frame_shape) {
 		.valid = true,
 		.border = border,
