@@ -16,6 +16,11 @@ corner, which a 40 px circle leaves outside its mask.
 The `squircle` line is not part of the check: the blur's mask takes the window's
 exponent along with its radii, so the two agree whatever the exponent is, and the
 difference would only show if they were told different shapes.
+
+Both renderers, because the rounded blur is the one path they build differently:
+on Vulkan the blurred image is drawn with the texture shader, whose last vec4 is
+a colour filter and not a rect's vignette — a zeroed filter multiplies the
+picture to black, so a Vulkan-only run is what the probe below fails on.
 """
 
 import os
@@ -58,14 +63,15 @@ def a_check(px):
     return px == GREEN or px == WHITE
 
 
-def main():
+def run(renderer):
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write(config())
     os.environ["WET_CONFIG"] = path
 
-    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"],
+                       renderer=renderer) as compositor:
         compositor.ok(CHECKER)
         compositor.ok("animation_clock 0")
         compositor.ok("spawn_client %s --size %dx%d --color 202020"
@@ -79,26 +85,33 @@ def main():
         dark = [(x, y) for y in range(0, HEIGHT, 2) for x in range(0, WIDTH, 2)
                 if pixel(frame, x, y) == (0x20, 0x20, 0x20)]
         if not dark:
-            raise fx.ScenarioError("no window in the frame")
+            raise fx.ScenarioError("no window in the frame (%s)" % renderer)
         x0 = min(x for x, _ in dark)
         y0 = min(y for _, y in dark)
 
         # Six pixels in from the corner: outside a 40 px circle, on the checker
         corner = pixel(frame, x0 + 6, y0 + 6)
         if not a_check(corner):
-            raise fx.ScenarioError("the blur is a square sheet: (%d,%d) is %r,"
-                                   " the blurred checker, not a check"
-                                   % (x0 + 6, y0 + 6, corner))
+            raise fx.ScenarioError("the blur is a square sheet on %s: (%d,%d) is"
+                                   " %r, the blurred checker, not a check"
+                                   % (renderer, x0 + 6, y0 + 6, corner))
 
         # ...and the mask is still there: the window's own arc is dark
         if pixel(frame, x0 + RADIUS // 2, y0 + RADIUS // 2) != (0x20, 0x20,
                                                                0x20):
-            raise fx.ScenarioError("the window's corner is not drawn: (%d,%d)"
-                                   " is %r" % (x0 + RADIUS // 2,
-                                               y0 + RADIUS // 2,
-                                               pixel(frame, x0 + RADIUS // 2,
-                                                     y0 + RADIUS // 2)))
+            raise fx.ScenarioError("the window's corner is not drawn on %s: "
+                                   "(%d,%d) is %r"
+                                   % (renderer, x0 + RADIUS // 2,
+                                      y0 + RADIUS // 2,
+                                      pixel(frame, x0 + RADIUS // 2,
+                                            y0 + RADIUS // 2)))
 
+
+def main():
+    run("gles2")
+    run("vulkan")
+    print("blur_corner: the blur under a rounded window is rounded too, on "
+          "both renderers")
     return 0
 
 
