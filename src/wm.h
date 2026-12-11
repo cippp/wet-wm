@@ -220,6 +220,10 @@ struct output {
 	// one again, and `last_failure` keeps the log to a line a second
 	struct wl_event_source *retry;
 	struct timespec last_failure;
+	// When the streak of failed commits began, so that one that lasts longer
+	// than a moment can be recovered by starting the output again (a page
+	// flip that never completed keeps the kernel answering EBUSY)
+	struct timespec failing_since;
 
 	struct wl_listener frame;
 	struct wl_listener commit;

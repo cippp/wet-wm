@@ -8,6 +8,8 @@
 #include "menu.h"
 #include "welcome.h"
 
+#include <stdint.h>
+#include <stdlib.h>
 #include <strings.h>
 
 // All three are used before they are defined: the destroy path asks how many
@@ -54,6 +56,69 @@ void perf_timer_release(struct wm *wm, struct perf_timer *slot) {
  * shape of the "the screen stopped, one key brings it back" freeze. So the frame
  * is asked for here, one refresh later, and the failure is logged once a second
  * instead of at the rate the compositor draws */
+/* Test-only: the commits are made to fail for the first
+ * `WET_TEST_COMMIT_FAIL` milliseconds of the session, which is the only way a
+ * headless run reaches the recovery below — no headless backend answers a
+ * commit with EBUSY. */
+static bool commit_is_made_to_fail(void) {
+	static int64_t until = -1;
+	if (until == 0) {
+		return false;
+	}
+	if (until < 0) {
+		const char *value = getenv("WET_TEST_COMMIT_FAIL");
+		struct timespec start;
+		clock_gettime(CLOCK_MONOTONIC, &start);
+		until = value != NULL
+			? (int64_t)start.tv_sec * 1000000000 + start.tv_nsec
+				+ atoll(value) * 1000000
+			: 0;
+		if (until == 0) {
+			return false;
+		}
+	}
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec < until;
+}
+
+/* The streak has gone on too long to be a frame: the page flip armed before a
+ * suspend — or before the panel came back from `idle_dpms` — never completed,
+ * and the kernel answers every commit on that CRTC with EBUSY until it is given
+ * a fresh modeset. In the session this was found in, the screens stayed black
+ * from the resume until the next DPMS pass, minutes later; the person had
+ * already given up on it. So the output is taken down and brought back here:
+ * the same disable and enable a DPMS pass makes, and the only thing seen to
+ * clear it. */
+static void output_commit_restart(struct output *output) {
+	struct wm *wm = output->wm;
+	struct wlr_output *wlr_output = output->wlr_output;
+
+	wlr_log(WLR_ERROR, "wet: %s: no frame has committed for a few seconds, "
+		"starting the output again", wlr_output->name);
+
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_enabled(&state, false);
+	if (!wlr_output_commit_state(wlr_output, &state)) {
+		wlr_log(WLR_ERROR, "wet: cannot switch off the output %s",
+			wlr_output->name);
+	}
+	wlr_output_state_finish(&state);
+
+	output->failing_since = (struct timespec){0};
+	output_enable(wm, output);
+	// The panel is back with the frame it had before it was taken down, or
+	// with none: the whole screen is drawn again
+	if (output->scene_output != NULL) {
+		pixman_region32_t damage;
+		pixman_region32_init_rect(&damage, output->box.x, output->box.y,
+			(unsigned)output->box.width, (unsigned)output->box.height);
+		wlr_scene_output_damage(output->scene_output, &damage);
+		pixman_region32_fini(&damage);
+	}
+}
+
 static void output_commit_failed(struct output *output) {
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
@@ -63,7 +128,20 @@ static void output_commit_failed(struct output *output) {
 	}
 	output->last_failure = now;
 
-	if (output->retry != NULL && output->wlr_output->enabled) {
+	// A panel that is dark on purpose (`idle_dpms`, `monitor off`) is not a
+	// frame that failed, and starting it again would be this compositor
+	// fighting the answer the person gave
+	if (!output->wlr_output->enabled || output->idle_dark) {
+		return;
+	}
+	if (output->failing_since.tv_sec == 0) {
+		output->failing_since = now;
+	} else if (now.tv_sec - output->failing_since.tv_sec >= 3) {
+		output_commit_restart(output);
+		return;
+	}
+
+	if (output->retry != NULL) {
 		wl_event_source_timer_update(output->retry, 16);
 	}
 }
@@ -119,10 +197,12 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 		options.timer = &slot->timer;
 		slot->measuring = true;
 	}
-	if (!wlr_scene_output_commit(output->scene_output, &options)) {
+	if (commit_is_made_to_fail() ||
+			!wlr_scene_output_commit(output->scene_output, &options)) {
 		output_commit_failed(output);
 		return;
 	}
+	output->failing_since = (struct timespec){0};
 
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
