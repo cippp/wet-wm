@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""The blurred backdrop of a dragged window goes away with the motion, and fades.
+
+The blur under a window is a pass over its box, not triangles: while the box is
+bent by the drag's mesh the pass cannot follow it, so it is painted away and the
+sharp wallpaper shows through where the window bent out of its own box. On a
+session that was bright green behind the window that was a green rim, and a cut
+in the picture at the edge of a moving window is what the eye lands on.
+
+`drag_fade = <ms>` is how long that takes, and the same number brings it back
+when the drag ends and the window is its box again. `0`, the default, is the
+picture changing on the frame the motion lands, which is what the drag did
+before the line existed.
+
+The clock is pinned, so the fade is a known progress on a named frame, not a
+race: the window sits over a checkerboard, is drawn translucent, and the blur is
+the only thing in its interior (a blurred checkerboard has a spread of 2, the
+sharp one about 63). A half-way fade is a mix, so its spread is in between.
+
+What it catches: a blur painted away at the press instead of at the motion (the
+press frame is sharp, or a click's frame is), a fade that does not run (the
+frame 100 ms in is already sharp with 200 ms asked for), a fade that never
+finishes (sharp expected, the mix still there), a blur that does not come back
+(the release's frames stay sharp), and a `0` that fades anyway.
+"""
+
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "..", "umbrella", "test"))
+import fxscenario as fx
+from fxscenario import check_region_stats
+
+EXE = os.path.abspath(sys.argv[1])
+CLIENT = os.path.abspath(sys.argv[2])
+
+WIDTH, HEIGHT = 800, 600
+WIN_X, WIN_Y, WIN_W, WIN_H = 200, 200, 300, 200
+
+# Inside the window, clear of the border: with only the blur drawn there, the
+# checkerboard becomes a smooth plate
+REGION = (WIN_X + 30, WIN_Y + 30, WIN_W - 60, WIN_H - 60)
+
+WALLPAPER = "set_wallpaper checker 16 #00ff00 #ffffff"
+
+FADE = 200
+
+CONFIG = """\
+layout = float
+placement = center
+border = 0
+titlebar = none
+radius = 0
+shadow = 0
+blur = 3 5
+blur_cache = 0
+warp = 24
+animations = 0
+background = #00ff00
+"""
+
+
+def write_config(directory, fade):
+    path = os.path.join(directory, "config")
+    with open(path, "w") as file:
+        file.write(CONFIG + "drag_fade = %d\n" % fade)
+    return path
+
+
+def blurred(frame, what):
+    check_region_stats(frame, REGION, what, std_max=[3, 3, 3],
+                       range_max=[6, 6, 6])
+
+
+def spread_between(frame, what, low, high):
+    """How much the interior varies: a blurred checkerboard barely does, the
+    sharp one does a lot, and a half faded one is a mix of the two."""
+    stats = fx.region_stats(frame, REGION)
+    # Red and blue: the checkerboard is green and white, so the green channel is
+    # 255 on both squares and never varies, blurred or sharp
+    for channel, name in ((0, "r"), (2, "b")):
+        value = stats["std"][channel]
+        if not low <= value <= high:
+            raise fx.ScenarioError("%s: inside %s: std %s %.1f not in %d..%d"
+                                   % (what, REGION, name, value, low, high))
+
+
+def sharp(frame, what):
+    spread_between(frame, what, 40, 255)
+
+
+def half(frame, what):
+    spread_between(frame, what, 10, 50)
+
+
+class Drag:
+    """A window over a checkerboard, and the clock the frames land on."""
+
+    def __init__(self, compositor):
+        self.compositor = compositor
+        compositor.ok(WALLPAPER)
+        compositor.ok("animation_clock 1000")
+        compositor.ok("spawn_client %s --size %dx%d --color 10101080"
+                      % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("wait_mapped 1")
+        compositor.ok("move 1 %d %d" % (WIN_X, WIN_Y))
+        compositor.ok("settle")
+        compositor.ok("focus 1")
+        self.x = WIN_X + 10
+        self.y = WIN_Y + 10
+
+    def clock(self, ms):
+        self.compositor.ok("animation_clock %d" % ms)
+        self.compositor.ok("settle")
+        return self.compositor.dump("-")
+
+    def press(self):
+        self.compositor.ok("pointer_press %d %d left super" % (self.x, self.y))
+
+    def move(self, dx, dy):
+        self.compositor.ok("pointer_motion %d %d" % (self.x + dx, self.y + dy))
+
+    def release(self):
+        self.compositor.ok("pointer_release left")
+
+
+def fades(compositor):
+    drag = Drag(compositor)
+    drag.clock(1000)
+    blurred(compositor.dump("-"), "the window at rest has its blur")
+
+    # The press makes the model and bends nothing: the picture is still the one
+    # a window that is not being dragged has
+    drag.press()
+    blurred(drag.clock(1100), "a press with no motion keeps the blur")
+
+    # 2 px is not a drag: the model bends a little and the blur stays, because
+    # the rim it hides is a bend of whole pixels
+    drag.move(2, 2)
+    blurred(drag.clock(1200), "2 px of motion keeps the blur")
+
+    # ...6 px is: past the threshold, and a window that has barely moved, so the
+    # box the blur sits on is still the box the window was measured in. The fade
+    # starts on the frame the motion lands, so that frame is still blurred
+    drag.move(6, 6)
+    blurred(drag.clock(1200), "the motion's own frame is still blurred")
+
+    # Half of 200 ms in: the blurred backdrop is drawn at half alpha over the
+    # sharp one, so the checkerboard is half a blur
+    half(drag.clock(1300), "half way through the fade the blur is half there")
+
+    # ...and the fade is over
+    sharp(drag.clock(1400), "the fade is over and the backdrop is sharp")
+
+    # Let go: the window goes back to being its box, and the blur comes back over
+    # the same number, from the value it had
+    drag.release()
+    half(drag.clock(1500), "half way back the blur is half there again")
+    blurred(drag.clock(1600), "the blur is back when the drag is over")
+
+
+def no_fade(compositor):
+    drag = Drag(compositor)
+    drag.press()
+    drag.clock(1100)
+    drag.move(6, 6)
+    sharp(drag.clock(1100), "with drag_fade = 0 the blur goes on the motion's "
+                            "frame")
+
+
+def main():
+    directory = tempfile.mkdtemp()
+    os.environ["WET_CONFIG"] = write_config(directory, FADE)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        fades(compositor)
+
+    os.environ["WET_CONFIG"] = write_config(directory, 0)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        no_fade(compositor)
+
+    print("drag_fade: the blur of a dragged window goes away with the motion, "
+          "fades over the number asked for, and comes back")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(fx.run("drag_fade", main))

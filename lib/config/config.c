@@ -444,6 +444,12 @@ static const struct key keys[] = {
 	// the window is drawn as its box (see warp_begin() in src/effects.c)
 	{ "warp", KEY_FLOAT, offsetof(struct config, warp_amplitude), 0, 0, 64,
 			0, 0, "warp = <amplitude 0..64>", false, true },
+	// The blur of a dragged window cannot follow the mesh that bends its box,
+	// so it is painted away while the window is bent. 0 is the frame the motion
+	// lands; anything else fades it, which is also what makes the edge of the
+	// window a ramp instead of a cut
+	{ "drag_fade", KEY_INT, offsetof(struct config, drag_fade), 0, 0, 1000, 0,
+			0, "drag_fade = <ms 0..1000>", false, true },
 	// The colour of the shadow, and the one it takes while its window has the
 	// focus; blue is what this compositor has always drawn, and the pair is what
 	// makes the focus readable without looking at the border

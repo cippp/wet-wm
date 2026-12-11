@@ -350,7 +350,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 91
+#define CONFIG_KEY_MAX 92
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -670,6 +670,10 @@ struct config {
 	// the warp. 0 (the default) is the effect off — no model is made and the
 	// window is drawn as the box it has always been
 	float warp_amplitude;
+	// How long the blurred backdrop of a dragged window takes to be painted
+	// away, and to come back when the drag ends, in ms. 0 (the default) is the
+	// picture changing on the frame the motion lands
+	int drag_fade;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
 	// The backdrop, as the file writes it: one key, and the kind it names —

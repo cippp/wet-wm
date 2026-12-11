@@ -1237,10 +1237,26 @@ struct wm {
 		// The size the model's field was last laid out over (see warp_update())
 		int model_width, model_height;
 		int origin_x, origin_y;
+		// Whether the window has actually moved since the press: the model is
+		// made at the press and only bends with motion, and so is the blur that
+		// is painted away for it — a click that drags nothing leaves both alone
+		bool moved;
 		// The clock of the last step: the model runs on the animation clock, so
 		// a scenario that pins it drives the wobble itself
 		int64_t last_ms;
 	} warp;
+	// The blur of the dragged window: 1 is the window at rest, 0 is while its
+	// box is bent — a pass over the box cannot follow the mesh, so it is painted
+	// away. `drag_fade` is how long that takes, on the same clock as the
+	// springs; 0 is the picture changing on the frame the motion lands
+	struct warp_fade {
+		struct client *client;
+		float from;
+		float to;
+		float alpha;
+		int64_t start_ms;
+		bool running;
+	} warp_fade;
 
 	// One spawn in flight at a time: its reply is sent when its window arrives
 	bool spawn_pending;
@@ -1312,6 +1328,9 @@ struct wm {
 	// amplitude, and 0 the effect off (no model is made, the buffer is drawn
 	// as it always was)
 	float warp_amplitude;
+	// How long the blur of a dragged window takes to be painted away and to
+	// come back, in ms: 0, the default, changes it on the frame it happens
+	int drag_fade;
 	// The shadow's colour and the one it takes with the focus (0xRRGGBB), and
 	// whether a tiled window and a layer surface get a shadow at all
 	uint32_t shadow_color;
@@ -2265,6 +2284,7 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly);
 void warp_motion(struct wm *wm, struct client *client);
 void warp_release(struct wm *wm);
 bool warp_update(struct wm *wm);
+bool warp_fade_update(struct wm *wm);
 // The window the model belongs to is gone: the model is dropped with it
 void warp_forget(struct wm *wm, struct client *client);
 bool blur_cache_set(struct wm *wm, bool enable);

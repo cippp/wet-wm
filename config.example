@@ -367,6 +367,12 @@ shadow = 12
 # model, and the release lets it settle.
 # warp = 24
 
+# The blur under the window being dragged cannot follow the mesh that bends the
+# window, so it is painted away while the window is bent. This is how long that
+# takes, and how long it takes to come back when the drag ends, in ms (0..1000).
+# `0`, the default, is the picture changing on the frame the motion lands.
+# drag_fade = 200
+
 # Whether a tiled window gets a shadow (1, the default), and whether a panel or a
 # notification does (0, because a bar is part of the screen and a shadow under it
 # is a line along the edge). Fullscreen windows never have one.

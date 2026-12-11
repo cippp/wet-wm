@@ -183,6 +183,8 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	// The wobble of a dragged window, on the animation clock and the model's own
 	// tick: it is the frames of its springs, not of the screen
 	animating = warp_update(wm) || animating;
+	// ...and the blur it paints away, which outlives the model by its own fade
+	animating = warp_fade_update(wm) || animating;
 
 	// The timer of the frame this one replaces is read here: the reading is taken
 	// when the slot comes round again, not on the frame after the commit that

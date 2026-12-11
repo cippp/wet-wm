@@ -1513,6 +1513,10 @@ void output_effects_resized(struct wm *wm, struct output *output) {
 // was drawn while nothing moved, is not a frame of an animation that ran longer
 #define WARP_MAX_STEP_MS 50
 
+// How far the window has to have moved for the drag to be one, in px: the model
+// is made at the press, the blur (and the picture with it) waits for the motion
+#define WARP_MOVE_PX 4
+
 static void warp_drop(struct wm *wm);
 
 /* A decoration drawn through the drag's model. The model is the window's own
@@ -1569,11 +1573,59 @@ static void warp_add_shadow(struct warp_drag *drag, struct client *client,
 // 0 rather than the node: a blur at 0 is a node the scene does not draw and does
 // not keep in the render list, and a rebuild mid-drag replaces the node, so this
 // is set again every frame like the shadow (see `warp_collect_rects()`).
-static void warp_hide_blur(struct client *client) {
+//
+// It goes away over `drag_fade` ms instead of on the frame it happens, and comes
+// back the same way when the window is its box again: the rim is a cut in the
+// picture, and a cut at the edge of a moving window is what the eye lands on.
+static void warp_blur_fade(struct wm *wm, struct client *client, float to) {
+	struct warp_fade *fade = &wm->warp_fade;
 	if (client == NULL || client->blur == NULL) {
+		fade->running = false;
+		fade->client = NULL;
 		return;
 	}
-	wlr_scene_blur_set_alpha(client->blur, 0.0f);
+	if (fade->running && fade->client == client && fade->to == to) {
+		return;
+	}
+	fade->client = client;
+	// The node knows what it is drawn at, which is not `alpha` after a rebuild
+	// of the window's frame: it comes back opaque
+	fade->from = client->blur->alpha;
+	fade->to = to;
+	if (wm->drag_fade <= 0 || fade->from == to) {
+		fade->alpha = to;
+		fade->running = false;
+		wlr_scene_blur_set_alpha(client->blur, to);
+		return;
+	}
+	fade->alpha = fade->from;
+	fade->start_ms = animation_now(wm);
+	fade->running = true;
+}
+
+/* The fade itself, a frame at a time: it is not the model's clock, because the
+ * model drops when its springs settle and the blur comes back with the box, not
+ * with the drag. Returns whether another frame is wanted. */
+bool warp_fade_update(struct wm *wm) {
+	struct warp_fade *fade = &wm->warp_fade;
+	if (!fade->running) {
+		return false;
+	}
+	if (fade->client == NULL || fade->client->blur == NULL || wm->drag_fade <= 0) {
+		fade->running = false;
+		return false;
+	}
+	double t = (double)(animation_now(wm) - fade->start_ms)
+		/ (double)wm->drag_fade;
+	if (t >= 1.0) {
+		fade->alpha = fade->to;
+		fade->running = false;
+	} else {
+		fade->alpha = (float)((double)fade->from
+			+ (double)(fade->to - fade->from) * t);
+	}
+	wlr_scene_blur_set_alpha(fade->client->blur, fade->alpha);
+	return fade->running;
 }
 
 static void warp_collect_rects(struct warp_drag *drag, struct client *client,
@@ -1699,11 +1751,10 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 	// The frame and the bar are the same window: they bend with it, or the
 	// window's content slides out of its own frame in the middle of a drag
 	warp_collect_rects(&wm->warp, client, bx, by);
-	// ...and the two decorations of their own: the shadow has a mesh and bends
-	// with the window, the blur is a pass over the box and is painted away
-	// (warp_add_shadow(), warp_hide_blur())
+	// ...and the shadow, which has a mesh of its own (warp_add_shadow()). The
+	// blur is the third, and it waits for the motion: the model is at rest on
+	// this frame and a window that is not bent has no rim to hide (warp_motion)
 	warp_add_shadow(&wm->warp, client, bx, by);
-	warp_hide_blur(client);
 }
 
 void warp_motion(struct wm *wm, struct client *client) {
@@ -1733,11 +1784,28 @@ void warp_motion(struct wm *wm, struct client *client) {
 		dy = -max;
 	}
 	wlr_fx_warp_move(drag->model, drag->grab_x + dx, drag->grab_y + dy);
+
+	// The window has really moved, so it is bent: its blurred backdrop goes
+	// with it. A press that drags nothing — a click on the title bar that turns
+	// into nothing — is not a drag and changes no picture
+	if (!drag->moved) {
+		double mx = (double)(bx - drag->origin_x);
+		double my = (double)(by - drag->origin_y);
+		if (mx * mx + my * my >= WARP_MOVE_PX * WARP_MOVE_PX) {
+			drag->moved = true;
+			warp_blur_fade(wm, client, 0.0f);
+		}
+	}
 }
 
 void warp_release(struct wm *wm) {
 	if (wm->warp.model != NULL) {
 		wlr_fx_warp_release(wm->warp.model);
+		// The hand is off the window: the picture comes back from here, rather
+		// than when the springs are done — the window straightens under a blur
+		// that is already coming back, which is a shorter rim than a window that
+		// snaps back under a blur that waits for it
+		warp_blur_fade(wm, wm->warp.client, 1.0f);
 	}
 }
 
@@ -1787,7 +1855,11 @@ bool warp_update(struct wm *wm) {
 	// the nodes the model was on are gone with it
 	warp_collect_rects(drag, drag->client, bx, by);
 	warp_add_shadow(drag, drag->client, bx, by);
-	warp_hide_blur(drag->client);
+	// The blur is set again every frame: a rebuild of the window's frame
+	// replaces the node with an opaque one, and the fade may have moved on
+	if (drag->moved && drag->client->blur != NULL) {
+		wlr_scene_blur_set_alpha(drag->client->blur, wm->warp_fade.alpha);
+	}
 	for (size_t i = 0; i < drag->rects_len; i++) {
 		wlr_scene_rect_warp_refresh(drag->rects[i].rect);
 	}
@@ -1804,6 +1876,11 @@ bool warp_update(struct wm *wm) {
 void warp_forget(struct wm *wm, struct client *client) {
 	if (wm->warp.model != NULL && wm->warp.client == client) {
 		warp_drop(wm);
+	}
+	// A fade on a window that is going away has no node left to write to
+	if (wm->warp_fade.client == client) {
+		wm->warp_fade.running = false;
+		wm->warp_fade.client = NULL;
 	}
 }
 
@@ -1836,9 +1913,9 @@ static void warp_drop(struct wm *wm) {
 			wlr_scene_shadow_set_warp(drag->client->shadow, NULL, 0, 0);
 		}
 		client_paint_shadow(drag->client);
-		if (drag->client->blur != NULL) {
-			wlr_scene_blur_set_alpha(drag->client->blur, 1.0f);
-		}
+		// The window is its box again: the blurred backdrop comes back, over
+		// `drag_fade` ms if the blur was painted away at all
+		warp_blur_fade(wm, drag->client, 1.0f);
 	}
 	wlr_fx_warp_destroy(drag->model);
 	wm->warp = (struct warp_drag){0};
