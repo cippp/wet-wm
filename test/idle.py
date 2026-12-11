@@ -198,8 +198,12 @@ def main():
         file.write(DPMS_CONFIG)
     os.environ["WET_CONFIG"] = path
 
-    named = ("wet: idle: the timer restarts, the idle inhibitor of film keeps "
-             "the session awake")
+    # The inhibitor is named when it is taken — before the window is drawn, so
+    # the first line says it does not count yet — and the answer the clock gets
+    # is logged when it changes: once the window is drawn, the session stays
+    # awake
+    taken = "wet: idle: film takes an idle inhibitor"
+    named = "wet: idle: the idle inhibitor of film keeps the session awake"
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.spawn_client("%s --size 200x150 --color ff0000 --app-id film "
@@ -207,6 +211,7 @@ def main():
         compositor.ok("wait_mapped 1")
 
         # The line names the window: "somebody asked for quiet" is not an answer
+        wait_for_log(compositor, taken)
         wait_for_log(compositor, named)
 
         # ...and the screens stay on over it, per the timeout and one more
@@ -220,6 +225,8 @@ def main():
         # surface nobody is looking at is nobody's: the panels go out on their
         # own, without anybody touching anything
         compositor.ok("workspace 2")
+        wait_for_log(compositor,
+                     "wet: idle: nothing holds the session awake any more")
         wait_for_log(compositor, DARK, timeout=DPMS / 1000.0 * 6)
 
     # And the panels are every output there is: a second screen that stays lit

@@ -78,6 +78,10 @@ struct idle_timer {
 struct idle_inhibitor {
 	struct wl_list link;
 	struct wlr_idle_inhibitor_v1 *inhibitor;
+	// Who took it, as the log says it: the surface can be gone by the time the
+	// inhibitor is let go, and a line that names nobody is a line that says
+	// nothing
+	char who[64];
 	struct wl_listener destroy;
 };
 
@@ -105,6 +109,24 @@ static const char *idle_window_name(struct client *client) {
 static void idle_say(char *who, size_t length, const char *text) {
 	if (who != NULL) {
 		snprintf(who, length, "%s", text);
+	}
+}
+
+/* The one answer `idle_quiet()` gives, as a line for the log, said when it
+ * *changes* and not every time it is asked: the shrink of a window, a focus, a
+ * workspace switch all ask again, and a log that repeated the same sentence on
+ * each of them is a log nobody reads. An empty `why` is the answer "nothing
+ * holds it", which is the transition worth seeing too. */
+static void idle_say_quiet(struct wm *wm, const char *why) {
+	if (strcmp(why, wm->idle_quiet) == 0) {
+		return;
+	}
+	snprintf(wm->idle_quiet, sizeof(wm->idle_quiet), "%s", why);
+	if (why[0] == '\0') {
+		wlr_log(WLR_INFO, "wet: idle: nothing holds the session awake any "
+			"more");
+	} else {
+		wlr_log(WLR_INFO, "wet: idle: %s keeps the session awake", why);
 	}
 }
 
@@ -284,8 +306,14 @@ void idle_sync(struct wm *wm) {
 	if (wm->idle_notifier == NULL) {
 		return;
 	}
-	wlr_idle_notifier_v1_set_inhibited(wm->idle_notifier,
-		idle_quiet(wm, NULL, 0));
+	char why[96] = "";
+	bool quiet = idle_quiet(wm, why, sizeof(why));
+	wlr_idle_notifier_v1_set_inhibited(wm->idle_notifier, quiet);
+	// The answer is the same one the timers below ask when they fire, so the
+	// change is said here: what a lock screen or a window's own inhibitor does
+	// to the session's clock is visible at the moment it does it, and not only
+	// when the clock next comes round
+	idle_say_quiet(wm, why);
 }
 
 /* The panels out, or back. A screen the file switched off (`monitor ... off`)
@@ -356,18 +384,16 @@ static int idle_timer_expire(void *data) {
 		// The answer is logged when it *changes*: a clock that fires every five
 		// minutes over the same film has nothing new to say, and a log full of
 		// the same line is a log nobody reads
-		if (strcmp(why, wm->idle_quiet) != 0) {
-			snprintf(wm->idle_quiet, sizeof(wm->idle_quiet), "%s", why);
-			wlr_log(WLR_INFO, "wet: idle: the timer restarts, %s keeps the "
-				"session awake", why);
-		}
+		idle_say_quiet(wm, why);
 		wl_event_source_timer_update(timer->source, timer->timeout);
 		return 0;
 	}
 	// Nothing is quiet any more, so the line that said what was is a lie from
 	// here on
-	wm->idle_quiet[0] = '\0';
+	idle_say_quiet(wm, "");
 	if (timer->dpms) {
+		wlr_log(WLR_INFO, "wet: idle: %d ms of quiet, the panels go out",
+			timer->timeout);
 		idle_dpms_set(wm, true);
 		return 0;
 	}
@@ -407,6 +433,8 @@ void idle_reload(struct wm *wm) {
 		}
 		wl_list_insert(wm->idle_timers.prev, &timer->link);
 		wl_event_source_timer_update(timer->source, timer->timeout);
+		wlr_log(WLR_INFO, "wet: idle: \"%s\" runs after %d ms",
+			line->command, line->timeout);
 	}
 
 	if (wm->config.idle_dpms > 0) {
@@ -423,6 +451,8 @@ void idle_reload(struct wm *wm) {
 			} else {
 				wl_list_insert(wm->idle_timers.prev, &timer->link);
 				wl_event_source_timer_update(timer->source, timer->timeout);
+				wlr_log(WLR_INFO, "wet: idle: the panels go out after %d ms",
+					wm->config.idle_dpms);
 			}
 		}
 	} else {
@@ -438,6 +468,7 @@ void idle_reload(struct wm *wm) {
 static void handle_inhibitor_destroy(struct wl_listener *listener, void *data) {
 	struct idle_inhibitor *watch =
 		wl_container_of(listener, watch, destroy);
+	wlr_log(WLR_INFO, "wet: idle: %s lets its idle inhibitor go", watch->who);
 	wl_list_remove(&watch->link);
 	wl_list_remove(&watch->destroy.link);
 	free(watch);
@@ -460,6 +491,18 @@ static void handle_new_inhibitor(struct wl_listener *listener, void *data) {
 		return;
 	}
 	watch->inhibitor = inhibitor;
+	// Who took it and whether it counts *now*: an inhibitor on a window that
+	// is not drawn is kept and asked again when the window is, so this is the
+	// first answer and the changes come from `idle_sync()`
+	bool drawn = inhibitor_surface_visible(wm, inhibitor->surface,
+		watch->who, sizeof(watch->who));
+	if (watch->who[0] == '\0') {
+		snprintf(watch->who, sizeof(watch->who),
+			"a surface with no window");
+	}
+	wlr_log(WLR_INFO, "wet: idle: %s takes an idle inhibitor (%s)",
+		watch->who, drawn ? "the window is drawn"
+			: "the window is not drawn, so it does not count yet");
 	watch->destroy.notify = handle_inhibitor_destroy;
 	wl_signal_add(&inhibitor->events.destroy, &watch->destroy);
 	wl_list_insert(&wm->idle_inhibitors, &watch->link);
