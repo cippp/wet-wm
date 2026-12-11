@@ -2579,8 +2579,18 @@ void toggle_floating(struct wm *wm) {
 		// ...and at the end of the tiling order, so the windows that stayed
 		// there keep the slots they had instead of making room in the middle
 		// (a window floated out of the master column came back to it and moved
-		// every tile twice)
+		// every tile twice). Before the state, so the arrange() it runs already
+		// has the window where it belongs and there is one configure per
+		// window and not two in the same tick
 		client_join_layout(wm, client);
+		// ...and not the state either: maximize and fullscreen are the
+		// window's and not the flag's, and the layout places only windows whose
+		// state is normal. A window that went float, filled the screen and left
+		// the float again kept the state, so it went on filling it and the key
+		// looked like it did nothing
+		if (client->state != WINDOW_NORMAL) {
+			client_set_state(wm, client, WINDOW_NORMAL);
+		}
 		// arrange() puts it back in its tile, and says so in that configure
 	} else {
 		// Out of the layout, so nothing is adjacent to it any more: a client
