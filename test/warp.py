@@ -190,8 +190,43 @@ def wobbles(compositor):
     if settled != moved:
         raise fx.ScenarioError("the window settled at %r, not on its box %r"
                                % (settled, moved))
-    print("warp: it trails at %r, was %r after the release, and settles at %r"
-          % (drawn, mid, settled))
+    # ...and nothing of the shape is left outside that box, on a screen that was
+    # not repainted whole. `dump` full-damages the output, so it repairs whatever
+    # a refresh left behind and can never see it: the second drag below is read
+    # with `peek`, which reads the buffer the output committed and damages
+    # nothing. What repaints the pixels the patch drew past the box is the damage
+    # the refresh adds (where the patch was, as well as where it is) and the drop
+    # (the box the patch covered), so one drag and one settle is the whole proof
+    drag(compositor, settled)
+    compositor.ok("pointer_release left")
+    compositor.ok("settle")
+    for _ in range(80):
+        ms += 50
+        grow(compositor, ms)
+    peeked = os.path.join(tempfile.mkdtemp(), "peek.ppm")
+    compositor.ok("peek - %s" % peeked)
+    box2 = (settled[0] + 100, settled[1] + 100, WIN_W, WIN_H)
+    left = outside(box2, fx.read_ppm(peeked))
+    if left:
+        raise fx.ScenarioError(
+            "%d pixels outside the box of the second drag are not the "
+            "backdrop: the damage left the shape behind" % left)
+
+    print("warp: it trails at %r, was %r after the release, and settles at %r, "
+          "with nothing left outside it" % (drawn, mid, settled))
+
+
+def outside(box, frame):
+    """How many pixels outside `box` are not the backdrop: what a damage that
+    missed the shape leaves behind."""
+    count = 0
+    for y in range(HEIGHT):
+        for x in range(WIDTH):
+            if box[0] <= x < box[0] + box[2] and box[1] <= y < box[1] + box[3]:
+                continue
+            if pixel(frame, x, y) != (0, 255, 0):
+                count += 1
+    return count
 
 
 def bar_rows(frame, content):
