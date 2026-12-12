@@ -16,7 +16,6 @@
 // outputs draw and what happens when the last of them goes, and a size change
 // re-places every output
 static int outputs_active(struct wm *wm);
-static void outputs_revive(struct wm *wm);
 static void layout_place_outputs(struct wm *wm);
 static void outputs_places_refresh(struct wm *wm);
 
@@ -1163,9 +1162,20 @@ void monitors_off_apply(struct wm *wm) {
  * A session with no screen is a session with no windows, and a person who turned
  * a panel off to save power did not ask for a compositor that cannot show
  * anything. The name stays in the list, so the config still says what it says
- * and the panel goes dark again as soon as another screen is there. */
-static void outputs_revive(struct wm *wm) {
+ * and the panel goes dark again as soon as another screen is there.
+ *
+ * A dark session (`idle_dpms`) is not this: the person left the machine, the
+ * screens went out, and a panel brought back here would light the room with
+ * nobody asking. The log of the session this was found in has it — the dock's
+ * cable blipped 12 s into the dark, `eDP-1` came back and stayed lit for a
+ * second and a half before its own `off` line put it out again. So the dark
+ * keeps them all out, and the wake asks again: by then the session is meant to
+ * draw, and a screen that was taken down in the meantime has to come back. */
+void outputs_revive(struct wm *wm) {
 	struct output *output;
+	if (wm->idle_dark) {
+		return;
+	}
 	if (!monitor_should_revive(outputs_active(wm),
 			wm->monitors_off.count > 0)) {
 		return;

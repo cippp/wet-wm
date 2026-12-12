@@ -1644,6 +1644,10 @@ void monitor_off_name_set(struct wm *wm, const char *name, bool off);
 // left to draw: what a config line does at startup and on a reload, and what a
 // `monitor on` does not undo
 void monitors_off_apply(struct wm *wm);
+/* Nothing is drawing and a panel was switched off: it comes back, unless the
+ * session is dark on purpose — see the comment in output.c. A wake asks again,
+ * because the dark may have taken the last screen with it. */
+void outputs_revive(struct wm *wm);
 /* The file's `monitor = <name> <WxH>...` lines, for the screens that draw: at
  * startup and on `reload`, and only where the screen is not already that. */
 void monitors_mode_apply(struct wm *wm);
