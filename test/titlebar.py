@@ -563,6 +563,26 @@ def main():
         expect(abs(top[2] - 255) <= 16 and top[0] <= 16,
                "the top of the bar is %r, not the ramp's blue" % (top,))
 
+    # A workspace laid out floating has no tiled window on it at all, so
+    # `titlebar = float` is the bar for every window there — the question is the
+    # layout's as much as the window's own flag, which is what the minimize
+    # button and the drags ask too. A bar that reads only the flag is a float
+    # with no bar on the one layout where every window is a float
+    with open(path, "w") as file:
+        file.write(CONFIG.replace("rule = umbrella-toplevel * float\n", "")
+                   % ("float", BAR))
+    os.environ["WET_CONFIG"] = path
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.spawn_client("%s --size %dx%d --color ff0000"
+                                % (CLIENT, WIN_W, WIN_H), control=True)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("move 1 %d %d" % (WIN_X, WIN_Y))
+        image = frame(compositor)
+        check_pixel(image, WIN_X + 150, WIN_Y - BAR // 2,
+                    "the bar of a window on a floating workspace", want=FOCUSED)
+        check_pixel(image, WIN_X + 150, WIN_Y + 2,
+                    "the window under that bar", want=RED)
+
     print("titlebar: the bar above a float, its buttons and the band around it")
     return 0
 

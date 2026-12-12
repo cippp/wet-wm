@@ -30,6 +30,17 @@ static int titlebar_buttons_width(struct client *client, int height);
 #define TITLEBAR_MIN 24
 /* Between the bar's left edge and the first letter */
 #define TITLEBAR_TEXT_PAD 8
+/* Whether the window is drawn as a float, which is the question `titlebar =
+ * float` asks: its own flag, or a workspace laid out floating, where no window
+ * is the layout's whatever its flag says. `client_can_minimize()` and the
+ * drags ask the same pair, and a window on that layout is a float for all of
+ * them — the flag alone is a float with no bar on the one layout where every
+ * window is a float. */
+static bool client_drawn_floating(struct client *client) {
+	return client->floating
+		|| client->wm->workspaces[client->workspace - 1].layout == LAYOUT_FLOAT;
+}
+
 /* Whether this window gets a bar at all, and how tall it is: the answer every
  * piece of geometry in this file and in place_client() starts from. A fullscreen
  * window is the screen and has no bar; a maximized one keeps its bar, so the
@@ -53,7 +64,7 @@ int client_titlebar(struct client *client) {
 			|| client->state == WINDOW_FULLSCREEN) {
 		return 0;
 	}
-	if (titlebar == TITLEBAR_FLOAT && !client->floating) {
+	if (titlebar == TITLEBAR_FLOAT && !client_drawn_floating(client)) {
 		return 0;
 	}
 	if (wm->titlebar_height > 0) {

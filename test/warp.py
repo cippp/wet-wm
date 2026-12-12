@@ -225,6 +225,7 @@ def decorated(compositor):
         raise fx.ScenarioError("the window is not drawn")
     frame = compositor.dump("-")
     at_rest = bar_rows(frame, box)
+    rest_area = plate_area(frame)
     print("warp: the decorated window draws %d rows above its content at rest"
           % at_rest)
     if at_rest < 4:
@@ -235,11 +236,19 @@ def decorated(compositor):
     if box is None:
         raise fx.ScenarioError("the dragged window is not drawn")
     mid = bar_rows(compositor.dump("-"), box)
-    print("warp: mid-drag it draws %d rows above its content" % mid)
-    if mid < at_rest - 2:
+    # The rows above the content are not a measure mid-drag: the window's own
+    # top edge is bent up past the bar, so the band the content leaves is
+    # shorter. The area of the frame is: it is drawn through the mesh, and a
+    # bar cut to a line is most of it gone — which is what a drag of a
+    # decorated window did on a live session while the same drag headless was
+    # clean
+    mid_area = plate_area(compositor.dump("-"))
+    print("warp: mid-drag it draws %d rows above its content and %d frame "
+          "pixels, %d at rest" % (mid, mid_area, rest_area))
+    if mid_area * 4 < rest_area * 3:
         raise fx.ScenarioError(
-            "the bar is cut mid-drag: %d rows above the content, %d at rest"
-            % (mid, at_rest))
+            "the bar is cut mid-drag: %d frame pixels, %d at rest"
+            % (mid_area, rest_area))
 
 
 def rebuilt(compositor):
@@ -405,6 +414,19 @@ def plate_left(frame, content):
             if pixel(frame, x, y) == PLATE:
                 return x
     return None
+
+
+def plate_area(frame):
+    """How many frame pixels are on the frame: the ring, the bar and its
+    buttons' plate. The frame is a mesh under the model while a window is
+    dragged, and a mesh keeps its area: the pixels move with the window, they do
+    not leave it. A bar cut to a line loses most of them."""
+    count = 0
+    for y in range(HEIGHT):
+        for x in range(WIDTH):
+            if pixel(frame, x, y) == PLATE:
+                count += 1
+    return count
 
 
 def titled(compositor):
