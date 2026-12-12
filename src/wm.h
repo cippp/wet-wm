@@ -710,6 +710,9 @@ struct history_entry {
 // The most decorations a dragged window has: the frame's four sides (or the one
 // ring), the bar, its buttons and the dim plate
 #define WARP_RECTS_MAX 16
+// The frame's buffers — the bar's title, and anything else drawn as a picture over
+// the body: they are a part of the window's box, not the whole of it
+#define WARP_BUFFERS_MAX 8
 
 struct wm {
 	struct wl_display *display;
@@ -1231,6 +1234,14 @@ struct wm {
 			int x, y;
 		} rects[WARP_RECTS_MAX];
 		size_t rects_len;
+		// The frame's buffers, which are a part of the window's box and not the
+		// whole of it: the bar's title is drawn through the field of the place
+		// it sits in (see wlr_scene_buffer_set_warp_at())
+		struct warp_buffer {
+			struct wlr_scene_buffer *buffer;
+			int x, y;
+		} buffers[WARP_BUFFERS_MAX];
+		size_t buffers_len;
 		// Where the press was on the window, in its own pixels, and where the
 		// window was when the drag started (output coordinates)
 		double grab_x, grab_y;

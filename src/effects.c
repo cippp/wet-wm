@@ -1543,6 +1543,29 @@ static void warp_add_rect(struct warp_drag *drag, struct wlr_scene_rect *rect,
 		drag->rects[drag->rects_len - 1].y);
 }
 
+/* A buffer of the frame drawn through the drag's model. It is a part of the
+ * window's box, not the whole of it: the bar's title sits on the bar, above the
+ * body, and the model's field has to be read where that part is — the same call
+ * the rects make, with the buffer's own place in the model. */
+static void warp_add_buffer(struct warp_drag *drag,
+		struct wlr_scene_buffer *buffer, double bx, double by) {
+	if (buffer == NULL || drag->buffers_len >= WARP_BUFFERS_MAX) {
+		return;
+	}
+	int x = 0, y = 0;
+	if (!wlr_scene_node_coords(&buffer->node, &x, &y)) {
+		return;
+	}
+	drag->buffers[drag->buffers_len++] = (struct warp_buffer){
+		.buffer = buffer,
+		.x = (int)lround(x - bx),
+		.y = (int)lround(y - by),
+	};
+	wlr_scene_buffer_set_warp_at(buffer, drag->model,
+		drag->buffers[drag->buffers_len - 1].x,
+		drag->buffers[drag->buffers_len - 1].y);
+}
+
 /* The decorations of the window being dragged, all through one model. The
  * animation's own sweeps are left out: they are a flash, not a part of the
  * window. */
@@ -1642,6 +1665,11 @@ static void warp_collect_rects(struct warp_drag *drag, struct client *client,
 		warp_add_rect(drag, client->titlebar_button[i], bx, by);
 	}
 	warp_add_rect(drag, client->dim, bx, by);
+
+	// ...and the bar's title, which is a picture and not a rect: without its
+	// place in the model it stayed on the bar while the bar bent under it
+	drag->buffers_len = 0;
+	warp_add_buffer(drag, client->titlebar_text_node, bx, by);
 }
 
 /* The buffer a warp is drawn on: the window's toplevel surface, which is the
@@ -1863,6 +1891,9 @@ bool warp_update(struct wm *wm) {
 	for (size_t i = 0; i < drag->rects_len; i++) {
 		wlr_scene_rect_warp_refresh(drag->rects[i].rect);
 	}
+	for (size_t i = 0; i < drag->buffers_len; i++) {
+		wlr_scene_buffer_warp_refresh(drag->buffers[i].buffer);
+	}
 	if (drag->client->shadow != NULL) {
 		wlr_scene_shadow_warp_refresh(drag->client->shadow);
 	}
@@ -1903,6 +1934,9 @@ static void warp_drop(struct wm *wm) {
 		wlr_scene_buffer_set_warp(drag->buffer, NULL);
 		for (size_t i = 0; i < drag->rects_len; i++) {
 			wlr_scene_rect_set_warp(drag->rects[i].rect, NULL, 0, 0);
+		}
+		for (size_t i = 0; i < drag->buffers_len; i++) {
+			wlr_scene_buffer_set_warp(drag->buffers[i].buffer, NULL);
 		}
 		// The shadow goes back to its own box: the warp bends the shape it is
 		// cast by, and a NULL model draws the box again, damaging the hull the

@@ -20,7 +20,9 @@ down:
   the box of what is drawn changes from frame to frame;
 * the release lets it settle: after enough frames the blue is exactly the
   window's box again, with nothing drawn outside it;
-* with `warp = 0` the same drag leaves the box as it was on every frame.
+* the bar's title is a picture on a rect, and it stays on the plate while the
+  plate bends: the title's ink is read against the frame's left end at rest and
+  mid-drag, and it is the same distance in from it.
 
 The mesh is drawn by both renderers, so the wobble runs twice: on GLES2 and on
 Vulkan (skipped, with a line, where the compositor did not open Vulkan). `0` is
@@ -358,6 +360,103 @@ def shadowed(compositor):
             "%d, the shape at %d" % (mid[1], drawn[1]))
 
 
+# The bar's title, which is a picture: the bar under it is a rect and the title
+# is a scene buffer, and both are drawn through the model at their own place in
+# it (wlr_scene_buffer_set_warp_at()). Read without that place, the title is the
+# whole patch squeezed into its box: it stays where the box was while the bar
+# bends away from under it, which is a title floating over a thin strip.
+TITLED = (BASE.replace("titlebar = none", "titlebar = all")
+          .replace("border = 0", "border = 6")
+          .replace("radius = 0", "radius = 8")
+          + "titlebar_height = 24\nsmart_border = 0\n"
+            "titlebar_close_color = #c05050\n"
+            "titlebar_max_color = #4f9d5a\n"
+            "titlebar_minimize_color = #c0a050\n"
+            "warp = %d\n" % AMPLITUDE)
+
+PLATE = (0, 84, 120)
+BUTTONS = ((192, 80, 80), (79, 157, 90), (192, 160, 80))
+
+
+def bar_ink(frame, content):
+    """The title's ink: (left, count), or None when the bar has none.
+
+    The bar's plate is the focused frame's colour, and the text on it is white
+    (a dark bar's ink, see titlebar_ink()): the band above the content is read
+    for the bright pixels in it, which is the letters and nothing of the frame.
+    """
+    left, count = WIDTH, 0
+    for y in range(max(content[1] - 40, 0), content[1]):
+        for x in range(WIDTH):
+            if min(pixel(frame, x, y)) <= 120:
+                continue
+            left = min(left, x)
+            count += 1
+    if count == 0:
+        return None
+    return left, count
+
+
+def plate_left(frame, content):
+    """The frame's left end on a frame: the leftmost plate pixel above the
+    content, which is the ring or the bar on whichever row it starts."""
+    for y in range(content[1] - 1, max(content[1] - 40, 0), -1):
+        for x in range(WIDTH):
+            if pixel(frame, x, y) == PLATE:
+                return x
+    return None
+
+
+def titled(compositor):
+    """The bar's title bends with the bar it is written on.
+
+    The bar is a rect and the title on it is a scene buffer, and both are read
+    through the model at their own place in it (wlr_scene_buffer_set_warp_at()).
+    The measurement is the title's ink against the frame's left end: the text
+    starts a few pixels in from the plate at rest, and it stays there while the
+    bar bends — a title read as the whole patch, or not read at all, is left
+    where the box was and the frame bends away from under it."""
+    open_window(compositor)
+    compositor.ok("move 1 200 200")
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    box = blue_box(frame)
+    if box is None:
+        raise fx.ScenarioError("the window is not drawn")
+    at_rest = bar_ink(frame, box)
+    plate = plate_left(frame, box)
+    if at_rest is None or plate is None:
+        raise fx.ScenarioError("the bar has no title on it at rest: %r, %r"
+                               % (at_rest, plate))
+    gap = at_rest[0] - plate
+    print("warp: at rest the bar starts at %d and its title at %d, %d px in, "
+          "%d ink pixels" % (plate, at_rest[0], gap, at_rest[1]))
+    if gap < 0:
+        raise fx.ScenarioError("the title is off the bar's left end: %d, %d"
+                               % (at_rest[0], plate))
+
+    drag(compositor, box)
+    frame = compositor.dump("-")
+    box = blue_box(frame)
+    if box is None:
+        raise fx.ScenarioError("the dragged window is not drawn")
+    mid = bar_ink(frame, box)
+    plate = plate_left(frame, box)
+    if mid is None:
+        raise fx.ScenarioError("the title left the bar: nothing on the bar is "
+                               "drawn above the window")
+    print("warp: mid-drag the bar starts at %d and its title at %d, %d px in, "
+          "%d ink pixels" % (plate, mid[0], mid[0] - plate, mid[1]))
+    if abs((mid[0] - plate) - gap) > 4:
+        raise fx.ScenarioError(
+            "the title did not go with the bar: %d px in from its left end, %d "
+            "at rest" % (mid[0] - plate, gap))
+    if mid[1] * 2 < at_rest[1]:
+        raise fx.ScenarioError(
+            "half of the title is missing mid-drag: %d ink pixels, %d at rest"
+            % (mid[1], at_rest[1]))
+
+
 def still(compositor):
     box = open_window(compositor)
     drag(compositor, box)
@@ -401,6 +500,8 @@ def main():
     if run(SHADOWED, shadowed) != 0:
         return 1
     if run(SHADOWED, shadowed, renderer="vulkan") != 0:
+        return 1
+    if run(TITLED, titled) != 0:
         return 1
     if run(SHADOWED, rebuilt) != 0:
         return 1
