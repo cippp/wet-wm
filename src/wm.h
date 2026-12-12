@@ -860,6 +860,9 @@ struct wm {
 	// write of our own is not an edit, and the stamp is how the tick knows
 	struct config_stamp settings_stamp;
 	struct wl_event_source *settings_watch;
+	// The panel that is waiting for the grace before it is brought back: a
+	// cable that blips is not a screen that is gone (see outputs_revive_soon())
+	struct wl_event_source *revive_timer;
 	// The `exec` lines, run once when the socket exists; a reload replaces the
 	// list but does not run it again
 	char autostart[MAX_AUTOSTART][BINDING_COMMAND];

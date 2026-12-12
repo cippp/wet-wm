@@ -18,6 +18,7 @@
 static int outputs_active(struct wm *wm);
 static void layout_place_outputs(struct wm *wm);
 static void outputs_places_refresh(struct wm *wm);
+static void outputs_revive_soon(struct wm *wm);
 
 /* Takes the reading out of a slot and gives the slot back. The duration is only
  * there once the GPU has finished that frame; waiting for it here, inside the
@@ -521,7 +522,7 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	// that is still here and was switched off comes back, or the session is left
 	// with windows nothing can show
 	if (outputs_active(wm) == 0) {
-		outputs_revive(wm);
+		outputs_revive_soon(wm);
 	}
 	// The windows it had come back to the ones that are left: `output_of_client`
 	// no longer has an output to answer for a window that was on this one, so an
@@ -899,6 +900,13 @@ static void output_description(struct wlr_output *wlr_output, char *buffer,
  * brings a panel back from `monitor off`, which is why it is one function. */
 void output_enable(struct wm *wm, struct output *output) {
 	struct wlr_output *wlr_output = output->wlr_output;
+	// A screen draws from here on: a grace that was waiting to light a panel
+	// for a session with none has nothing left to do. This is the one place a
+	// panel is turned on, so it is where the wait ends — the cable's blip and
+	// the screen that came back look the same from here
+	if (wm->revive_timer != NULL) {
+		wl_event_source_timer_update(wm->revive_timer, 0);
+	}
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	wlr_output_state_set_enabled(&state, true);
@@ -1156,6 +1164,42 @@ void monitors_off_apply(struct wm *wm) {
 			break;
 		}
 	}
+}
+
+// How long a session with nothing drawing waits before it lights a panel the
+// file keeps off. The case this is for is in the owner's log: the dock's cable
+// loses contact for 0.4-2 s, the one screen that draws leaves the list, and the
+// panel that was told to stay out is woken with a whole modeset — for the
+// length of the blip. A second is longer than a bump and shorter than anyone
+// would wait for a screen
+#define OUTPUT_REVIVE_GRACE_MS 1000
+
+static int output_revive_expire(void *data) {
+	struct wm *wm = data;
+
+	wl_event_source_timer_update(wm->revive_timer, 0);
+	outputs_revive(wm);
+	return 0;
+}
+
+/* The session has just lost the screen that was drawing: the panel that is off
+ * is asked for in a moment, not on this frame. `remove_output` in the test's
+ * channel and a cable are the same thing here, so the wait is what tells a
+ * blip from a screen that is gone. */
+static void outputs_revive_soon(struct wm *wm) {
+	if (wm->idle_dark) {
+		return;
+	}
+	if (wm->revive_timer == NULL) {
+		wm->revive_timer = wl_event_loop_add_timer(
+			wl_display_get_event_loop(wm->display), output_revive_expire, wm);
+		if (wm->revive_timer == NULL) {
+			// No timer is no grace: the session is better off with a screen
+			outputs_revive(wm);
+			return;
+		}
+	}
+	wl_event_source_timer_update(wm->revive_timer, OUTPUT_REVIVE_GRACE_MS);
 }
 
 /* Nothing is drawing and there is a panel that was switched off: it comes back.

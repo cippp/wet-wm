@@ -209,9 +209,16 @@ def main():
               "the stack beside the master column")
 
         # The screen that goes away for real is the hardware: the panel that was
-        # switched off comes back rather than leaving the session with nothing
+        # switched off comes back rather than leaving the session with nothing.
+        # It comes after a grace, not on the frame the output leaves — a cable
+        # that blips is not a screen that is gone (test/revive_grace.py)
         compositor.ok("remove_output %s" % second)
+        deadline = time.monotonic() + 5
         lines = compositor.ok("outputs")
+        while time.monotonic() < deadline and (len(lines) != 1
+                                               or "enabled" not in lines[0]):
+            time.sleep(0.05)
+            lines = compositor.ok("outputs")
         if len(lines) != 1 or "enabled" not in lines[0]:
             raise fx.ScenarioError("with the last drawing screen removed nothing "
                                    "came back: %r" % lines)
