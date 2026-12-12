@@ -362,10 +362,6 @@ static void idle_dpms_set(struct wm *wm, bool dark) {
 	// A screen that went away while the session was dark was not brought back,
 	// because a panel lit in the dark is the compositor lighting the room: it
 	// comes here, on the wake, when drawing is what the person asked for
-
-	// A screen that went away while the session was dark was not brought back,
-	// because a panel lit in the dark is the compositor lighting the room: it
-	// comes here, on the wake, when drawing is what the person asked for
 	if (!dark) {
 		outputs_revive(wm);
 	}
