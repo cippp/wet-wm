@@ -891,8 +891,26 @@ void client_apply_effects(struct client *client) {
 				box.x - border, box.y - border);
 			wlr_scene_rect_set_corner_radii(ring,
 				corner_radii_grow(radii, border));
+			// The hole is the window's box and not the bar's: the bar sits on top
+			// of a plate of the ring's own colour, so the row where the two meet
+			// has something to fall back on. Two nodes that abut are two sets of
+			// antialiased edges, and a wobble puts their shared edge between two
+			// pixel centres — the strip under the bar then showed the backdrop
+			// (the float's row, TODO.md). Under an opaque bar the plate is
+			// invisible: it is the colour the bar is, and the bar covers it.
+			//
+			// A translucent window keeps the hole it had: the ring's alpha is the
+			// same as the bar's, and a plate under a bar at 50% would blend the
+			// bar's own colour twice (0.5 becomes 0.75 over the backdrop), which
+			// is a bar that is not the window's strength — `test/opacity.py`
+			// reads that colour
+			struct wlr_box hole = { border, border, width, height };
+			if (title > 0 && frame_alpha(client) >= 1.0f) {
+				hole.y = border + title;
+				hole.height = height - title;
+			}
 			wlr_scene_rect_set_clipped_region(ring, (struct clipped_region) {
-				.area = { border, border, width, height },
+				.area = hole,
 				.corners = radii,
 			});
 			client->border[client->border_count++] = ring;
@@ -1519,6 +1537,93 @@ void output_effects_resized(struct wm *wm, struct output *output) {
 
 static void warp_drop(struct wm *wm);
 
+/* A log of the drag, for `WET_DEBUG_WARP=1`: where the model has the corners of
+ * every node a drag bends. The bar and the content are a seam — the bar's bottom
+ * edge and the buffer's top edge come from the same model — so a row that is
+ * left unpainted is a frame in which those two lines are not in the same place. */
+static bool warp_debug_on(void) {
+	static int on = -1;
+	if (on < 0) {
+		on = getenv("WET_DEBUG_WARP") != NULL;
+	}
+	return on;
+}
+
+/* The four corners of a warped node, in screen pixels: the model read at the
+ * node's own grid, which is what the mesh is built from (see
+ * `scene_warp_box_mesh()` in wlrain) */
+static void warp_debug_corners(struct wlr_fx_warp *warp, int warp_x, int warp_y,
+		int width, int height, int node_x, int node_y, double out[4][2]) {
+	const double u[2] = {0.0, 1.0};
+	const double v[2] = {0.0, 1.0};
+	for (int j = 0; j < 2; j++) {
+		for (int i = 0; i < 2; i++) {
+			int k = j * 2 + i;
+			double px = warp_x + u[i] * width;
+			double py = warp_y + v[j] * height;
+			double x = 0.0, y = 0.0;
+			if (warp == NULL) {
+				x = px;
+				y = py;
+			} else {
+				wlr_fx_warp_evaluate_at(warp, px, py, &x, &y);
+			}
+			out[k][0] = node_x + (x - warp_x);
+			out[k][1] = node_y + (y - warp_y);
+		}
+	}
+}
+
+static void warp_debug_node(const char *name, struct wlr_fx_warp *warp,
+		struct wlr_scene_node *node, int warp_x, int warp_y, int width,
+		int height) {
+	if (!warp_debug_on() || node == NULL) {
+		return;
+	}
+	int x = 0, y = 0;
+	if (!wlr_scene_node_coords(node, &x, &y)) {
+		return;
+	}
+	double c[4][2];
+	warp_debug_corners(warp, warp_x, warp_y, width, height, x, y, c);
+	fprintf(stderr, "warp %-6s node=%d,%d at=%d,%d %dx%d"
+		" tl=%.2f,%.2f tr=%.2f,%.2f bl=%.2f,%.2f br=%.2f,%.2f\n",
+		name, x, y, warp_x, warp_y, width, height,
+		c[0][0], c[0][1], c[1][0], c[1][1],
+		c[2][0], c[2][1], c[3][0], c[3][1]);
+}
+
+static void warp_debug_frame(struct warp_drag *drag, double bx, double by) {
+	if (!warp_debug_on()) {
+		return;
+	}
+	fprintf(stderr, "warp frame box=%.0f,%.0f model=%dx%d grab=%.1f,%.1f"
+		" moved=%d rects=%zu\n", bx, by, drag->model_width,
+		drag->model_height, drag->grab_x, drag->grab_y, drag->moved,
+		drag->rects_len);
+	for (size_t i = 0; i < drag->rects_len; i++) {
+		struct wlr_scene_rect *rect = drag->rects[i].rect;
+		if (rect == NULL) {
+			continue;
+		}
+		warp_debug_node("rect", drag->model, &rect->node, drag->rects[i].x,
+			drag->rects[i].y, rect->width, rect->height);
+	}
+	for (size_t i = 0; i < drag->buffers_len; i++) {
+		struct wlr_scene_buffer *buffer = drag->buffers[i].buffer;
+		if (buffer == NULL) {
+			continue;
+		}
+		warp_debug_node("buffer", drag->model, &buffer->node,
+			drag->buffers[i].x, drag->buffers[i].y,
+			buffer->dst_width, buffer->dst_height);
+	}
+	if (drag->buffer != NULL) {
+		warp_debug_node("body", drag->model, &drag->buffer->node, 0, 0,
+			drag->model_width, drag->model_height);
+	}
+}
+
 /* A decoration drawn through the drag's model. The model is the window's own
  * box, so a node measures where it sits against the body's top-left: the frame
  * a pixel outside the window, the bar above it, the buttons on the bar. The
@@ -1779,6 +1884,7 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 	// The frame and the bar are the same window: they bend with it, or the
 	// window's content slides out of its own frame in the middle of a drag
 	warp_collect_rects(&wm->warp, client, bx, by);
+	warp_debug_frame(&wm->warp, bx, by);
 	// ...and the shadow, which has a mesh of its own (warp_add_shadow()). The
 	// blur is the third, and it waits for the motion: the model is at rest on
 	// this frame and a window that is not bent has no rim to hide (warp_motion)
@@ -1882,6 +1988,7 @@ bool warp_update(struct wm *wm) {
 	// rebuilt when its shape changes (the bar comes or goes, a radius moves) and
 	// the nodes the model was on are gone with it
 	warp_collect_rects(drag, drag->client, bx, by);
+	warp_debug_frame(drag, bx, by);
 	warp_add_shadow(drag, drag->client, bx, by);
 	// The blur is set again every frame: a rebuild of the window's frame
 	// replaces the node with an opaque one, and the fade may have moved on
@@ -1950,6 +2057,28 @@ static void warp_drop(struct wm *wm) {
 		// The window is its box again: the blurred backdrop comes back, over
 		// `drag_fade` ms if the blur was painted away at all
 		warp_blur_fade(wm, drag->client, 1.0f);
+		// ...and where the nodes are now that nothing is drawn through the model
+		if (warp_debug_on()) {
+			struct client *client = drag->client;
+			int bx = 0, by = 0, tx = 0, ty = 0;
+			wlr_scene_node_coords(&drag->buffer->node, &bx, &by);
+			if (client->titlebar != NULL) {
+				wlr_scene_node_coords(&client->titlebar->node, &tx, &ty);
+			}
+			fprintf(stderr, "warp drop body=%d,%d bar=%d,%d %dx%d"
+				" borders=%d\n", bx, by, tx, ty,
+				client->titlebar != NULL ? client->titlebar->width : 0,
+				client->titlebar != NULL ? client->titlebar->height : 0,
+				client->border_count);
+			for (int i = 0; i < client->border_count; i++) {
+				int x = 0, y = 0;
+				if (client->border[i] != NULL &&
+						wlr_scene_node_coords(&client->border[i]->node, &x, &y)) {
+					fprintf(stderr, "warp drop border=%d,%d %dx%d\n", x, y,
+						client->border[i]->width, client->border[i]->height);
+				}
+			}
+		}
 	}
 	wlr_fx_warp_destroy(drag->model);
 	wm->warp = (struct warp_drag){0};

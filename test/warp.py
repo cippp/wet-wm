@@ -514,6 +514,85 @@ def titled(compositor):
             % (mid[1], at_rest[1]))
 
 
+def seam_misses(frame, content):
+    """The columns whose row under the bar is the backdrop: (checked, misses).
+
+    The content's top edge is the first blue row of a column, and the row above
+    it belongs to the bar. A window that wobbles draws that row as the seam
+    between two nodes, and a seam that falls between two pixel centres is a row
+    nothing painted — which is the strip the owner saw under the bar."""
+    checked = misses = 0
+    left = content[0] + content[2] // 4
+    right = content[0] + 3 * content[2] // 4
+    for x in range(left, right):
+        top = None
+        for y in range(max(content[1] - 60, 0), HEIGHT):
+            if pixel(frame, x, y) == BLUE:
+                top = y
+                break
+        if top is None or top < 8:
+            continue
+        checked += 1
+        if pixel(frame, x, top - 1) == (0, 255, 0):
+            misses += 1
+    return checked, misses
+
+
+def seamed(compositor):
+    """The row where the bar meets the window is a row of the frame.
+
+    The bar is a rect above the window and the ring goes around both: two nodes
+    that abut are two antialiased edges, and a wobble puts their shared edge
+    between two pixel centres. With nothing behind the bar, the row the seam
+    fell in was left unpainted and the backdrop showed through — the strip under
+    the bar of a floating window on the owner's screen. The ring is a plate of
+    its own colour under the bar now, so whichever row the seam lands in is a
+    frame's row."""
+    open_window(compositor)
+    compositor.ok("move 1 200 200")
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    box = blue_box(frame)
+    if box is None:
+        raise fx.ScenarioError("the window is not drawn")
+
+    frames = []
+    grab = (box[0] + 40, box[1] + 12)
+    compositor.ok("pointer_motion %d %d" % grab)
+    compositor.ok("pointer_press %d %d left super" % grab)
+    for step in range(1, 9):
+        compositor.ok("pointer_motion %d %d"
+                      % (grab[0] + 20 * step, grab[1] + 6 * step))
+        compositor.ok("settle")
+        frames.append(compositor.dump("-"))
+    compositor.ok("pointer_release left")
+    ms = 1000
+    for _ in range(10):
+        ms += 16
+        grow(compositor, ms)
+        frames.append(compositor.dump("-"))
+
+    checked = misses = 0
+    worst = None
+    for index, frame in enumerate(frames):
+        content = blue_box(frame)
+        if content is None:
+            continue
+        seen, missed = seam_misses(frame, content)
+        checked += seen
+        misses += missed
+        if missed and worst is None:
+            worst = index
+    print("warp: read %d columns over %d frames, %d of them had the backdrop "
+          "under the bar" % (checked, len(frames), misses))
+    if checked < 100:
+        raise fx.ScenarioError("the frames were not read: %d columns" % checked)
+    if misses:
+        raise fx.ScenarioError(
+            "the backdrop shows under the bar: %d columns (%d at the first "
+            "such frame)" % (misses, worst))
+
+
 def still(compositor):
     box = open_window(compositor)
     drag(compositor, box)
@@ -559,6 +638,8 @@ def main():
     if run(SHADOWED, shadowed, renderer="vulkan") != 0:
         return 1
     if run(TITLED, titled) != 0:
+        return 1
+    if run(DECORATED, seamed) != 0:
         return 1
     if run(SHADOWED, rebuilt) != 0:
         return 1
