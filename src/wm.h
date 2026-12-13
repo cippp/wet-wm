@@ -2059,6 +2059,10 @@ void cmd_border(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_blur_rect(struct control *control, int argc, char **argv,
 		void *data);
+void cmd_scene_dump(struct control *control, int argc, char **argv,
+		void *data);
+void cmd_render_log(struct control *control, int argc, char **argv,
+		void *data);
 void cmd_frame_stats(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_focus(struct control *control, int argc, char **argv, void *data);

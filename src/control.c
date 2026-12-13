@@ -1151,6 +1151,138 @@ void cmd_blur_rect(struct control *control, int argc, char **argv,
 }
 
 /*
+ * scene_dump [client]
+ *
+ * The scene tree as the renderer sees it, one node a line: what is drawn where,
+ * whether it is enabled, and for a buffer what it holds. A blind frame is a
+ * question of which node is not there, and the pixels cannot say which.
+ */
+static void scene_dump_node(struct control *control, struct wlr_scene_node *node,
+		int depth) {
+	int x = 0, y = 0;
+	wlr_scene_node_coords(node, &x, &y);
+	char pad[32];
+	int n = depth * 2;
+	if (n > (int)sizeof(pad) - 1) {
+		n = (int)sizeof(pad) - 1;
+	}
+	for (int i = 0; i < n; i++) {
+		pad[i] = ' ';
+	}
+	pad[n] = '\0';
+
+	switch (node->type) {
+	case WLR_SCENE_NODE_TREE:
+		control_reply(control, "%s%s tree at %d,%d%s\n", pad,
+			node->enabled ? "" : "off", x, y, "");
+		break;
+	case WLR_SCENE_NODE_RECT: {
+		struct wlr_scene_rect *rect = wlr_scene_rect_from_node(node);
+		control_reply(control, "%s%s rect at %d,%d %dx%d %.2f,%.2f,%.2f,%.2f\n",
+			pad, node->enabled ? "" : "off", x, y, rect->width,
+			rect->height, rect->color[0], rect->color[1], rect->color[2],
+			rect->color[3]);
+		break;
+	}
+	case WLR_SCENE_NODE_BUFFER: {
+		struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
+		control_reply(control,
+			"%s%s buffer at %d,%d dst=%dx%d buf=%p %dx%d opacity=%.2f"
+			" corners=%.0f,%.0f,%.0f,%.0f warp=%p\n",
+			pad, node->enabled ? "" : "off", x, y, buffer->dst_width,
+			buffer->dst_height, (void *)buffer->buffer,
+			buffer->buffer != NULL ? buffer->buffer->width : 0,
+			buffer->buffer != NULL ? buffer->buffer->height : 0,
+			(double)buffer->opacity, (double)buffer->corners.top_left,
+			(double)buffer->corners.top_right,
+			(double)buffer->corners.bottom_right,
+			(double)buffer->corners.bottom_left, (void *)buffer->warp);
+		break;
+	}
+	case WLR_SCENE_NODE_BLUR: {
+		struct wlr_scene_blur *blur = wlr_scene_blur_from_node(node);
+		control_reply(control, "%s%s blur at %d,%d %dx%d alpha=%.2f\n", pad,
+			node->enabled ? "" : "off", x, y, blur->width, blur->height,
+			(double)blur->alpha);
+		break;
+	}
+	case WLR_SCENE_NODE_SHADOW: {
+		struct wlr_scene_shadow *shadow = wlr_scene_shadow_from_node(node);
+		control_reply(control, "%s%s shadow at %d,%d %dx%d\n", pad,
+			node->enabled ? "" : "off", x, y, shadow->width,
+			shadow->height);
+		break;
+	}
+	default:
+		control_reply(control, "%s%s node %d at %d,%d\n", pad,
+			node->enabled ? "" : "off", (int)node->type, x, y);
+		break;
+	}
+
+	struct wlr_scene_tree *tree = NULL;
+	if (node->type == WLR_SCENE_NODE_TREE) {
+		tree = wlr_scene_tree_from_node(node);
+	} else {
+		tree = node->parent;
+	}
+	if (tree == NULL) {
+		return;
+	}
+	// Children of a tree only, and only when this node is a tree
+	if (node->type != WLR_SCENE_NODE_TREE) {
+		return;
+	}
+	struct wlr_scene_node *child;
+	wl_list_for_each(child, &tree->children, link) {
+		scene_dump_node(control, child, depth + 1);
+	}
+}
+
+void cmd_scene_dump(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+	if (argc > 2) {
+		control_reply_err(control, argv[0], "usage: %s [client]", argv[0]);
+		return;
+	}
+	if (argc == 2) {
+		int id = atoi(argv[1]);
+		struct client *client;
+		wl_list_for_each(client, &wm->clients, link) {
+			if (client->id == id) {
+				int x = 0, y = 0;
+				struct wlr_box frame = client_frame_box(client);
+				struct wlr_surface *surface = client_surface(client);
+				wlr_scene_node_coords(&client->group->node, &x, &y);
+				control_reply(control, "client %u at %d,%d\n",
+					client->id, x, y);
+				control_reply(control, " floating=%d reordering=%d"
+					" minimized=%d state=%d anim=%d shown=%dx%d"
+					" frame=%dx%d surface=%dx%d title=%d decorated=%d"
+					" opacity=%.2f\n", client->floating ? 1 : 0,
+					client->reordering ? 1 : 0, client->minimized ? 1 : 0,
+					(int)client->state, client->anim.running ? 1 : 0,
+					client->anim.shown.width, client->anim.shown.height,
+					frame.width, frame.height,
+					surface != NULL ? surface->current.width : 0,
+					surface != NULL ? surface->current.height : 0,
+					client_titlebar(client), client_decorated(client) ? 1 : 0,
+					(double)(surface != NULL ? 1.0 : 0.0));
+				scene_dump_node(control, &client->group->node, 0);
+				control_reply_ok(control, argv[0]);
+				return;
+			}
+		}
+		control_reply_err(control, argv[0], "no client %s", argv[1]);
+		return;
+	}
+	struct wlr_scene_node *child;
+	wl_list_for_each(child, &wm->scene->tree.children, link) {
+		scene_dump_node(control, child, 0);
+	}
+	control_reply_ok(control, argv[0]);
+}
+
+/*
  * frame_stats [output]
  *
  * What the renderer counted for this output: the effect draws it had to skip
@@ -1161,6 +1293,27 @@ void cmd_blur_rect(struct control *control, int argc, char **argv,
  * that is the "no cost when the effects are off" half of the guarantee, the
  * pixels being the other half.
  */
+/*
+ * render_log [0|1|frames]
+ *
+ * A line on stderr for every node the renderer drops, and every window's
+ * surface an update leaves with nothing visible: a window that is in the tree
+ * but not in the frame is that line. `frames` above one logs every entry of
+ * that many frames instead, then stops. The reply says what the log is now.
+ */
+void cmd_render_log(struct control *control, int argc, char **argv,
+		void *data) {
+	if (argc > 2) {
+		control_reply_err(control, argv[0], "usage: %s [0|1|frames]",
+			argv[0]);
+		return;
+	}
+
+	int frames = argc == 1 ? 1 : atoi(argv[1]);
+	wlr_scene_set_render_log(frames);
+	control_reply(control, "render_log %d\n", frames);
+}
+
 void cmd_frame_stats(struct control *control, int argc, char **argv,
 		void *data) {
 	struct wm *wm = data;
