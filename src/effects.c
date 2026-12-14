@@ -1756,6 +1756,23 @@ bool warp_fade_update(struct wm *wm) {
 	return fade->running;
 }
 
+/* One picture of the window's own tree, besides the toplevel. The toplevel is
+ * the one node warp_begin() lays the whole model over; every other one is a part
+ * of that box and is read at its own place, the same way the bar's title is. */
+struct warp_collect {
+	struct warp_drag *drag;
+	double bx, by;
+};
+
+static void warp_collect_buffer(struct wlr_scene_buffer *buffer, int sx, int sy,
+		void *data) {
+	struct warp_collect *collect = data;
+	if (buffer == collect->drag->buffer) {
+		return;
+	}
+	warp_add_buffer(collect->drag, buffer, collect->bx, collect->by);
+}
+
 static void warp_collect_rects(struct warp_drag *drag, struct client *client,
 		double bx, double by) {
 	// The list is rebuilt, not extended: `client_apply_effects()` can take the
@@ -1773,8 +1790,42 @@ static void warp_collect_rects(struct warp_drag *drag, struct client *client,
 
 	// ...and the bar's title, which is a picture and not a rect: without its
 	// place in the model it stayed on the bar while the bar bent under it
+	struct warp_buffer prev[WARP_BUFFERS_MAX];
+	size_t prev_len = drag->buffers_len < WARP_BUFFERS_MAX
+		? drag->buffers_len : WARP_BUFFERS_MAX;
+	memcpy(prev, drag->buffers, sizeof(prev[0]) * prev_len);
 	drag->buffers_len = 0;
 	warp_add_buffer(drag, client->titlebar_text_node, bx, by);
+
+	// ...and the window's own pictures besides the toplevel. A client that draws
+	// its own decorations (Firefox) keeps the content in a subsurface, one node
+	// under the toplevel, whose box is mostly the empty shadow it paints around
+	// it: the model went on the toplevel alone, so the frame and the bar bent
+	// and the content stayed in the box it started in, for the length of the
+	// drag. Reproduced headless with Firefox on about:blank, seen on the
+	// owner's panel with a DevTools window.
+	if (client->scene_tree != NULL) {
+		struct warp_collect collect = { .drag = drag, .bx = bx, .by = by };
+		wlr_scene_node_for_each_buffer(&client->scene_tree->node,
+			warp_collect_buffer, &collect);
+	}
+
+	// A node that left the list keeps the model it was given: a subsurface that
+	// is hidden mid-drag is still a node, and the model is freed when the drag
+	// is done. The list is the record of what the last frame read, so the ones
+	// this frame did not collect are handed back here
+	for (size_t i = 0; i < prev_len; i++) {
+		bool kept = false;
+		for (size_t j = 0; j < drag->buffers_len; j++) {
+			if (drag->buffers[j].buffer == prev[i].buffer) {
+				kept = true;
+				break;
+			}
+		}
+		if (!kept) {
+			wlr_scene_buffer_set_warp(prev[i].buffer, NULL);
+		}
+	}
 }
 
 /* The buffer a warp is drawn on: the window's toplevel surface, which is the

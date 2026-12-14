@@ -404,6 +404,17 @@ def shadowed(compositor):
             "%d, the shape at %d" % (mid[1], drawn[1]))
 
 
+# A window whose content is not its toplevel's buffer. A client that draws its
+# own decorations (Firefox) keeps the content in a subsurface and the toplevel's
+# box is mostly the empty shadow it paints around it: the model is laid on the
+# toplevel, so every other picture of the window's tree has to be read at its
+# own place in it, the way the bar's title is.
+SUBSURFACED = (BASE.replace("titlebar = none", "titlebar = float")
+               .replace("border = 0", "border = 6")
+               .replace("radius = 0", "radius = 8")
+               + "titlebar_height = 24\nsmart_border = 0\nwarp = %d\n"
+               % AMPLITUDE)
+
 # The bar's title, which is a picture: the bar under it is a rect and the title
 # is a scene buffer, and both are drawn through the model at their own place in
 # it (wlr_scene_buffer_set_warp_at()). Read without that place, the title is the
@@ -512,6 +523,74 @@ def titled(compositor):
         raise fx.ScenarioError(
             "half of the title is missing mid-drag: %d ink pixels, %d at rest"
             % (mid[1], at_rest[1]))
+
+
+def plate_bottom(frame, content, x):
+    """The last row of the frame above the content, in one column: the bar's
+    lower edge there."""
+    for y in range(content[1] - 1, max(content[1] - 40, 0), -1):
+        if pixel(frame, x, y) == PLATE:
+            return y
+    return None
+
+
+def subsurfaced(compositor):
+    """The content bends with the frame when it is a subsurface of it.
+
+    The window's own content is a subsurface here and its toplevel is
+    transparent, which is how a client that draws its own decorations hands its
+    picture to the compositor. The model is laid on the toplevel, so the
+    subsurface has to be set on it too — at its own place, like the bar's title.
+    Read as the toplevel alone, the content stayed in the box the drag started
+    from while the frame and the bar bent away from it, which is a window whose
+    picture slides out of its own decorations for the length of the drag.
+    """
+    compositor.ok("animation_clock 1000")
+    compositor.ok("spawn_client %s --size %dx%d --color 00000000 "
+                  "--subsurface %dx%d@0,0:%02x%02x%02x"
+                  % (CLIENT, WIN_W, WIN_H, WIN_W, WIN_H, *BLUE))
+    compositor.ok("wait_mapped 1")
+    compositor.ok("settle")
+    compositor.ok("focus 1")
+    compositor.ok("move 1 200 200")
+    compositor.ok("settle")
+
+    frame = compositor.dump("-")
+    box = blue_box(frame)
+    if box is None:
+        raise fx.ScenarioError("the window's content is not drawn")
+    if box[2:] != (WIN_W, WIN_H):
+        raise fx.ScenarioError("the subsurface draws %r, not the %dx%d it asked "
+                               "for" % (box, WIN_W, WIN_H))
+    # The gap is read in the column the press takes, which is the one the model
+    # pulls the furthest: a gap read anywhere else — the far end of the bar, say
+    # — is nearly the same whether the content bends or not
+    column = box[0] + 10
+    plate = plate_bottom(frame, box, column)
+    if plate is None:
+        raise fx.ScenarioError("no frame above the window's content")
+    gap = box[1] - plate
+    print("warp: at rest the bar ends %d px above the content" % gap)
+
+    # The press is on the bar, not on the window's body: a body press moves the
+    # window without a model (the body is the client's, and the drag is its)
+    compositor.ok("pointer_press %d %d left" % (column, plate - 12))
+    compositor.ok("pointer_motion %d %d" % (column + 100, plate + 88))
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    drawn = blue_box(frame)
+    if drawn is None:
+        raise fx.ScenarioError("the dragged window's content is not drawn")
+    column = drawn[0] + 10
+    plate = plate_bottom(frame, drawn, column)
+    if plate is None:
+        raise fx.ScenarioError("the bar left the content mid-drag")
+    print("warp: mid-drag the bar ends %d px above the content, which is drawn "
+          "at %r" % (drawn[1] - plate, drawn))
+    if abs((drawn[1] - plate) - gap) > 4:
+        raise fx.ScenarioError(
+            "the content did not go with the frame: the bar ends %d px above it, "
+            "%d at rest" % (drawn[1] - plate, gap))
 
 
 def seam_misses(frame, content):
@@ -638,6 +717,8 @@ def main():
     if run(SHADOWED, shadowed, renderer="vulkan") != 0:
         return 1
     if run(TITLED, titled) != 0:
+        return 1
+    if run(SUBSURFACED, subsurfaced) != 0:
         return 1
     if run(DECORATED, seamed) != 0:
         return 1
