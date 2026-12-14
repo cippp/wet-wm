@@ -686,7 +686,16 @@ FRAMED = (BASE.replace("titlebar = none", "titlebar = float")
             "warp = %d\n" % AMPLITUDE)
 
 
-def framed(compositor):
+# The same window with the owner's settings: `float_border = 0` is no ring at
+# all, so nothing is drawn behind the bar and the two nodes that abut — the bar's
+# rect and the window's buffer — have no plate to fall back on. That is the case
+# the owner sees the strip in (TODO.md, section 1), and it is a different one
+# from `FRAMED`: there the ring's plate covered the row, and the crack was inside
+# the ring's own cut.
+FRAMED_BARE = FRAMED + "float_border = 0\n"
+
+
+def framed(compositor, label="framed"):
     """The seam under the bar is the frame, on every frame of a drag.
 
     Read column by column over the whole width of the window, on the frames of
@@ -742,14 +751,27 @@ def framed(compositor):
                 misses += 1
                 if worst is None:
                     worst = (index, x, top - 1)
-    print("warp: read %d columns over %d frames of the framed window, %d had "
-          "the backdrop under the bar" % (checked, len(frames), misses))
+    print("warp: read %d columns over %d frames of the %s window, %d had "
+          "the backdrop under the bar" % (checked, len(frames), label, misses))
     if checked < 2000:
         raise fx.ScenarioError("the frames were not read: %d columns" % checked)
     if misses:
         raise fx.ScenarioError(
             "the backdrop shows under the bar: %d columns (%r)"
             % (misses, worst))
+
+
+def framed_bare(compositor):
+    """The same seam with no ring behind the bar: the owner's `float_border = 0`.
+
+    Two warped nodes with rounded corners abut here and nothing else is under
+    them. Each one's shader measured the box edge to edge while the corner shape
+    is measured on the box's pixel centres, so half a pixel at each edge fell
+    outside the shape and was not drawn: a row of backdrop between the bar and
+    the window, on every click. `corner_alpha()` holds the point at the edge
+    instead (wlrain), and the row is the bar's.
+    """
+    framed(compositor, "bar-only")
 
 
 def still(compositor):
@@ -851,6 +873,10 @@ def main():
     if run(DECORATED, seamed) != 0:
         return 1
     if run(FRAMED, framed) != 0:
+        return 1
+    if run(FRAMED_BARE, framed_bare) != 0:
+        return 1
+    if run(FRAMED_BARE, framed_bare, renderer="vulkan") != 0:
         return 1
     if run(SHADOWED, rebuilt) != 0:
         return 1
