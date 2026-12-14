@@ -217,8 +217,13 @@ struct output {
 
 	// A commit that failed leaves this output with no page flip armed, so the
 	// frame event that brings the next frame never comes: this timer asks for
-	// one again, and `last_failure` keeps the log to a line a second
+	// one again, and `last_failure` keeps the log to a line a second. The delay
+	// doubles with the streak (see output_commit_failed()): a frame that missed
+	// is asked for again at once, an output that cannot commit at all is asked
+	// once a second instead of fifty times, and 0 is the delay of a streak that
+	// has not begun
 	struct wl_event_source *retry;
+	int retry_ms;
 	struct timespec last_failure;
 	// When the streak of failed commits began, so that one that lasts longer
 	// than a moment can be recovered by starting the output again (a page

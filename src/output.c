@@ -90,6 +90,14 @@ static bool commit_is_made_to_fail(void) {
  * already given up on it. So the output is taken down and brought back here:
  * the same disable and enable a DPMS pass makes, and the only thing seen to
  * clear it. */
+// How long the ask waits for a frame that failed, at most: a screen that cannot
+// commit is asked once a second. The streak is recovered by the restart below,
+// which takes three seconds, so the ticks are enough to reach it — and the
+// alternative is what the failed resume did: fifty attempts a second, each one a
+// render pass and a line of the backend's own log, 3954 of them in the log kept
+// from that session (TODO.md, section 7).
+#define COMMIT_RETRY_MAX_MS 1000
+
 static void output_commit_restart(struct output *output) {
 	struct wm *wm = output->wm;
 	struct wlr_output *wlr_output = output->wlr_output;
@@ -107,6 +115,7 @@ static void output_commit_restart(struct output *output) {
 	wlr_output_state_finish(&state);
 
 	output->failing_since = (struct timespec){0};
+	output->retry_ms = 0;
 	output_enable(wm, output);
 	// The panel is back with the frame it had before it was taken down, or
 	// with none: the whole screen is drawn again
@@ -136,13 +145,26 @@ static void output_commit_failed(struct output *output) {
 	}
 	if (output->failing_since.tv_sec == 0) {
 		output->failing_since = now;
-	} else if (now.tv_sec - output->failing_since.tv_sec >= 3) {
+	} else if ((now.tv_sec - output->failing_since.tv_sec) * 1000 +
+			(now.tv_nsec - output->failing_since.tv_nsec) / 1000000 >= 3000) {
 		output_commit_restart(output);
 		return;
 	}
 
+	// The first frame after a failure is asked for at once — one page flip that
+	// missed is one frame, and the slot waits the same 16 ms it always did. A
+	// streak doubles the wait instead: a screen that will not commit is not
+	// helped by asking it faster, and each ask costs a pass and a backend error
+	if (output->retry_ms == 0) {
+		output->retry_ms = 16;
+	} else if (output->retry_ms < COMMIT_RETRY_MAX_MS) {
+		output->retry_ms = output->retry_ms * 2 > COMMIT_RETRY_MAX_MS
+			? COMMIT_RETRY_MAX_MS : output->retry_ms * 2;
+	}
 	if (output->retry != NULL) {
-		wl_event_source_timer_update(output->retry, 16);
+		wlr_log(WLR_DEBUG, "wet: %s: the next frame is asked for in %d ms",
+			output->wlr_output->name, output->retry_ms);
+		wl_event_source_timer_update(output->retry, output->retry_ms);
 	}
 }
 
@@ -205,6 +227,7 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 		return;
 	}
 	output->failing_since = (struct timespec){0};
+	output->retry_ms = 0;
 
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
