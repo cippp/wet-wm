@@ -672,6 +672,86 @@ def seamed(compositor):
             "such frame)" % (misses, worst))
 
 
+# The owner's frame, on a window big enough for the crack to show: a 1 px ring,
+# a 28 px bar and the rounded corners. The ring is one rect with the window's box
+# cut out of it (the plate under the bar); the cut is a line the shader measures
+# from an interpolated uv, and a mesh cell that straddled it put the cut where
+# the field did not — a sliver of wallpaper along the seam, which is the light
+# line the owner sees under the bar every time the window springs, a click
+# included.
+FRAMED = (BASE.replace("titlebar = none", "titlebar = float")
+          .replace("border = 0", "border = 1")
+          .replace("radius = 0", "radius = 8")
+          + "titlebar_height = 28\nsmart_border = 0\nframe = geometry\n"
+            "warp = %d\n" % AMPLITUDE)
+
+
+def framed(compositor):
+    """The seam under the bar is the frame, on every frame of a drag.
+
+    Read column by column over the whole width of the window, on the frames of
+    the drag and of the settle: a pixel of backdrop in the row above the
+    content's first one is the crack, and a click alone (a press on the bar,
+    which springs the model) is enough to open it on a big window."""
+    compositor.ok("animation_clock 1000")
+    compositor.ok("spawn_client %s --size 900x600 --color 0000ff" % CLIENT)
+    compositor.ok("wait_mapped 1")
+    compositor.ok("move 1 150 150")
+    compositor.ok("settle")
+    compositor.ok("focus 1")
+    box = blue_box(compositor.dump("-"))
+    if box is None:
+        raise fx.ScenarioError("the window is not drawn")
+
+    frames = []
+    # The press alone: the model grabs the window's box and the springs pull it
+    compositor.ok("pointer_motion %d %d" % (box[0] + 300, box[1] - 14))
+    compositor.ok("pointer_press %d %d left super" % (box[0] + 300, box[1] - 14))
+    compositor.ok("settle")
+    frames.append(compositor.dump("-"))
+    for step in range(1, 9):
+        compositor.ok("pointer_motion %d %d"
+                      % (box[0] + 300 + 18 * step, box[1] - 14 + 7 * step))
+        compositor.ok("settle")
+        frames.append(compositor.dump("-"))
+    compositor.ok("pointer_release left")
+    ms = 1000
+    for _ in range(10):
+        ms += 30
+        grow(compositor, ms)
+        frames.append(compositor.dump("-"))
+
+    checked = misses = 0
+    worst = None
+    for index, frame in enumerate(frames):
+        content = blue_box(frame)
+        if content is None:
+            continue
+        left = content[0] + 12
+        right = content[0] + content[2] - 12
+        for x in range(left, right):
+            top = None
+            for y in range(max(content[1] - 60, 0), HEIGHT):
+                if pixel(frame, x, y) == BLUE:
+                    top = y
+                    break
+            if top is None or top < 8:
+                continue
+            checked += 1
+            if pixel(frame, x, top - 1) == (0, 255, 0):
+                misses += 1
+                if worst is None:
+                    worst = (index, x, top - 1)
+    print("warp: read %d columns over %d frames of the framed window, %d had "
+          "the backdrop under the bar" % (checked, len(frames), misses))
+    if checked < 2000:
+        raise fx.ScenarioError("the frames were not read: %d columns" % checked)
+    if misses:
+        raise fx.ScenarioError(
+            "the backdrop shows under the bar: %d columns (%r)"
+            % (misses, worst))
+
+
 def still(compositor):
     box = open_window(compositor)
     drag(compositor, box)
@@ -769,6 +849,8 @@ def main():
     if run(SUBSURFACED, subsurfaced) != 0:
         return 1
     if run(DECORATED, seamed) != 0:
+        return 1
+    if run(FRAMED, framed) != 0:
         return 1
     if run(SHADOWED, rebuilt) != 0:
         return 1
