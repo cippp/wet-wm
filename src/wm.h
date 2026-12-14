@@ -1243,6 +1243,11 @@ struct wm {
 		struct warp_buffer {
 			struct wlr_scene_buffer *buffer;
 			int x, y;
+			// A node this list was told about can be destroyed by the client
+			// (a resize makes new buffers): the entry is emptied instead of
+			// left holding the place the node was at
+			bool seen;
+			struct wl_listener destroy;
 		} buffers[WARP_BUFFERS_MAX];
 		size_t buffers_len;
 		// Where the press was on the window, in its own pixels, and where the

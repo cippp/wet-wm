@@ -685,6 +685,54 @@ def still(compositor):
         raise fx.ScenarioError("`warp = 0` moved the window on the next frame")
 
 
+def destroyed(compositor):
+    """A node on the list is destroyed in the middle of the drag.
+
+    Closing a popup frees its buffer, and that buffer was on the list the last
+    frame read: a list that keeps the pointer writes to freed memory on the next
+    frame, which is what a resize did to a live session (`wet` died on a
+    SIGSEGV in `warp_collect_rects`). The node goes, the drag goes on, and the
+    window settles on the box it was dragged to.
+    """
+    compositor.ok("animation_clock 1000")
+    compositor.ok("spawn_client %s --size %dx%d --color 0000ff --popup-toggle"
+                  % (CLIENT, WIN_W, WIN_H))
+    compositor.ok("wait_mapped 1")
+    compositor.ok("settle")
+    compositor.ok("focus 1")
+    box = blue_box(compositor.dump("-"))
+    if box is None:
+        raise fx.ScenarioError("the window is not drawn")
+
+    # The press is on the bar, which is where the model starts
+    compositor.ok("pointer_press %d %d left" % (box[0] + 40, box[1] - 12))
+    compositor.ok("pointer_motion %d %d" % (box[0] + 140, box[1] + 88))
+    compositor.ok("settle")
+    # The popup goes while the model is drawing, and the drag goes on
+    compositor.ok("signal_client 1 USR1")
+    compositor.ok("settle")
+    compositor.ok("pointer_motion %d %d" % (box[0] + 200, box[1] + 128))
+    compositor.ok("settle")
+    if blue_box(compositor.dump("-")) is None:
+        raise fx.ScenarioError("the window is not drawn after the node went")
+    compositor.ok("pointer_release left")
+    compositor.ok("settle")
+
+    ms = 1030
+    settled = None
+    for _ in range(100):
+        ms += 50
+        grow(compositor, ms)
+        settled = blue_box(compositor.dump("-"))
+        if settled is not None and settled[2:] == (WIN_W, WIN_H) \
+                and settled[0] >= box[0] + 150:
+            break
+    if settled is None or settled[2:] != (WIN_W, WIN_H):
+        raise fx.ScenarioError("the window did not settle on its box: %r"
+                               % (settled,))
+    print("warp: after a node went mid-drag it settles at %r" % (settled,))
+
+
 def run(extra, body, renderer=None):
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
@@ -723,6 +771,8 @@ def main():
     if run(DECORATED, seamed) != 0:
         return 1
     if run(SHADOWED, rebuilt) != 0:
+        return 1
+    if run(DECORATED, destroyed) != 0:
         return 1
     if run(STILL, still) != 0:
         return 1

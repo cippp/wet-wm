@@ -1652,23 +1652,57 @@ static void warp_add_rect(struct warp_drag *drag, struct wlr_scene_rect *rect,
  * window's box, not the whole of it: the bar's title sits on the bar, above the
  * body, and the model's field has to be read where that part is — the same call
  * the rects make, with the buffer's own place in the model. */
+// A buffer the list holds was destroyed: the entry is emptied, so nothing is
+// written to the place it was at (a resize makes new buffers under a live drag)
+static void warp_buffer_destroyed(struct wl_listener *listener, void *data) {
+	struct warp_buffer *entry = wl_container_of(listener, entry, destroy);
+	entry->buffer = NULL;
+	wl_list_remove(&entry->destroy.link);
+	wl_list_init(&entry->destroy.link);
+}
+
 static void warp_add_buffer(struct warp_drag *drag,
 		struct wlr_scene_buffer *buffer, double bx, double by) {
-	if (buffer == NULL || drag->buffers_len >= WARP_BUFFERS_MAX) {
+	if (buffer == NULL) {
 		return;
 	}
 	int x = 0, y = 0;
 	if (!wlr_scene_node_coords(&buffer->node, &x, &y)) {
 		return;
 	}
-	drag->buffers[drag->buffers_len++] = (struct warp_buffer){
-		.buffer = buffer,
-		.x = (int)lround(x - bx),
-		.y = (int)lround(y - by),
-	};
-	wlr_scene_buffer_set_warp_at(buffer, drag->model,
-		drag->buffers[drag->buffers_len - 1].x,
-		drag->buffers[drag->buffers_len - 1].y);
+	// The list is the record of what the last frame read, and a node is on it
+	// once: this frame's walk can reach the same buffer twice
+	struct warp_buffer *entry = NULL;
+	for (size_t i = 0; i < drag->buffers_len; i++) {
+		if (drag->buffers[i].buffer == buffer) {
+			entry = &drag->buffers[i];
+			break;
+		}
+	}
+	if (entry == NULL) {
+		// A place a destroyed or a left node had: the entries are never moved,
+		// because the listener is a part of one and points at its own address
+		for (size_t i = 0; i < drag->buffers_len; i++) {
+			if (drag->buffers[i].buffer == NULL) {
+				entry = &drag->buffers[i];
+				break;
+			}
+		}
+		if (entry == NULL) {
+			if (drag->buffers_len >= WARP_BUFFERS_MAX) {
+				return;
+			}
+			entry = &drag->buffers[drag->buffers_len++];
+		}
+		*entry = (struct warp_buffer){0};
+		entry->buffer = buffer;
+		entry->destroy.notify = warp_buffer_destroyed;
+		wl_signal_add(&buffer->node.events.destroy, &entry->destroy);
+	}
+	entry->seen = true;
+	entry->x = (int)lround(x - bx);
+	entry->y = (int)lround(y - by);
+	wlr_scene_buffer_set_warp_at(buffer, drag->model, entry->x, entry->y);
 }
 
 /* The decorations of the window being dragged, all through one model. The
@@ -1789,12 +1823,12 @@ static void warp_collect_rects(struct warp_drag *drag, struct client *client,
 	warp_add_rect(drag, client->dim, bx, by);
 
 	// ...and the bar's title, which is a picture and not a rect: without its
-	// place in the model it stayed on the bar while the bar bent under it
-	struct warp_buffer prev[WARP_BUFFERS_MAX];
-	size_t prev_len = drag->buffers_len < WARP_BUFFERS_MAX
-		? drag->buffers_len : WARP_BUFFERS_MAX;
-	memcpy(prev, drag->buffers, sizeof(prev[0]) * prev_len);
-	drag->buffers_len = 0;
+	// place in the model it stayed on the bar while the bar bent under it.
+	// Nothing is thrown away first: an entry the walk below does not reach is
+	// one to hand back, and the entries are marked as they are reached
+	for (size_t i = 0; i < drag->buffers_len; i++) {
+		drag->buffers[i].seen = false;
+	}
 	warp_add_buffer(drag, client->titlebar_text_node, bx, by);
 
 	// ...and the window's own pictures besides the toplevel. A client that draws
@@ -1812,19 +1846,21 @@ static void warp_collect_rects(struct warp_drag *drag, struct client *client,
 
 	// A node that left the list keeps the model it was given: a subsurface that
 	// is hidden mid-drag is still a node, and the model is freed when the drag
-	// is done. The list is the record of what the last frame read, so the ones
-	// this frame did not collect are handed back here
-	for (size_t i = 0; i < prev_len; i++) {
-		bool kept = false;
-		for (size_t j = 0; j < drag->buffers_len; j++) {
-			if (drag->buffers[j].buffer == prev[i].buffer) {
-				kept = true;
-				break;
-			}
+	// is done. The ones this frame did not reach are handed back here, and an
+	// entry whose node was destroyed is only dropped — writing to it would be a
+	// write to freed memory, which is what a resize under a drag did
+	for (size_t i = 0; i < drag->buffers_len; i++) {
+		struct warp_buffer *entry = &drag->buffers[i];
+		if (entry->buffer == NULL) {
+			continue;
 		}
-		if (!kept) {
-			wlr_scene_buffer_set_warp(prev[i].buffer, NULL);
+		if (entry->seen) {
+			continue;
 		}
+		wlr_scene_buffer_set_warp(entry->buffer, NULL);
+		wl_list_remove(&entry->destroy.link);
+		wl_list_init(&entry->destroy.link);
+		entry->buffer = NULL;
 	}
 }
 
@@ -2050,7 +2086,9 @@ bool warp_update(struct wm *wm) {
 		wlr_scene_rect_warp_refresh(drag->rects[i].rect);
 	}
 	for (size_t i = 0; i < drag->buffers_len; i++) {
-		wlr_scene_buffer_warp_refresh(drag->buffers[i].buffer);
+		if (drag->buffers[i].buffer != NULL) {
+			wlr_scene_buffer_warp_refresh(drag->buffers[i].buffer);
+		}
 	}
 	if (drag->client->shadow != NULL) {
 		wlr_scene_shadow_warp_refresh(drag->client->shadow);
@@ -2094,8 +2132,18 @@ static void warp_drop(struct wm *wm) {
 			wlr_scene_rect_set_warp(drag->rects[i].rect, NULL, 0, 0);
 		}
 		for (size_t i = 0; i < drag->buffers_len; i++) {
-			wlr_scene_buffer_set_warp(drag->buffers[i].buffer, NULL);
+			struct warp_buffer *entry = &drag->buffers[i];
+			if (entry->buffer == NULL) {
+				continue;
+			}
+			wlr_scene_buffer_set_warp(entry->buffer, NULL);
+			wl_list_remove(&entry->destroy.link);
+		wl_list_init(&entry->destroy.link);
+			entry->buffer = NULL;
 		}
+		// The drag is over: the list is the next drag's to fill, and the
+		// entries are not pointers to keep across it
+		drag->buffers_len = 0;
 		// The shadow goes back to its own box: the warp bends the shape it is
 		// cast by, and a NULL model draws the box again, damaging the hull the
 		// grid covered (see warp_add_shadow()). Its colour was never changed
