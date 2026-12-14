@@ -98,12 +98,12 @@ def half(frame, what):
 class Drag:
     """A window over a checkerboard, and the clock the frames land on."""
 
-    def __init__(self, compositor):
+    def __init__(self, compositor, client_args=""):
         self.compositor = compositor
         compositor.ok(WALLPAPER)
         compositor.ok("animation_clock 1000")
-        compositor.ok("spawn_client %s --size %dx%d --color 10101080"
-                      % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("spawn_client %s --size %dx%d --color 10101080 %s"
+                      % (CLIENT, WIN_W, WIN_H, client_args))
         compositor.ok("wait_mapped 1")
         compositor.ok("move 1 %d %d" % (WIN_X, WIN_Y))
         compositor.ok("settle")
@@ -161,6 +161,29 @@ def fades(compositor):
     blurred(drag.clock(1600), "the blur is back when the drag is over")
 
 
+def protocol_blur(compositor):
+    """A client that asks for the blur through ext-background-effect-v1 gets a
+    node of the scene's own, under its surface, and not the window's blur: the
+    drag has to paint that one away too, or the backdrop stays square under a
+    window that is bending (seen with foot on the owner's panel)."""
+    drag = Drag(compositor, "--blur-region 0,0,%d,%d" % (WIN_W, WIN_H))
+    drag.clock(1000)
+    blurred(compositor.dump("-"), "the window at rest has its protocol blur")
+
+    # The clock is set before the motion, so the frame it lands on is the first
+    # frame of the fade and not the last one
+    drag.press()
+    drag.clock(1200)
+    drag.move(6, 6)
+    blurred(drag.clock(1200), "the motion's own frame is still blurred")
+    half(drag.clock(1300), "half way through the fade the protocol blur is "
+                           "half there")
+    sharp(drag.clock(1400), "the fade is over and the protocol blur is gone")
+
+    drag.release()
+    blurred(drag.clock(1600), "the protocol blur is back when the drag is over")
+
+
 def no_fade(compositor):
     drag = Drag(compositor)
     drag.press()
@@ -175,6 +198,9 @@ def main():
     os.environ["WET_CONFIG"] = write_config(directory, FADE)
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         fades(compositor)
+
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        protocol_blur(compositor)
 
     os.environ["WET_CONFIG"] = write_config(directory, 0)
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:

@@ -1739,9 +1739,89 @@ static void warp_add_shadow(struct warp_drag *drag, struct client *client,
 // It goes away over `drag_fade` ms instead of on the frame it happens, and comes
 // back the same way when the window is its box again: the rim is a cut in the
 // picture, and a cut at the edge of a moving window is what the eye lands on.
+// The blur a client asked for through ext-background-effect-v1 is not the one
+// `client->blur` points at: the scene makes that node itself, under the
+// surface's own tree (types/scene/surface.c), over the region the client named.
+// It is a pass over a box like ours, so it leaves the same rim when the window
+// bends out of that box, and `warp_blur_fade()` is what stings it: foot asks
+// for its blur this way, and its backdrop sat still and square under a window
+// that was bending.
+//
+// The node is the scene's to make and to destroy on the client's commits, so it
+// is looked up again on every frame rather than kept: this walk is the lookup
+// and the write at once. A negative alpha only reads.
+struct warp_blur_walk {
+	float set;
+	float found;
+	bool any;
+};
+
+static void warp_blur_walk_buffer(struct wlr_scene_buffer *buffer, int sx,
+		int sy, void *data) {
+	struct warp_blur_walk *walk = data;
+	struct wlr_scene_surface *surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (surface == NULL) {
+		return;
+	}
+	struct wlr_scene_blur *blur =
+		wlr_scene_surface_get_background_effect(surface);
+	if (blur == NULL) {
+		return;
+	}
+	if (!walk->any) {
+		walk->any = true;
+		walk->found = blur->alpha;
+	}
+	if (walk->set >= 0.0f) {
+		wlr_scene_blur_set_alpha(blur, walk->set);
+	}
+}
+
+static bool warp_protocol_blur(struct client *client, float set, float *found) {
+	if (client == NULL || client->scene_tree == NULL) {
+		return false;
+	}
+	struct warp_blur_walk walk = { .set = set };
+	wlr_scene_node_for_each_buffer(&client->scene_tree->node,
+		warp_blur_walk_buffer, &walk);
+	if (found != NULL) {
+		*found = walk.found;
+	}
+	return walk.any;
+}
+
+// Both backdrops of the window at one alpha: the one we make and the one the
+// client's protocol object made
+static void warp_blur_set(struct client *client, float alpha) {
+	if (client == NULL) {
+		return;
+	}
+	if (client->blur != NULL) {
+		wlr_scene_blur_set_alpha(client->blur, alpha);
+	}
+	warp_protocol_blur(client, alpha, NULL);
+}
+
 static void warp_blur_fade(struct wm *wm, struct client *client, float to) {
 	struct warp_fade *fade = &wm->warp_fade;
-	if (client == NULL || client->blur == NULL) {
+	// Which backdrops the window has, and what the one it is drawn at is at: a
+	// window that asks for the effect through the protocol has no `client->blur`
+	// at all, and one with both fades them together
+	bool any = false;
+	float from = to;
+	if (client != NULL && client->blur != NULL) {
+		any = true;
+		from = client->blur->alpha;
+	}
+	float protocol = 0.0f;
+	if (warp_protocol_blur(client, -1.0f, &protocol)) {
+		if (!any) {
+			from = protocol;
+		}
+		any = true;
+	}
+	if (!any) {
 		fade->running = false;
 		fade->client = NULL;
 		return;
@@ -1752,12 +1832,12 @@ static void warp_blur_fade(struct wm *wm, struct client *client, float to) {
 	fade->client = client;
 	// The node knows what it is drawn at, which is not `alpha` after a rebuild
 	// of the window's frame: it comes back opaque
-	fade->from = client->blur->alpha;
+	fade->from = from;
 	fade->to = to;
 	if (wm->drag_fade <= 0 || fade->from == to) {
 		fade->alpha = to;
 		fade->running = false;
-		wlr_scene_blur_set_alpha(client->blur, to);
+		warp_blur_set(client, to);
 		return;
 	}
 	fade->alpha = fade->from;
@@ -1773,7 +1853,7 @@ bool warp_fade_update(struct wm *wm) {
 	if (!fade->running) {
 		return false;
 	}
-	if (fade->client == NULL || fade->client->blur == NULL || wm->drag_fade <= 0) {
+	if (fade->client == NULL || wm->drag_fade <= 0) {
 		fade->running = false;
 		return false;
 	}
@@ -1786,7 +1866,7 @@ bool warp_fade_update(struct wm *wm) {
 		fade->alpha = (float)((double)fade->from
 			+ (double)(fade->to - fade->from) * t);
 	}
-	wlr_scene_blur_set_alpha(fade->client->blur, fade->alpha);
+	warp_blur_set(fade->client, fade->alpha);
 	return fade->running;
 }
 
@@ -2078,9 +2158,10 @@ bool warp_update(struct wm *wm) {
 	warp_debug_frame(drag, bx, by);
 	warp_add_shadow(drag, drag->client, bx, by);
 	// The blur is set again every frame: a rebuild of the window's frame
-	// replaces the node with an opaque one, and the fade may have moved on
-	if (drag->moved && drag->client->blur != NULL) {
-		wlr_scene_blur_set_alpha(drag->client->blur, wm->warp_fade.alpha);
+	// replaces the node with an opaque one, a commit of the client's own makes
+	// the scene's backdrop node afresh, and the fade may have moved on
+	if (drag->moved) {
+		warp_blur_set(drag->client, wm->warp_fade.alpha);
 	}
 	for (size_t i = 0; i < drag->rects_len; i++) {
 		wlr_scene_rect_warp_refresh(drag->rects[i].rect);
