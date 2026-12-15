@@ -923,6 +923,196 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 	wlr_seat_pointer_notify_button(wm->seat, time_msec, button, state);
 }
 
+/* The window as a person sees it on screen: the content box the drag moves,
+ * the border around it and the bar above it. The snap catches the edge a person
+ * aims at, and every side of the window is that edge. */
+static struct wlr_box snap_frame_box(struct client *client,
+		struct wlr_box content) {
+	int border = client_border(client);
+	int title = client_titlebar(client);
+	return (struct wlr_box){
+		.x = content.x - border,
+		.y = content.y - border - title,
+		.width = content.width + 2 * border,
+		.height = content.height + 2 * border + title,
+	};
+}
+
+static struct wlr_box snap_client_frame(struct client *client) {
+	return snap_frame_box(client, drawn_box(client));
+}
+
+static bool snap_near(int edge, int target, int gap) {
+	return gap > 0 && abs(edge - target) < gap;
+}
+
+static bool snap_overlap(int a0, int a1, int b0, int b1) {
+	return a0 <= b1 && b0 <= a1;
+}
+
+/* The work area of the screen the pointer is on, the same one a release snap
+ * asks about. */
+static bool snap_work_area(struct wm *wm, struct client *client,
+		struct wlr_box *area) {
+	struct output *output = place_output(wm, client);
+	if (output == NULL) {
+		return false;
+	}
+	*area = output->usable;
+	if (area->width <= 0 || area->height <= 0) {
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
+			area);
+	}
+	return area->width > 0 && area->height > 0;
+}
+
+/* A floating window dragged while the button is still down: when one of its
+ * frame edges comes within `snap_window` px of another window's edge or of the
+ * work area's edge, it sticks there. Only a whole window (not a tile the layout
+ * is lifting out for a reorder, and not a maximized one) snaps. */
+static void snap_floating_move(struct wm *wm, struct client *client,
+		int *x, int *y, int width, int height) {
+	int gap = wm->snap_window;
+	if (gap <= 0 || !client->floating || client->reordering
+			|| client->state != WINDOW_NORMAL) {
+		return;
+	}
+	struct output *output = place_output(wm, client);
+	struct wlr_box frame = snap_frame_box(client,
+		(struct wlr_box){ *x, *y, width, height });
+	struct client *other;
+	wl_list_for_each(other, &wm->clients, link) {
+		if (other == client || !client_visible(wm, other)
+				|| other->state == WINDOW_FULLSCREEN
+				|| output_of_client(wm, other) != output) {
+			continue;
+		}
+		struct wlr_box t = snap_client_frame(other);
+		int right = t.x + t.width;
+		int bottom = t.y + t.height;
+		if (snap_overlap(frame.y, frame.y + frame.height, t.y, bottom)) {
+			if (snap_near(frame.x, right, gap)) {
+				frame.x = right;
+			} else if (snap_near(frame.x + frame.width, t.x, gap)) {
+				frame.x = t.x - frame.width;
+			}
+		}
+		if (snap_overlap(frame.x, frame.x + frame.width, t.x, right)) {
+			if (snap_near(frame.y, bottom, gap)) {
+				frame.y = bottom;
+			} else if (snap_near(frame.y + frame.height, t.y, gap)) {
+				frame.y = t.y - frame.height;
+			}
+		}
+		// A corner meets a corner: once one edge is flush, the other axis can
+		// snap to the same window's end even where the boxes no longer overlap
+		if (frame.x == right || frame.x + frame.width == t.x) {
+			if (snap_near(frame.y, bottom, gap)) {
+				frame.y = bottom;
+			} else if (snap_near(frame.y + frame.height, t.y, gap)) {
+				frame.y = t.y - frame.height;
+			}
+		}
+		if (frame.y == bottom || frame.y + frame.height == t.y) {
+			if (snap_near(frame.x, right, gap)) {
+				frame.x = right;
+			} else if (snap_near(frame.x + frame.width, t.x, gap)) {
+				frame.x = t.x - frame.width;
+			}
+		}
+	}
+	struct wlr_box area;
+	if (snap_work_area(wm, client, &area)) {
+		if (snap_near(frame.x, area.x, gap)) {
+			frame.x = area.x;
+		} else if (snap_near(frame.x + frame.width, area.x + area.width, gap)) {
+			frame.x = area.x + area.width - frame.width;
+		}
+		if (snap_near(frame.y, area.y, gap)) {
+			frame.y = area.y;
+		} else if (snap_near(frame.y + frame.height, area.y + area.height, gap)) {
+			frame.y = area.y + area.height - frame.height;
+		}
+	}
+	int border = client_border(client);
+	int title = client_titlebar(client);
+	*x = frame.x + border;
+	*y = frame.y + border + title;
+}
+
+/* The same for a resize, on the edges the drag is moving: the other sides stay
+ * where the press left them, and only the edge under the pointer can stick. */
+static void snap_floating_resize(struct wm *wm, struct client *client,
+		int *x, int *y, int *width, int *height) {
+	int gap = wm->snap_window;
+	if (gap <= 0 || !client->floating || client->reordering
+			|| client->state != WINDOW_NORMAL) {
+		return;
+	}
+	int border = client_border(client);
+	int title = client_titlebar(client);
+	struct wlr_box frame = snap_frame_box(client, (struct wlr_box){
+		.x = *x, .y = *y, .width = *width, .height = *height });
+	int frame_right = frame.x + frame.width;
+	int frame_bottom = frame.y + frame.height;
+	bool left = wm->grab_left;
+	bool top = wm->grab_top;
+
+	struct output *output = place_output(wm, client);
+	struct client *other;
+	wl_list_for_each(other, &wm->clients, link) {
+		if (other == client || !client_visible(wm, other)
+				|| other->state == WINDOW_FULLSCREEN
+				|| output_of_client(wm, other) != output) {
+			continue;
+		}
+		struct wlr_box t = snap_client_frame(other);
+		if (snap_overlap(frame.y, frame.y + frame.height, t.y,
+				t.y + t.height)) {
+			if (left && snap_near(frame.x, t.x + t.width, gap)) {
+				frame.x = t.x + t.width;
+				frame.width = frame_right - frame.x;
+			} else if (!left && snap_near(frame_right, t.x, gap)) {
+				frame.width = t.x - frame.x;
+			}
+		}
+		if (snap_overlap(frame.x, frame.x + frame.width, t.x,
+				t.x + t.width)) {
+			if (top && snap_near(frame.y, t.y + t.height, gap)) {
+				frame.y = t.y + t.height;
+				frame.height = frame_bottom - frame.y;
+			} else if (!top && snap_near(frame_bottom, t.y, gap)) {
+				frame.height = t.y - frame.y;
+			}
+		}
+	}
+	struct wlr_box area;
+	if (snap_work_area(wm, client, &area)) {
+		if (left && snap_near(frame.x, area.x, gap)) {
+			frame.x = area.x;
+			frame.width = frame_right - frame.x;
+		} else if (!left && snap_near(frame_right, area.x + area.width, gap)) {
+			frame.width = area.x + area.width - frame.x;
+		}
+		if (top && snap_near(frame.y, area.y, gap)) {
+			frame.y = area.y;
+			frame.height = frame_bottom - frame.y;
+		} else if (!top && snap_near(frame_bottom, area.y + area.height, gap)) {
+			frame.height = area.y + area.height - frame.y;
+		}
+	}
+
+	int width2 = frame.width - 2 * border;
+	int height2 = frame.height - 2 * border - title;
+	if (width2 < 1 || height2 < 1) {
+		return;
+	}
+	*x = frame.x + border;
+	*y = frame.y + border + title;
+	*width = width2;
+	*height = height2;
+}
+
 /* The pointer moved, and a drag is on: the window follows it. A move puts the
  * group where the pointer is minus the distance the grab started at; a resize
  * changes the buffer by how far the pointer travelled, and moves the window's
@@ -948,7 +1138,11 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 	int dy = (int)ly - wm->grab_y;
 
 	if (wm->cursor_mode == CURSOR_MOVE) {
-		client_set_position(client, wm->grab_geo.x + dx, wm->grab_geo.y + dy);
+		int x = wm->grab_geo.x + dx;
+		int y = wm->grab_geo.y + dy;
+		snap_floating_move(wm, client, &x, &y, wm->grab_geo.width,
+			wm->grab_geo.height);
+		client_set_position(client, x, y);
 		warp_motion(wm, client);
 		return;
 	}
@@ -961,12 +1155,14 @@ void drag_motion(struct wm *wm, double lx, double ly) {
 	if (height < 1) {
 		height = 1;
 	}
+	int x = wm->grab_geo.x + (wm->grab_left ? dx : 0);
+	int y = wm->grab_geo.y + (wm->grab_top ? dy : 0);
+	snap_floating_resize(wm, client, &x, &y, &width, &height);
 	// The place first: an X11 window is configured with both, and the configure
 	// `client_set_position()` sends carries the size the window has now — the one
 	// `client_set_size()` below asks for is the last word, and it carries the
 	// place the scene just took
-	client_set_position(client, wm->grab_geo.x + (wm->grab_left ? dx : 0),
-		wm->grab_geo.y + (wm->grab_top ? dy : 0));
+	client_set_position(client, x, y);
 	client_set_size(client, width, height);
 }
 

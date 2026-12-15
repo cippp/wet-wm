@@ -120,6 +120,12 @@ out_gaps = 0
 # near two edges, that quarter). 0 is off, and the default.
 snap = 0
 
+# How near another window's edge or the work area's edge a floating window has to
+# come while it is dragged or resized to stick there, while the button is still
+# down. The frame is what sticks: the content, its border and its bar. 0 is off,
+# and the default.
+snap_window = 0
+
 # The layout the compositor starts in: tile, float or monocle. Float is the
 # default, and the layout of every window nobody has asked for tiling yet. Every
 # workspace starts in it, and each one keeps its own afterwards — `layout` on the

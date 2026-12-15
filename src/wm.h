@@ -1441,6 +1441,9 @@ struct wm {
 	// How near an edge a dragged window has to be released to snap there; 0 is
 	// off, and the default
 	int snap;
+	// How near another window's edge or the work area's edge a dragged floating
+	// window snaps while the button is still down; 0 is off, and the default
+	int snap_window;
 	// Per corner, like the renderer takes them: `set_effects radius N` sets all
 	// four, `corner_radii` sets them apart. The scenario that rotates the output
 	// needs one corner rounded and three square, because a symmetric shape would

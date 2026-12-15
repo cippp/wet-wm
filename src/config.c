@@ -176,6 +176,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->gaps = config->gaps;
 	wm->out_gaps = config->out_gaps;
 	wm->snap = config->snap;
+	wm->snap_window = config->snap_window;
 	wm->border_width = config->border_width;
 	wm->float_border = config->float_border;
 	wm->smart_border = config->smart_border;

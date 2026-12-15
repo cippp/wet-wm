@@ -350,7 +350,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 92
+#define CONFIG_KEY_MAX 96
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -400,6 +400,9 @@ struct config {
 	int gaps;
 	int out_gaps;
 	int snap;
+	// The distance at which a dragged float sticks to another window or the
+	// work area's edge while moving or resizing; 0 is off, and the default
+	int snap_window;
 	// How long the toast stays on screen, in ms. 0 is the effect switched off:
 	// nothing is drawn and the message is only logged
 	int notify_timeout;

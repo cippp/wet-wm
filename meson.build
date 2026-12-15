@@ -303,7 +303,7 @@ if test_client != ''
 		'config_autostart', 'config_wallpaper', 'startup_command',
 		'config_duplicate_bind', 'tiled_state', 'protocols',
 		'workspace_swap', 'dialog', 'toplevel_list',
-		'fullscreen', 'maximize', 'gaps', 'snap', 'tile_smaller',
+		'fullscreen', 'maximize', 'gaps', 'snap', 'snap_window', 'tile_smaller',
 		'tile_even', 'damage',
 		'modifiers', 'master',
 		'workspace_layout', 'workspace_settings', 'workspaces_count', 'layouts',
