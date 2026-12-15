@@ -49,11 +49,14 @@ def count_red(image):
 
 def main():
     # The defaults, and the session's own file kept out of the run: the layout
-    # is float, so `move` is where the window stays
+    # is float, so `move` is where the window stays. No bar: the menu's rows
+    # and the window's place are read in the window's own box, and a bar would
+    # cover part of the menu above it
     directory = tempfile.mkdtemp()
     os.environ["WET_CONFIG"] = os.path.join(directory, "config")
     with open(os.environ["WET_CONFIG"], "w") as file:
-        file.write("# the defaults: floating windows\n")
+        file.write("# the defaults: floating windows, no bar\n"
+                   "titlebar = none\n")
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok("set_wallpaper solid 00ff00")

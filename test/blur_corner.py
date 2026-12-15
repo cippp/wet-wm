@@ -46,6 +46,9 @@ WHITE = (255, 255, 255)
 
 def config(squircle=None):
     text = ("blur = 3 5\n"
+            # The corner probed is the window's own; with a bar the top edge
+            # belongs to the bar and the body under it is square
+            "titlebar = none\n"
             "blur_cache = 0\n"
             "radius = %d\n"
             "border = 0\n"

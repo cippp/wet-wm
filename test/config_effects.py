@@ -41,16 +41,20 @@ RED = (255, 0, 0)
 FOCUSED = (0, 84, 120)
 
 ON = """\
+# No bar: the checks read the window's own corners and the border around it
+titlebar = none
 border = %d
 radius = %d
 shadow = 16
 blur = 2 6
 blur_cache = 1
-# The one window here is the only tiled one, and its frame is what is looked at
+# The window is drawn in the default floating layout; its frame is what is
+# looked at
 smart_border = 0
 """ % (BORDER, RADIUS)
 
 OFF = """\
+titlebar = none
 border = 0
 radius = 0
 shadow = 0
@@ -58,6 +62,7 @@ blur = 0 0
 """
 
 ANIMATED = """\
+titlebar = none
 animations = 400
 """
 

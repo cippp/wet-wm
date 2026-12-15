@@ -68,6 +68,9 @@ WIN_W, WIN_H = 300, 200
 # just being drawn inside the output
 CONFIG = """\
 layout = float
+# No bar: the pixel checks read the box the window is given, and a bar would
+# sit above it
+titlebar = none
 # A border is drawn on this test's window whatever else is on the screen:
 # `smart_border` takes the frame off the lone tiled window, and this scenario
 # wants the frame to see

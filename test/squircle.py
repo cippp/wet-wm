@@ -50,7 +50,9 @@ FOCUSED = (0, 84, 120)
 
 CIRCLE = """\
 radius = %d
-# The one window here is the only tiled one, and its frame is what is looked at
+# No bar: the probe is the window's own top corner, and a bar covering that
+# edge makes the body under it square (the last part adds the bar back)
+titlebar = none
 smart_border = 0
 """ % RADIUS
 
@@ -62,8 +64,9 @@ EXPLICIT_CIRCLE = CIRCLE + "squircle = 0\n"
 # that gets a bar. The bar sits on the edge the body was rounding, and that edge
 # is the bar's, not the window's — with the body rounded under it, the wallpaper
 # showed through the notch at both ends of the bar
-BAR = SQUIRCLED + ("titlebar = float\ntitlebar_height = 28\n"
-                   "rule = umbrella-toplevel \"*\" float\n")
+BAR = (SQUIRCLED.replace("titlebar = none\n", "")
+       + ("titlebar = float\ntitlebar_height = 28\n"
+          "rule = umbrella-toplevel \"*\" float\n"))
 
 
 def run(compositor, path, contents):

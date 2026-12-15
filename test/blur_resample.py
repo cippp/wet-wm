@@ -46,6 +46,9 @@ def write_config(directory):
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write("layout = float\n"
+                   # The region is the window's own box; a bar above it would
+                   # move the window and put the bar's pixels in the region
+                   "titlebar = none\n"
                    "blur = 3 5\n"
                    "radius = 12\n"
                    "border = 2\n"
