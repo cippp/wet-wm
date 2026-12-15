@@ -104,6 +104,14 @@ def blue_box(frame):
     return left, top, right - left + 1, bottom - top + 1
 
 
+def blue_top(frame, x):
+    """The top row of the window's blue at one column: HEIGHT if none."""
+    for y in range(HEIGHT):
+        if pixel(frame, x, y) == BLUE:
+            return y
+    return HEIGHT
+
+
 def drag(compositor, box):
     """The press on the top-left corner and the motion away from it."""
     compositor.ok("pointer_press %d %d left super"
@@ -155,16 +163,23 @@ def wobbles(compositor):
         raise fx.ScenarioError("the top of the window does not trail: its blue "
                                "starts at %d, the box at %d"
                                % (drawn[1], moved[1]))
-    if drawn[2] * drawn[3] <= WIN_W * WIN_H:
-        raise fx.ScenarioError("the window is not deformed at all: %r drawn "
-                               "over a %dx%d box" % (drawn, WIN_W, WIN_H))
+    # ...and it is deformed, not the box moved back by a fixed amount: the
+    # point the pointer took is on the box, the far side is held behind it, so
+    # the top edge slopes from the trailing corner to the far one
+    near = blue_top(frame, moved[0] + 2)
+    far = blue_top(frame, drawn[0] + drawn[2] - 4)
+    if near < far + AMPLITUDE // 2:
+        raise fx.ScenarioError(
+            "the window is the box moved back, not deformed: its top edge is "
+            "at %d near the pointer and %d at the far side" % (near, far))
 
-    # Let go: the anchor goes back to its corner, and the springs take the rest
-    # of the grid back to the box. The frames in between are neither the box
-    # nor the shape the drag left
+    # Let go: the springs take the grid back to the box. The frames in between
+    # are neither the box nor the shape the drag left. The model's tick is 15 ms
+    # and the springs take a few of them to move a pixel, so the frame read
+    # here is 80 ms in, not the first tick
     compositor.ok("pointer_release left")
     compositor.ok("settle")
-    ms = 1030
+    ms = 1080
     grow(compositor, ms)
     mid = blue_box(compositor.dump("-"))
     if mid is None:
@@ -214,6 +229,48 @@ def wobbles(compositor):
 
     print("warp: it trails at %r, was %r after the release, and settles at %r, "
           "with nothing left outside it" % (drawn, mid, settled))
+
+
+def follows(compositor):
+    """The window goes with the pointer from the first pixel.
+
+    The point the press took used to stay where it was on the screen: the drag
+    had to go `warp` px before the window moved at all (`resist.mkv`, 64 px).
+    The grabbed point is moved to the pointer's place in the window now, so a
+    drag shorter than `warp` moves the window too: the rest of the grid trails
+    and the springs settle it in the box the pointer put it in.
+    """
+    box = open_window(compositor)
+    compositor.ok("pointer_motion %d %d" % (box[0] + 10, box[1] + 10))
+    compositor.ok("pointer_press %d %d left super" % (box[0] + 10, box[1] + 10))
+    compositor.ok("pointer_motion %d %d" % (box[0] + 16, box[1] + 16))
+    compositor.ok("settle")
+    ms = 1000
+    for _ in range(20):
+        ms += 50
+        grow(compositor, ms)
+    held = blue_box(compositor.dump("-"))
+    moved = (box[0] + 6, box[1] + 6, WIN_W, WIN_H)
+    if held is None:
+        raise fx.ScenarioError("the dragged window is not drawn")
+    print("warp: dragged %d px, the warp is %d: the box is %r and the window "
+          "draws %r while it is held" % (moved[0] - box[0], AMPLITUDE, moved,
+                                         held))
+    if held != moved:
+        raise fx.ScenarioError(
+            "the window did not go with the pointer: it is drawn at %r, the box "
+            "is %r" % (held, moved))
+    compositor.ok("pointer_release left")
+    compositor.ok("settle")
+    for _ in range(80):
+        ms += 50
+        grow(compositor, ms)
+    settled = blue_box(compositor.dump("-"))
+    if settled != moved:
+        raise fx.ScenarioError("the window settled at %r, not on its box %r"
+                               % (settled, moved))
+    print("warp: a drag of %d px moves the window, which settles at %r"
+          % (moved[0] - box[0], settled))
 
 
 def outside(box, frame):
@@ -434,32 +491,41 @@ BUTTONS = ((192, 80, 80), (79, 157, 90), (192, 160, 80))
 
 
 def bar_ink(frame, content):
-    """The title's ink: (left, count), or None when the bar has none.
+    """The title's ink: (left, top, bottom, count), or None when the bar has
+    none.
 
     The bar's plate is the focused frame's colour, and the text on it is white
-    (a dark bar's ink, see titlebar_ink()): the band above the content is read
-    for the bright pixels in it, which is the letters and nothing of the frame.
+    (a dark bar's ink, see titlebar_ink()): the bar's rows are read for the
+    bright pixels in them, which is the letters and nothing of the frame. While
+    the window is dragged the bar bends: its left end leans down into the top of
+    the content and its right end lifts above where the bar was, so the rows read
+    are the bar's and a little of the content's top on either side.
     """
-    left, count = WIDTH, 0
-    for y in range(max(content[1] - 40, 0), content[1]):
+    left, top, bottom, count = WIDTH, HEIGHT, -1, 0
+    for y in range(max(content[1] - 40, 0), min(content[1] + 30, HEIGHT)):
         for x in range(WIDTH):
             if min(pixel(frame, x, y)) <= 120:
                 continue
             left = min(left, x)
+            top = min(top, y)
+            bottom = max(bottom, y)
             count += 1
     if count == 0:
         return None
-    return left, count
+    return left, top, bottom, count
 
 
 def plate_left(frame, content):
-    """The frame's left end on a frame: the leftmost plate pixel above the
-    content, which is the ring or the bar on whichever row it starts."""
-    for y in range(content[1] - 1, max(content[1] - 40, 0), -1):
+    """The frame's left end on a frame: the leftmost plate pixel in the bar's
+    rows, which is the ring or the bar on whichever row it starts."""
+    left = None
+    for y in range(max(content[1] - 40, 0), min(content[1] + 30, HEIGHT)):
         for x in range(WIDTH):
             if pixel(frame, x, y) == PLATE:
-                return x
-    return None
+                if left is None or x < left:
+                    left = x
+                break
+    return left
 
 
 def plate_area(frame):
@@ -480,10 +546,13 @@ def titled(compositor):
 
     The bar is a rect and the title on it is a scene buffer, and both are read
     through the model at their own place in it (wlr_scene_buffer_set_warp_at()).
-    The measurement is the title's ink against the frame's left end: the text
-    starts a few pixels in from the plate at rest, and it stays there while the
-    bar bends — a title read as the whole patch, or not read at all, is left
-    where the box was and the frame bends away from under it."""
+    The measure is the title's ink against the frame's left end and the rows
+    it covers: the text starts a few pixels in from the plate at rest and stays
+    there while the bar bends, and it leans with the bar — the ink is one band
+    of rows at rest and spans more of them mid-drag, when the bar it is written
+    on slopes. A title read as the whole patch, or not read at all, is left
+    where the box was and the frame bends away from under it: it keeps its rows
+    horizontal and its pixels end up off the plate."""
     open_window(compositor)
     compositor.ok("move 1 200 200")
     compositor.ok("settle")
@@ -497,8 +566,10 @@ def titled(compositor):
         raise fx.ScenarioError("the bar has no title on it at rest: %r, %r"
                                % (at_rest, plate))
     gap = at_rest[0] - plate
+    rows = at_rest[2] - at_rest[1]
     print("warp: at rest the bar starts at %d and its title at %d, %d px in, "
-          "%d ink pixels" % (plate, at_rest[0], gap, at_rest[1]))
+          "%d rows of ink, %d ink pixels" % (plate, at_rest[0], gap, rows,
+                                            at_rest[3]))
     if gap < 0:
         raise fx.ScenarioError("the title is off the bar's left end: %d, %d"
                                % (at_rest[0], plate))
@@ -514,15 +585,20 @@ def titled(compositor):
         raise fx.ScenarioError("the title left the bar: nothing on the bar is "
                                "drawn above the window")
     print("warp: mid-drag the bar starts at %d and its title at %d, %d px in, "
-          "%d ink pixels" % (plate, mid[0], mid[0] - plate, mid[1]))
-    if abs((mid[0] - plate) - gap) > 4:
+          "%d rows of ink, %d ink pixels"
+          % (plate, mid[0], mid[0] - plate, mid[2] - mid[1], mid[3]))
+    if abs((mid[0] - plate) - gap) > 6:
         raise fx.ScenarioError(
             "the title did not go with the bar: %d px in from its left end, %d "
             "at rest" % (mid[0] - plate, gap))
-    if mid[1] * 2 < at_rest[1]:
+    if mid[2] - mid[1] <= rows + 4:
+        raise fx.ScenarioError(
+            "the title did not lean with the bar: its ink covers %d rows, %d "
+            "at rest" % (mid[2] - mid[1], rows))
+    if mid[3] * 2 < at_rest[3]:
         raise fx.ScenarioError(
             "half of the title is missing mid-drag: %d ink pixels, %d at rest"
-            % (mid[1], at_rest[1]))
+            % (mid[3], at_rest[3]))
 
 
 def plate_bottom(frame, content, x):
@@ -532,6 +608,27 @@ def plate_bottom(frame, content, x):
         if pixel(frame, x, y) == PLATE:
             return y
     return None
+
+
+def content_seam(frame, content):
+    """Where the content's top edge meets the frame, column by column:
+    (checked, misses). A miss is a column whose row above the content's own top
+    is not the frame's plate."""
+    checked = misses = 0
+    left = content[0] + content[2] // 4
+    right = content[0] + 3 * content[2] // 4
+    for x in range(left, right):
+        top = None
+        for y in range(max(content[1] - 60, 0), HEIGHT):
+            if pixel(frame, x, y) == BLUE:
+                top = y
+                break
+        if top is None or top < 8:
+            continue
+        checked += 1
+        if pixel(frame, x, top - 1) != PLATE:
+            misses += 1
+    return checked, misses
 
 
 def subsurfaced(compositor):
@@ -581,16 +678,21 @@ def subsurfaced(compositor):
     drawn = blue_box(frame)
     if drawn is None:
         raise fx.ScenarioError("the dragged window's content is not drawn")
-    column = drawn[0] + 10
-    plate = plate_bottom(frame, drawn, column)
-    if plate is None:
-        raise fx.ScenarioError("the bar left the content mid-drag")
-    print("warp: mid-drag the bar ends %d px above the content, which is drawn "
-          "at %r" % (drawn[1] - plate, drawn))
-    if abs((drawn[1] - plate) - gap) > 4:
+    # Mid-drag the window is skewed — its body trails the pointer — so the
+    # content's top is not one row: the seam is read column by column, as
+    # seam_misses() reads it. The row above the content's own top has to be the
+    # frame's plate in every column; a content that did not bend with the frame
+    # left the backdrop there
+    checked, misses = content_seam(frame, drawn)
+    print("warp: mid-drag the content's top meets the frame in %d of %d columns "
+          "read, its content is drawn at %r" % (checked - misses, checked, drawn))
+    if checked < 20:
+        raise fx.ScenarioError("the content's top edge was not found mid-drag: %d "
+                               "columns" % checked)
+    if misses:
         raise fx.ScenarioError(
-            "the content did not go with the frame: the bar ends %d px above it, "
-            "%d at rest" % (drawn[1] - plate, gap))
+            "the content did not go with the frame: %d of %d columns have the "
+            "backdrop right above the content" % (misses, checked))
 
 
 def seam_misses(frame, content):
@@ -746,6 +848,12 @@ def framed(compositor, label="framed"):
                     break
             if top is None or top < 8:
                 continue
+            # Mid-drag the body's left edge trails the bar's: the first blue row
+            # of those columns is the body's edge with no bar over it, not the
+            # seam. The seam is read where the bar is over the content.
+            if all(pixel(frame, x, y) == (0, 255, 0)
+                   for y in range(max(content[1] - 60, 0), top)):
+                continue
             checked += 1
             if pixel(frame, x, top - 1) == (0, 255, 0):
                 misses += 1
@@ -859,6 +967,8 @@ def main():
     if run(WOBBLY, wobbles) != 0:
         return 1
     if run(WOBBLY, wobbles, renderer="vulkan") != 0:
+        return 1
+    if run(WOBBLY, follows) != 0:
         return 1
     if run(DECORATED, decorated) != 0:
         return 1

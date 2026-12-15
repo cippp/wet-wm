@@ -1521,11 +1521,14 @@ void output_effects_resized(struct wm *wm, struct output *output) {
  *
  * The model works in the buffer's own pixels, and the mesh the scene samples it
  * on is relative to the buffer's box (see `scene_buffer_warp_mesh()`): the window
- * keeps moving to where the pointer says, and the point the press took stays
- * where it was on the screen instead — the window trails behind its own anchor by
- * the distance it has travelled, up to `warp` px. That distance is the whole of
- * the effect: the springs pull the rest of the grid after the anchor, which is
- * the couple of frames of lag a window has when it is thrown. */
+ * keeps moving to where the pointer says — from the first pixel, since the point
+ * under the pointer goes with the pointer — and the rest of the grid is what is
+ * held back. The grid is kept on the screen for the distance the window has
+ * travelled, up to `warp` px, and the springs pull it after the box: that lag is
+ * the whole of the effect, the couple of frames of trail a window has when it is
+ * thrown. (The point under the pointer was once the one held back instead: the
+ * window then did not move until the drag had gone `warp` px, and after that it
+ * trailed the pointer by that much all the way — `resist.mkv`, 64 px.) */
 
 // The longest interval a step is given: a drag that stutters, or a window that
 // was drawn while nothing moved, is not a frame of an animation that ran longer
@@ -2067,24 +2070,30 @@ void warp_motion(struct wm *wm, struct client *client) {
 	if (!wlr_scene_node_coords(&drag->buffer->node, &bx, &by)) {
 		return;
 	}
-	// How far the window has gone since the press. The anchor stays where it
-	// was on the screen, so inside the window it is that far the other way —
-	// and no further than the amplitude, which is what keeps a window thrown
-	// across the screen a window and not a rubber band
+	// How far the grid is held on the screen: the distance the window has gone
+	// since the press, and no further than the amplitude, which keeps a window
+	// thrown across the screen a window and not a rubber band. The model is
+	// told only the change since the last motion. The point under the pointer
+	// is not held — it goes with the pointer — so the window moves at once and
+	// the springs pull the rest of the grid after it
 	double max = wm->warp_amplitude;
-	double dx = (double)(drag->origin_x - bx);
-	double dy = (double)(drag->origin_y - by);
-	if (dx > max) {
-		dx = max;
-	} else if (dx < -max) {
-		dx = -max;
+	double trail_x = (double)(drag->origin_x - bx);
+	double trail_y = (double)(drag->origin_y - by);
+	if (trail_x > max) {
+		trail_x = max;
+	} else if (trail_x < -max) {
+		trail_x = -max;
 	}
-	if (dy > max) {
-		dy = max;
-	} else if (dy < -max) {
-		dy = -max;
+	if (trail_y > max) {
+		trail_y = max;
+	} else if (trail_y < -max) {
+		trail_y = -max;
 	}
-	wlr_fx_warp_move(drag->model, drag->grab_x + dx, drag->grab_y + dy);
+	wlr_fx_warp_shift(drag->model, drag->trail_x - trail_x,
+		drag->trail_y - trail_y);
+	drag->trail_x = trail_x;
+	drag->trail_y = trail_y;
+	wlr_fx_warp_move(drag->model, drag->grab_x, drag->grab_y);
 
 	// The window has really moved, so it is bent: its blurred backdrop goes
 	// with it. A press that drags nothing — a click on the title bar that turns

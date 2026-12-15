@@ -1261,6 +1261,9 @@ struct wm {
 		// The size the model's field was last laid out over (see warp_update())
 		int model_width, model_height;
 		int origin_x, origin_y;
+		// How far the grid is held on the screen right now, in the model's
+		// pixels and capped at `warp` (see warp_motion())
+		double trail_x, trail_y;
 		// Whether the window has actually moved since the press: the model is
 		// made at the press and only bends with motion, and so is the blur that
 		// is painted away for it — a click that drags nothing leaves both alone
