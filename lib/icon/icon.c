@@ -43,7 +43,7 @@
 struct ini_line {
 	char group[ICON_THEME_MAX];
 	char key[64];
-	char value[1024];
+	char *value;
 };
 
 struct ini {
@@ -52,6 +52,9 @@ struct ini {
 };
 
 static void ini_fini(struct ini *ini) {
+	for (size_t i = 0; i < ini->count; i++) {
+		free(ini->lines[i].value);
+	}
 	free(ini->lines);
 	ini->lines = NULL;
 	ini->count = 0;
@@ -77,10 +80,11 @@ static bool ini_read(const char *path, struct ini *ini) {
 	if (file == NULL) {
 		return false;
 	}
-	char line[1200];
+	size_t line_size = 0;
+	char *line = NULL;
 	char group[ICON_THEME_MAX] = "";
 	size_t capacity = 0;
-	while (fgets(line, sizeof(line), file) != NULL) {
+	while (getline(&line, &line_size, file) != -1) {
 		trim(line);
 		if (line[0] == '#' || line[0] == '\0') {
 			continue;
@@ -109,6 +113,7 @@ static bool ini_read(const char *path, struct ini *ini) {
 			struct ini_line *more = realloc(ini->lines,
 				grown * sizeof(*more));
 			if (more == NULL) {
+				free(line);
 				fclose(file);
 				ini_fini(ini);
 				return false;
@@ -116,15 +121,23 @@ static bool ini_read(const char *path, struct ini *ini) {
 			ini->lines = more;
 			capacity = grown;
 		}
+		char *copy = strdup(value);
+		if (copy == NULL) {
+			free(line);
+			fclose(file);
+			ini_fini(ini);
+			return false;
+		}
 		struct ini_line *entry = &ini->lines[ini->count++];
 		snprintf(entry->group, sizeof(entry->group), "%s", group);
-		// The line is longer than either field can be, so the copy is cut at
-		// the field: a key or a value that does not fit is not one either
+		// The key has a fixed field; the value is the theme's own text and can
+		// be longer than any buffer we would guess (hicolor's `Directories` is
+		// thousands of characters), so it is kept whole on the heap.
 		snprintf(entry->key, sizeof(entry->key), "%.*s",
 			(int)sizeof(entry->key) - 1, key);
-		snprintf(entry->value, sizeof(entry->value), "%.*s",
-			(int)sizeof(entry->value) - 1, value);
+		entry->value = copy;
 	}
+	free(line);
 	fclose(file);
 	return true;
 }
@@ -296,8 +309,13 @@ static bool theme_load(struct icon_theme *theme, const char *name, int chain,
 		if (lists[l] == NULL) {
 			continue;
 		}
-		char copy[4096];
-		snprintf(copy, sizeof(copy), "%s", lists[l]);
+		// The list can be longer than any stack buffer (hicolor's is over ten
+		// thousand characters), so the walk is over a copy on the heap.
+		char *copy = strdup(lists[l]);
+		if (copy == NULL) {
+			ok = false;
+			break;
+		}
 		char *save = NULL;
 		for (char *token = strtok_r(copy, " ,", &save); token != NULL;
 				token = strtok_r(NULL, " ,", &save)) {
@@ -306,6 +324,7 @@ static bool theme_load(struct icon_theme *theme, const char *name, int chain,
 				break;
 			}
 		}
+		free(copy);
 	}
 
 	// `Inherits` is a comma and space separated list; a theme that names none

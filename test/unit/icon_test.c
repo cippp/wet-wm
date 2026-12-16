@@ -184,6 +184,36 @@ static void test_theme(char *root, const char *data_home) {
 	CHECK("with every candidate tried and a reason",
 		strstr(err, "nothing") != NULL);
 	icon_theme_fini(&theme);
+
+	// A Directories line longer than any small fixed buffer (hicolor's is over
+	// 2000 characters): the scalable directory at its end must still be loaded
+	// and its picture found. A parser that cuts the line loses the whole tail,
+	// and with it every scalable icon in the theme.
+	snprintf(path, sizeof(path), "%s/icons/longtheme/scalable/apps", data_home);
+	CHECK("the long theme's directory", make_dir(path));
+	snprintf(path, sizeof(path), "%s/icons/longtheme/scalable/apps/wide.svg",
+		data_home);
+	CHECK("the wide picture", write_text(path, svg("#ff00ff")));
+	char index[8192] = "[Icon Theme]\nDirectories=";
+	for (int i = 0; i < 400; i++) {
+		char pad[64];
+		snprintf(pad, sizeof(pad), "missing%03d/apps,", i);
+		strcat(index, pad);
+	}
+	strcat(index, "scalable/apps\n\n[scalable/apps]\nSize=48\nType=Scalable\n");
+	snprintf(path, sizeof(path), "%s/icons/longtheme/index.theme", data_home);
+	CHECK("the long index.theme", write_text(path, index));
+	struct icon_theme long_theme = {0};
+	err[0] = '\0';
+	CHECK("the long theme loads", icon_theme_load(&long_theme, "longtheme",
+		err, sizeof(err)));
+	CHECK("only the real directory is in it", long_theme.count == 1);
+	struct icon_image wide = {0};
+	CHECK("the scalable picture after the long line is found",
+		icon_lookup(&long_theme, "wide", 48, &wide, err, sizeof(err)));
+	CHECK("at the asked size", wide.width == 48 && wide.height == 48);
+	icon_image_fini(&wide);
+	icon_theme_fini(&long_theme);
 	(void)root;
 }
 
