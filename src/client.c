@@ -8,6 +8,7 @@
 #include <wlr/util/log.h>
 
 #include "infobar.h"
+#include "thumbnail.h"
 
 /* What the scene is drawing, and therefore what can be focused, clicked, laid
  * out or swapped with: the window is mapped and it is on the workspace that is
@@ -69,6 +70,27 @@ bool client_set_minimized(struct wm *wm, struct client *client,
 		}
 		return false;
 	}
+	// The cell's picture is the window as it looks now, rendered from its own
+	// node at the cell's size before anything moves or disables it. One-shot
+	// and static: the window is going off the screen, and without a render the
+	// cell falls back to the application icon
+	if (minimized) {
+		if (client->taskbar_thumb != NULL) {
+			wlr_buffer_drop(client->taskbar_thumb);
+			client->taskbar_thumb = NULL;
+		}
+		int size = wm->config.icon_size;
+		struct wlr_box extents;
+		if (size > 0 && wlr_scene_node_get_extents(&client->group->node,
+				&extents) && extents.width > 0 && extents.height > 0) {
+			int longest = extents.width > extents.height
+				? extents.width : extents.height;
+			client->taskbar_thumb = thumbnail_capture(&client->group->node,
+				wm->renderer, wm->allocator,
+				wl_display_get_event_loop(wm->display),
+				(double)size / (double)longest);
+		}
+	}
 	// The box the window is drawn in, read before anything moves: where a
 	// minimize starts and where a restore ends. A window that is away has its
 	// node at the box it kept, so the answer is the box it comes back to
@@ -94,6 +116,10 @@ bool client_set_minimized(struct wm *wm, struct client *client,
 	}
 	foreign_toplevel_update(client);
 	infobar_taskbar(wm);
+	if (!minimized && client->taskbar_thumb != NULL) {
+		wlr_buffer_drop(client->taskbar_thumb);
+		client->taskbar_thumb = NULL;
+	}
 
 	if (minimized) {
 		has_cell = infobar_taskbar_cell(wm, client, &cell);
@@ -853,6 +879,10 @@ static void client_destroy(struct client *client) {
 	if (client->taskbar_icon != NULL) {
 		wlr_buffer_drop(client->taskbar_icon);
 		client->taskbar_icon = NULL;
+	}
+	if (client->taskbar_thumb != NULL) {
+		wlr_buffer_drop(client->taskbar_thumb);
+		client->taskbar_thumb = NULL;
 	}
 	// Before the window is gone from the list, so a bar sees `closed` and not a
 	// handle it can still press

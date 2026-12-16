@@ -15,7 +15,8 @@ only drawn when the press would work) with the infobar at the bottom:
 
 * three windows on the first workspace, then the second workspace's dot;
 * a window opens there and is minimized: its place is the backdrop and the bar
-  has a cell on it — a square in the slot colour, one per minimized window;
+  has a cell on it — the window's own thumbnail (its red), one per minimized
+  window;
 * the third workspace's dot, then the second's again: the place is still the
   backdrop and the cell is still the one, so the round trip changed nothing;
 * and a press on the cell brings the window back where it was, which is what
@@ -51,7 +52,6 @@ PADDING = ICON // 8
 THICKNESS = ICON + 2 * PADDING
 DOTS = 9 * DOT + 8 * DOT_GAP
 PLATE = (29, 32, 33)
-SLOT = (70, 72, 73)
 
 BACKGROUND = (0, 255, 0)
 WINDOW = (255, 0, 0)
@@ -134,7 +134,7 @@ def main():
         check(frame, WIN_X + WIN_W // 2, WIN_Y + WIN_H // 2, BACKGROUND,
               "the minimized window's place")
         at = cell_centre(frame)
-        check(frame, at[0], at[1], SLOT, "the cell the bar grew")
+        check(frame, at[0], at[1], WINDOW, "the cell the bar grew")
 
         # The round trip: off to the third workspace and back to the second
         workspace(compositor, 3)
@@ -143,7 +143,7 @@ def main():
         check(frame, WIN_X + WIN_W // 2, WIN_Y + WIN_H // 2, BACKGROUND,
               "the minimized window's place after the round trip")
         at = cell_centre(frame)
-        check(frame, at[0], at[1], SLOT, "the cell after the round trip")
+        check(frame, at[0], at[1], WINDOW, "the cell after the round trip")
 
         # And the state was kept, not lost: the cell brings the window back
         compositor.ok("pointer_press %d %d left" % at)

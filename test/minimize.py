@@ -2,31 +2,30 @@
 """Minimize: a floating window goes off the screen into a cell of the infobar.
 
 `mod+n` takes the window in use off the screen — only a float, because a tiled
-window's box is the layout's — and the plate grows a cell for it: the
-application's icon if the theme has one, the launcher's lifted square if it does
-not. A press on that cell brings the window back in the box it had, and the
-plate goes back to the dots.
+window's box is the layout's — and the plate grows a cell for it: the window's
+own picture, rendered at the cell's size when it is minimized (`lib/thumbnail`),
+or the application's icon when that render fails. A press on that cell brings
+the window back in the box it had, and the plate goes back to the dots.
 
 Two windows, one run each, so that both pictures are the one cell on the plate:
-a data directory of its own (`XDG_DATA_HOME`) has an entry for the client's
-`app_id` with an `Icon=`, and the theme holds that picture — so the first cell
-must be the picture's colour. The entry is then removed, and the second window's
-cell must be the square, which is the case a bar cannot avoid.
+the first is blue and the second red, so the first cell must be blue and the
+second red. A cell is the window's content, not a fixed application icon: the
+same program with two windows has two different cells.
 
 The end is the cells' other half: the cells are the workspace's (another
 workspace's bar carries none, and the one it belongs to gets its back), a window
 minimized on each of two workspaces is one cell on each and none on the other,
 both windows minimized, then the pointer rests
-on a cell. Its picture is the application's, and both windows have the same one,
-so the whole title is what a hover adds — after a delay, and gone the moment the
-pointer leaves or the press comes. The titles differ in length, so the two
+on a cell. The whole title is what a hover adds — after a delay, and gone the
+moment the pointer leaves or the press comes. The titles differ in length, so the two
 popups differ in width, and each one is centred on the cell it hangs from.
 
 What it catches: a `minimize` that leaves the scene node on (the window is still
 drawn), a cell that appears but whose press does nothing, a window that comes
 back in another box, a `client_visible()` that does not know about the state
-(the focus stays on a window nobody can see), a cell that ignores the icon the
-entry names, and one that shows a picture where there is none.
+(the focus stays on a window nobody can see), a cell that shows the application
+icon instead of the window's own picture, and one that mixes up two windows'
+pictures.
 """
 
 import os
@@ -209,8 +208,10 @@ def tip_run(frame):
 
 
 def nothing_drawn_in(frame, colour, what):
+    # The bar is not the window's place: the cell shows a thumbnail of the
+    # window, so the window's colour in the bar is the cell and not the window
     for x in range(0, WIDTH, 4):
-        for y in range(0, HEIGHT, 4):
+        for y in range(0, HEIGHT - THICKNESS, 4):
             if pixel(frame, x, y) == colour:
                 raise fx.ScenarioError("%s is still drawn at %s" % (what, (x, y)))
 
@@ -291,26 +292,26 @@ def main():
             first = box_of(compositor, 1)
             second = box_of(compositor, 2)
 
-            # The entry names a picture and the theme has it: the cell is that
-            # picture, not the square under it
+            # The cell is the window's own picture: the blue of its content,
+            # not the application's cyan icon
             frame = minimize(compositor, 1, (0, 0, 255))
             centre = cell_centre(plate_left(frame))
-            if pixel(frame, *centre) != PICTURE:
+            if pixel(frame, *centre) != (0, 0, 255):
                 raise fx.ScenarioError(
-                    "the cell has no icon from the entry: %s at %s"
+                    "the cell is not the window's picture: %s at %s"
                     % (pixel(frame, *centre), centre))
             if box_of(compositor, 2) != second:
                 raise fx.ScenarioError("minimizing took the other window's room")
             restore(compositor, 1, first)
 
-            # No entry any more: the theme cannot answer, and a cell nobody can
-            # see is a window nobody can bring back
+            # The other window has its own picture: two windows of one
+            # application are two cells, and the colour says which is which
             os.unlink(entry)
             frame = minimize(compositor, 2, (255, 0, 0))
             centre = cell_centre(plate_left(frame))
-            if pixel(frame, *centre) != SLOT:
+            if pixel(frame, *centre) != (255, 0, 0):
                 raise fx.ScenarioError(
-                    "the cell without an entry is %s at %s, not the slot"
+                    "the second cell is %s at %s, not the window's red"
                     % (pixel(frame, *centre), centre))
             if box_of(compositor, 1) != first:
                 raise fx.ScenarioError("minimizing took the other window's room")

@@ -202,10 +202,10 @@ wet_exe = executable(
 	control_sources,
 	include_directories: include_directories('src', 'lib', 'lib/monitor',
 		'lib/config', 'lib/background', 'lib/icon', 'lib/menu', 'lib/desktop',
-		umbrella_rel / 'lib/control'),
+		'lib/thumbnail', umbrella_rel / 'lib/control'),
 	link_with: [lib_monitor, lib_config, lib_desktop, lib_menu],
 	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
-		background_dep, icon_dep, fcft_dep, dbus_dep],
+		background_dep, icon_dep, fcft_dep, dbus_dep, thumbnail_dep],
 	install: true,
 )
 

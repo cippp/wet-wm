@@ -486,6 +486,18 @@ static void infobar_modules_place(struct wm *wm, struct output *output) {
 	}
 }
 
+/* The picture a cell draws: the window's thumbnail when the capture gave one,
+ * the application's icon when it did not. A window with neither is the slot
+ * and nothing else, the same answer the launcher gives a name the theme does
+ * not have */
+static struct wlr_buffer *infobar_taskbar_picture(struct client *client) {
+	if (client == NULL) {
+		return NULL;
+	}
+	return client->taskbar_thumb != NULL
+		? client->taskbar_thumb : client->taskbar_icon;
+}
+
 static void infobar_taskbar_place(struct wm *wm, struct output *output) {
 	for (int i = 0; i < INFOBAR_TASKBAR; i++) {
 		struct wlr_scene_rect *slot = output->infobar_taskbar_slot[i];
@@ -496,17 +508,14 @@ static void infobar_taskbar_place(struct wm *wm, struct output *output) {
 		if (on && client == NULL) {
 			on = false;
 		}
+		struct wlr_buffer *picture = on
+				? infobar_taskbar_picture(client) : NULL;
 		if (slot != NULL) {
 			wlr_scene_node_set_enabled(&slot->node, on);
 		}
 		if (icon != NULL) {
-			// A window whose application has no picture is the square and
-			// nothing else, the same answer the launcher gives a name the
-			// theme does not have
-			wlr_scene_buffer_set_buffer(icon,
-				on && client != NULL ? client->taskbar_icon : NULL);
-			wlr_scene_node_set_enabled(&icon->node,
-				on && client != NULL && client->taskbar_icon != NULL);
+			wlr_scene_buffer_set_buffer(icon, picture);
+			wlr_scene_node_set_enabled(&icon->node, picture != NULL);
 		}
 		if (!on) {
 			continue;
@@ -527,9 +536,31 @@ static void infobar_taskbar_place(struct wm *wm, struct output *output) {
 			wlr_scene_rect_set_size(slot, box.width, box.height);
 			wlr_scene_node_set_position(&slot->node, box.x, box.y);
 		}
-		if (icon != NULL && client != NULL && client->taskbar_icon != NULL) {
-			wlr_scene_buffer_set_dest_size(icon, box.width, box.height);
-			wlr_scene_node_set_position(&icon->node, box.x, box.y);
+		if (icon != NULL && picture != NULL) {
+			// A thumbnail has the window's shape, not the cell's: it fits
+			// inside the square and stays centred, and the square's slot is
+			// what shows around it
+			int width = box.width, height = box.height;
+			if (picture->width > 0 && picture->height > 0) {
+				if ((long)picture->width * height
+						> (long)picture->height * width) {
+					height = (int)((long)picture->height * width
+						/ picture->width + 0.5);
+					if (height < 1) {
+						height = 1;
+					}
+				} else {
+					width = (int)((long)picture->width * height
+						/ picture->height + 0.5);
+					if (width < 1) {
+						width = 1;
+					}
+				}
+			}
+			wlr_scene_buffer_set_dest_size(icon, width, height);
+			wlr_scene_node_set_position(&icon->node,
+				box.x + (box.width - width) / 2,
+				box.y + (box.height - height) / 2);
 		}
 	}
 }

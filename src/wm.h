@@ -296,6 +296,10 @@ struct client {
 	// entry, its `Icon=` in the config's theme, rasterised once at `icon_size`
 	// and kept until the window goes. NULL when there is no icon to draw
 	struct wlr_buffer *taskbar_icon;
+	// The window's own picture for that cell, rendered from its scene node at
+	// the cell's size when it is minimized (`thumbnail_capture()` in
+	// `lib/thumbnail`). NULL when the render failed, and the icon stands in
+	struct wlr_buffer *taskbar_thumb;
 	// When the window landed in its cell (`client_animation_stop()`), which is
 	// what the cell's icon swells from for `animations[minimize]` ms: 0 is a
 	// cell at rest

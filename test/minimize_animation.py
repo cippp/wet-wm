@@ -102,8 +102,10 @@ def cell_centre(plate):
 
 def blue_box(frame):
     """The box of the window's blue on a frame: (x, y, w, h) or None."""
+    # The bar is not the window: the cell there carries a thumbnail of the
+    # window, so its blue is the cell and not the window still being drawn
     left, right, top, bottom = WIDTH, -1, HEIGHT, -1
-    for y in range(HEIGHT):
+    for y in range(HEIGHT - THICKNESS):
         for x in range(WIDTH):
             if pixel(frame, x, y) != BLUE:
                 continue
