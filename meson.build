@@ -314,6 +314,7 @@ if test_client != ''
 		'vignette_pointer',
 		'filter_unfocused',
 		'workspace_slide',
+		'workspace_fade',
 		'slide_width',
 		'config_example',
 		'multi_output', 'monitor_off', 'monitor_follow', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',

@@ -444,6 +444,13 @@ animations = 200
 # all, so the colour changes at once
 focus_transition = mix
 
+# How a workspace switch moves: `slide` (the default) slides the old workspace
+# out and the new one in from the side its number is on; `fade` keeps every
+# window in place, fades the old workspace to black and then the new one in from
+# black. `animations[slide]` is the duration either way, and 0 is no transition
+# at all
+workspace_transition = slide
+
 # The same duration is every animation the WM starts: `open` (the fade in),
 # `close` (the fade out), `slide` (a window the layout gives a new box, and a
 # workspace switch where the leaving and arriving windows slide sideways),

@@ -250,6 +250,7 @@ static void settings_effective(struct wm *wm, struct config *effective) {
 	effective->corner_radii = wm->corner_radii;
 	effective->animations_ms = wm->animations_ms;
 	effective->focus_transition = wm->focus_transition;
+	effective->workspace_transition = wm->workspace_transition;
 	for (int kind = 0; kind < ANIMATION_COUNT; kind++) {
 		effective->animation_ms[kind] = wm->animation_ms[kind];
 	}

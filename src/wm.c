@@ -1296,6 +1296,9 @@ void workspace_switch(struct wm *wm, int index) {
 			return;
 		}
 	}
+	// A fade from an earlier switch is settled before this one starts, so the
+	// two never share a window or a slot.
+	workspace_fade_cancel(wm);
 	const int from = wm->workspace;
 	// Which way the screen moves: the numbers are the order, so a workspace
 	// further along the keys comes in from the right and one behind it from the
@@ -1359,44 +1362,48 @@ void workspace_switch(struct wm *wm, int index) {
 	// say nothing about theirs
 	arrange(wm);
 
-	// ...and then the two columns: this is the one slide that is not a window
-	// given a box but a screen given another one, so the incoming windows start
-	// where they would be if the screen had slid over, and the outgoing ones end
-	// there. `arrange()` above may have slid the incoming ones from wherever they
-	// were — a window of another workspace has no meaningful old box — so the
-	// slide is stopped first and started again from the side
-	wl_list_for_each(client, &wm->clients, link) {
-		if (!client->mapped) {
-			continue;
-		}
-		// One screen's width per window. `workspace_width()` is the focused
-		// window's screen, and with two screens of different sizes it is the
-		// wrong number for every window on the other one: a 1920 px slide on a
-		// 1280 px screen is a window that leaves its own edge half a screen
-		// early and comes back from further out than the screen is wide
-		struct output *client_output = output_of_client(wm, client);
-		int distance = client_output != NULL
-				&& client_output->wlr_output != NULL
-				? client_output->wlr_output->width : width;
-		if (client->workspace == index) {
-			// The box the layout just gave it, which is where the slide the
-			// arrange started is heading: the node is back where the window came
-			// from, and for a window sent over from another workspace that box
-			// means nothing here — reading it would slide the window to the box
-			// it had on the workspace it left, which is the whole tile of a
-			// workspace it was alone on
-			struct wlr_box box = client->anim.running
-				? client->anim.to : drawn_box(client);
-			struct wlr_box side = box;
-			side.x += direction * distance;
-			client_animation_start(client, side, box);
-		} else if (client->workspace == from) {
-			// This one is leaving, so nothing arranged it and the node is where
-			// it is drawn: the box it slides out from is the box it has
-			struct wlr_box box = drawn_box(client);
-			struct wlr_box side = box;
-			side.x -= direction * distance;
-			client_animation_leave(client, box, side);
+	if (wm->workspace_transition == WORKSPACE_FADE) {
+		workspace_fade_begin(wm, from, index);
+		} else {
+		// ...and then the two columns: this is the one slide that is not a window
+		// given a box but a screen given another one, so the incoming windows start
+		// where they would be if the screen had slid over, and the outgoing ones end
+		// there. `arrange()` above may have slid the incoming ones from wherever they
+		// were — a window of another workspace has no meaningful old box — so the
+		// slide is stopped first and started again from the side
+		wl_list_for_each(client, &wm->clients, link) {
+			if (!client->mapped) {
+				continue;
+			}
+			// One screen's width per window. `workspace_width()` is the focused
+			// window's screen, and with two screens of different sizes it is the
+			// wrong number for every window on the other one: a 1920 px slide on a
+			// 1280 px screen is a window that leaves its own edge half a screen
+			// early and comes back from further out than the screen is wide
+			struct output *client_output = output_of_client(wm, client);
+			int distance = client_output != NULL
+					&& client_output->wlr_output != NULL
+					? client_output->wlr_output->width : width;
+			if (client->workspace == index) {
+				// The box the layout just gave it, which is where the slide the
+				// arrange started is heading: the node is back where the window came
+				// from, and for a window sent over from another workspace that box
+				// means nothing here — reading it would slide the window to the box
+				// it had on the workspace it left, which is the whole tile of a
+				// workspace it was alone on
+				struct wlr_box box = client->anim.running
+					? client->anim.to : drawn_box(client);
+				struct wlr_box side = box;
+				side.x += direction * distance;
+				client_animation_start(client, side, box);
+			} else if (client->workspace == from) {
+				// This one is leaving, so nothing arranged it and the node is where
+				// it is drawn: the box it slides out from is the box it has
+				struct wlr_box box = drawn_box(client);
+				struct wlr_box side = box;
+				side.x -= direction * distance;
+				client_animation_leave(client, box, side);
+			}
 		}
 	}
 

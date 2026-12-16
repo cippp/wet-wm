@@ -347,6 +347,178 @@ void client_animation_stop(struct client *client) {
 
 /* Moves every sliding window to the current clock, and answers whether any is
  * still on its way. */
+/* A workspace switch in its fade form: `WLR_SCENE_ANIMATION_FADE_THROUGH` on
+ * each window's group node. The leaving workspace runs the first half of the
+ * shader's progress (1 -> 0, to black) and the arriving one the second (0 -> 1,
+ * from black); one window or the other is on screen at a time, because the
+ * incoming group is disabled until the halfway frame and the outgoing one is
+ * disabled there. The clock is `animations[slide]`, the same line the sideways
+ * slide uses. */
+void workspace_fade_begin(struct wm *wm, int from, int to) {
+	const int duration = wm->animation_ms[ANIMATION_SLIDE];
+	const bool animate = duration > 0 && wm->animation_supported;
+	bool any = false;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		const bool incoming = client->workspace == to;
+		const bool outgoing = client->workspace == from;
+		if (!incoming && !outgoing) {
+			continue;
+		}
+		if (client->group == NULL || !client->mapped || client->minimized) {
+			continue;
+		}
+		// A box slide the arrange started is settled first: a fade keeps every
+		// window where the layout put it and only changes the picture.
+		if (client->anim.running) {
+			client_animation_stop(client);
+		}
+		if (!animate) {
+			if (outgoing) {
+				wlr_scene_node_set_enabled(&client->group->node, false);
+				client_arrange_abandon(client);
+			} else {
+				wlr_scene_node_set_enabled(&client->group->node, true);
+			}
+			continue;
+		}
+		client->ws_fade.running = true;
+		client->ws_fade.incoming = incoming;
+		if (incoming) {
+			wlr_scene_node_set_enabled(&client->group->node, false);
+		} else {
+			wlr_scene_node_set_enabled(&client->group->node, true);
+			wlr_scene_node_set_animation_fade(&client->group->node,
+				WLR_SCENE_ANIMATION_FADE_THROUGH, 0.0f);
+		}
+		any = true;
+	}
+	if (!animate || !any) {
+		wm->workspace_fade_running = false;
+		wm->workspace_fade_incoming = false;
+		return;
+	}
+	wm->workspace_fade_running = true;
+	wm->workspace_fade_incoming = false;
+	wm->workspace_fade_start_ms = animation_now(wm);
+	wm->workspace_fade_duration_ms = duration;
+}
+
+/* Forget a fade now: an arriving window is put on screen and a leaving one is
+ * taken off it, with the slot cleared, so the next switch starts from a clean
+ * scene whether it is a slide or a fade. */
+void workspace_fade_cancel(struct wm *wm) {
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client->ws_fade.running) {
+			continue;
+		}
+		const bool incoming = client->ws_fade.incoming;
+		client->ws_fade.running = false;
+		client->ws_fade.incoming = false;
+		if (client->group == NULL) {
+			continue;
+		}
+		wlr_scene_node_set_animation_fade(&client->group->node,
+			WLR_SCENE_ANIMATION_FADE_THROUGH, 1.0f);
+		if (incoming) {
+			if (client->mapped && !client->minimized) {
+				wlr_scene_node_set_enabled(&client->group->node, true);
+			}
+		} else {
+			wlr_scene_node_set_enabled(&client->group->node, false);
+			client_arrange_abandon(client);
+		}
+	}
+	wm->workspace_fade_running = false;
+	wm->workspace_fade_incoming = false;
+}
+
+bool workspace_fade_update(struct wm *wm) {
+	if (!wm->workspace_fade_running) {
+		return false;
+	}
+	const int64_t now = animation_now(wm);
+	double progress = 1.0;
+	if (wm->workspace_fade_duration_ms > 0) {
+		progress = (double)(now - wm->workspace_fade_start_ms)
+			/ (double)wm->workspace_fade_duration_ms;
+	}
+	if (progress < 0.0) {
+		progress = 0.0;
+	}
+	if (progress > 1.0) {
+		progress = 1.0;
+	}
+
+	// At the middle the old workspace has reached black and leaves the scene;
+	// the new one takes its place and starts from black.
+	if (!wm->workspace_fade_incoming && progress >= 0.5) {
+		wm->workspace_fade_incoming = true;
+		struct client *client;
+		wl_list_for_each(client, &wm->clients, link) {
+			if (!client->ws_fade.running) {
+				continue;
+			}
+			if (client->ws_fade.incoming) {
+				if (client->group != NULL && client->mapped
+						&& !client->minimized) {
+					wlr_scene_node_set_enabled(&client->group->node, true);
+				} else {
+					client->ws_fade.running = false;
+					client->ws_fade.incoming = false;
+				}
+			} else {
+				if (client->group != NULL) {
+					wlr_scene_node_set_animation_fade(&client->group->node,
+						WLR_SCENE_ANIMATION_FADE_THROUGH, 1.0f);
+					wlr_scene_node_set_enabled(&client->group->node, false);
+				}
+				client_arrange_abandon(client);
+				client->ws_fade.running = false;
+			}
+		}
+	}
+
+	bool running = false;
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (!client->ws_fade.running) {
+			continue;
+		}
+		if (client->group == NULL || !client->mapped || client->minimized) {
+			client->ws_fade.running = false;
+			client->ws_fade.incoming = false;
+			continue;
+		}
+		if (progress >= 1.0) {
+			wlr_scene_node_set_animation_fade(&client->group->node,
+				WLR_SCENE_ANIMATION_FADE_THROUGH, 1.0f);
+			if (client->ws_fade.incoming) {
+				wlr_scene_node_set_enabled(&client->group->node, true);
+			}
+			client->ws_fade.running = false;
+			client->ws_fade.incoming = false;
+			continue;
+		}
+		if (client->ws_fade.incoming) {
+			if (wm->workspace_fade_incoming) {
+				wlr_scene_node_set_animation_fade(&client->group->node,
+					WLR_SCENE_ANIMATION_FADE_THROUGH, (float)progress);
+			}
+		} else if (!wm->workspace_fade_incoming) {
+			wlr_scene_node_set_animation_fade(&client->group->node,
+				WLR_SCENE_ANIMATION_FADE_THROUGH, (float)progress);
+		}
+		running = true;
+	}
+	if (!running) {
+		workspace_fade_cancel(wm);
+		return false;
+	}
+	return true;
+}
+
 bool client_animation_update(struct wm *wm) {
 	const int64_t now = animation_now(wm);
 	bool running = false;
@@ -609,6 +781,8 @@ bool animation_update(struct wm *wm) {
 	// The windows on their way to a new box: no renderer pass needed, the scene
 	// draws them where they are told
 	const bool sliding = client_animation_update(wm);
+	// The workspace switch through black: a built-in slot, on both renderers
+	const bool workspace_fading = workspace_fade_update(wm);
 	// The cell a window just landed in: the icon is a buffer and a rect moved
 	// around their middle, so it needs neither pass either
 	const bool popping = infobar_taskbar_update(wm);
@@ -616,7 +790,7 @@ bool animation_update(struct wm *wm) {
 	// so it needs neither pass either
 	const bool sweeping = titlebar_sweep_update(wm);
 	if (!wm->animation_supported) {
-		return quiet || ring || sliding || popping || sweeping;
+		return quiet || ring || sliding || workspace_fading || popping || sweeping;
 	}
 
 	const int64_t now = animation_now(wm);
@@ -684,7 +858,7 @@ bool animation_update(struct wm *wm) {
 		animation_set_slot(wm, fading->node, true, &parameters);
 		running = true;
 	}
-	return running || quiet || sliding || popping || sweeping;
+	return running || quiet || sliding || workspace_fading || popping || sweeping;
 }
 
 /*

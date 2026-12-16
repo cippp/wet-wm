@@ -218,6 +218,16 @@ enum focus_transition {
 	FOCUS_SWEEP,
 };
 
+/* How a workspace switch moves from one workspace to the other: sliding the
+ * windows sideways (`slide`, the default and what it always did) or dipping
+ * both through black (`fade`, outgoing to black in the first half and the
+ * incoming from black in the second). The duration is `animations[slide]`
+ * either way; 0 turns the transition off whatever this says. */
+enum workspace_transition {
+	WORKSPACE_SLIDE,
+	WORKSPACE_FADE,
+};
+
 /* What a `shot` binding photographs: the whole screen the focused window is on,
  * or the focused window itself with its frame. */
 enum shot_target {
@@ -649,6 +659,8 @@ struct config {
 	enum frame_box frame;
 	// `mix` or `sweep`, what the ring does when the focus moves
 	enum focus_transition focus_transition;
+	// `slide` or `fade`, what a workspace switch does
+	enum workspace_transition workspace_transition;
 	// Where a screenshot goes, `~` and `$HOME` expanded: empty is `$HOME` itself
 	char shot_dir[SHOT_DIR];
 	int animations_ms;

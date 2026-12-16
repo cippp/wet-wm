@@ -1449,6 +1449,56 @@ static void test_warnings(void) {
 	CHECK("the last line wins", is_close);
 }
 
+/* The workspace switch has two shapes, `slide` (the default) and `fade`; the
+ * line chooses one, an unknown name is a bad line, and the dump keeps it. */
+static void test_workspace_transition(void) {
+	char err[256] = "";
+	struct config config;
+	if (!parse("", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: workspace_transition default: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the workspace switch slides by default",
+			config.workspace_transition == WORKSPACE_SLIDE);
+	if (!parse("workspace_transition = fade\n", &config, err, sizeof(err),
+			NULL)) {
+		fprintf(stderr, "config: workspace_transition: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("workspace_transition = fade", config.workspace_transition
+			== WORKSPACE_FADE);
+	char *text = NULL;
+	size_t size = 0;
+	FILE *out = open_memstream(&text, &size);
+	if (out == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	struct config_location location = { .inline_text = true,
+		.text = "$WET_CONFIG" };
+	config_dump(&config, &location, out);
+	fclose(out);
+	CHECK("the dump keeps workspace_transition = fade",
+			text != NULL && strstr(text, "workspace_transition = fade\n") != NULL);
+	free(text);
+	struct warnings warnings = {0};
+	if (!parse("workspace_transition = spin\n", &config, err, sizeof(err),
+			&warnings)) {
+		fprintf(stderr, "config: the unknown workspace_transition: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("an unknown workspace_transition is a warning on its line",
+			warnings.count == 1
+			&& strstr(warnings.text[0], "line 1") != NULL
+			&& strstr(warnings.text[0], "workspace_transition") != NULL);
+	CHECK("the unknown name leaves the switch as it was",
+			config.workspace_transition == WORKSPACE_SLIDE);
+}
+
 /* A rule matches a substring, so a line written as a pattern is a line that
  * matches nothing: it still parses, and the warning says why nothing happened. */
 static void test_rule_pattern_warning(void) {
@@ -1487,6 +1537,7 @@ int main(void) {
 	test_bad_line_is_one_line();
 	test_warnings();
 	test_rule_pattern_warning();
+	test_workspace_transition();
 
 	if (failures != 0) {
 		fprintf(stderr, "config: %d check(s) failed\n", failures);

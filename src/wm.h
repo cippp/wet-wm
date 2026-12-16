@@ -380,6 +380,14 @@ struct client {
 		int64_t start_ms;
 		int duration_ms;
 	} anim;
+	// A workspace switch in its fade form: the windows of the workspace leaving
+	// fade to black in the first half and are then hidden, the ones arriving are
+	// hidden until the second half and fade in from black. The clock belongs to
+	// the WM so both halves and every window share one progress.
+	struct {
+		bool running;
+		bool incoming;
+	} ws_fade;
 	// The handle a bar sees this window through
 	// (foreign-toplevel-management), NULL until the window maps: a toplevel
 	// that never draws is not in the list anybody switches with
@@ -1217,6 +1225,12 @@ struct wm {
 	struct wlr_fx_effect_shader *animation_shader;
 	struct wlr_fx_effect_shader *animation_close_shader;
 	bool animation_supported;
+	// The workspace switch fade, when `workspace_transition = fade`: one clock
+	// for the two halves, and whether the arriving half has been shown yet
+	bool workspace_fade_running;
+	bool workspace_fade_incoming;
+	int64_t workspace_fade_start_ms;
+	int workspace_fade_duration_ms;
 	// The windows fading out, each with its own clock: what the close animation
 	// draws while the client it came from is already gone
 	struct wl_list fading; // struct fading_window.link
@@ -1338,6 +1352,8 @@ struct wm {
 	// the whole frame, or wiped across it by a front that runs from the left.
 	// `animations[focus]` is the duration either way
 	enum focus_transition focus_transition;
+	// How a workspace switch moves: sideways, or through black
+	enum workspace_transition workspace_transition;
 	// How long a window's open animation runs when it maps, 0 for none. The same
 	// duration is every other animation unless the file gave one its own line
 	int animations_ms;
@@ -2111,6 +2127,14 @@ bool client_animation_minimize(struct client *client, struct wlr_box from,
 bool client_animation_restore(struct client *client, struct wlr_box from,
 		struct wlr_box to);
 bool client_animation_update(struct wm *wm);
+// A workspace switch through black: called with the two workspace numbers after
+// the layout has run; the clock is `animations[slide]`, and 0 or a renderer
+// without the pass leaves the incoming workspace on screen at once.
+void workspace_fade_begin(struct wm *wm, int from, int to);
+// Settle a running fade immediately, for a switch that comes before the fade
+// ends or a session that is going away.
+void workspace_fade_cancel(struct wm *wm);
+bool workspace_fade_update(struct wm *wm);
 
 /* control.c */
 void cmd_animate(struct control *control, int argc, char **argv, void *data);

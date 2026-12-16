@@ -1641,6 +1641,10 @@ void cmd_animate(struct control *control, int argc, char **argv, void *data) {
 		wl_list_for_each(fading, &wm->fading, link) {
 			control_reply(control, "fading %d\n", fading->duration_ms);
 		}
+		if (wm->workspace_fade_running) {
+			control_reply(control, "workspace_fade %d\n",
+				wm->workspace_fade_duration_ms);
+		}
 		control_reply_ok(control, argv[0]);
 		return;
 	}
