@@ -331,7 +331,7 @@ if test_client != ''
 		'maximize_early', 'maximize_late', 'maximize_float', 'maximize_then_tile',
 		'commit_restart', 'revive_dark', 'revive_grace',
 		'float_ontop',
-		'default_binds', 'shadow_options', 'send_follow', 'send_tile', 'new_window',
+		'default_binds', 'shadow_options', 'glow', 'send_follow', 'send_tile', 'new_window',
 		'float_close', 'cursor_surface', 'state_maximize',
 		'input', 'monitor_description', 'monitor_position', 'placement',
 		'titlebar', 'titlebar_sweep', 'csd_frame', 'bar', 'infobar',

@@ -360,7 +360,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 96
+#define CONFIG_KEY_MAX 100
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -604,6 +604,12 @@ struct config {
 	// before the program has a window to show for it. 0 is a bar that answers a
 	// press with the program and nothing else, which is what it did before
 	int bar_glow;
+	// A glow ring around the window: strength in percent (0 is off), how far it
+	// reaches in px, the falloff exponent and its colour
+	int glow;
+	float glow_range;
+	float glow_power;
+	uint32_t glow_color;
 	// The shadow's colour, and the colour it takes when its window has the
 	// focus: 0xRRGGBB, like every other colour in the file
 	uint32_t shadow_color;

@@ -454,6 +454,17 @@ static const struct key keys[] = {
 	// window a ramp instead of a cut
 	{ "drag_fade", KEY_INT, offsetof(struct config, drag_fade), 0, 0, 1000, 0,
 			0, "drag_fade = <ms 0..1000>", false, true },
+	// A glow around the window: `glow` is its strength in percent (0 is off),
+	// `glow_range` how far it reaches, `glow_power` the falloff exponent and
+	// `glow_color` its colour. It is drawn in the shadow's ring pass
+	{ "glow", KEY_INT, offsetof(struct config, glow), 0, 0, 100, 0, 0,
+			"glow = <percent 0..100>", false, true },
+	{ "glow_range", KEY_FLOAT, offsetof(struct config, glow_range), 0, 0, 200,
+			0, 24, "glow_range = <px 0..200>", false, true },
+	{ "glow_power", KEY_FLOAT, offsetof(struct config, glow_power), 0, 0, 16,
+			0, 2, "glow_power = <exponent 0..16>", false, true },
+	{ "glow_color", KEY_COLOR, offsetof(struct config, glow_color), 0, 0,
+			0, 0xffffffff, 0, "glow_color = <#RRGGBB[AA]>", false, true },
 	// The colour of the shadow, and the one it takes while its window has the
 	// focus; blue is what this compositor has always drawn, and the pair is what
 	// makes the focus readable without looking at the border

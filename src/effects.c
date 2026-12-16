@@ -216,6 +216,10 @@ void client_clear_effects(struct client *client) {
 		wlr_scene_node_destroy(&client->shadow->node);
 		client->shadow = NULL;
 	}
+	if (client->glow != NULL) {
+		wlr_scene_node_destroy(&client->glow->node);
+		client->glow = NULL;
+	}
 	if (client->dim != NULL) {
 		wlr_scene_node_destroy(&client->dim->node);
 		client->dim = NULL;
@@ -252,18 +256,35 @@ static bool client_float_drawn(struct client *client) {
 	return client->floating && !client->reordering;
 }
 
+/* A window's glow is on when the config asks for a colour and a range */
+static bool client_glow_active(struct wm *wm) {
+	return wm->glow > 0 && wm->glow_range > 0.0f && wm->glow_power > 0.0f
+		&& (wm->glow_color >> 24) != 0;
+}
+
+static int client_glow_range(struct wm *wm) {
+	return (int)(wm->glow_range + 0.5f);
+}
+
 /* The shadow a window has: `shadow_color`, or `shadow_focus_color` while it is
  * the window in use. The focus moves often, so this is a setter on the node that
- * already exists rather than a rebuild. */
+ * already exists rather than a rebuild. The glow is painted here too: it
+ * follows the window's strength and the config's `glow` percentage. */
 static void client_paint_shadow(struct client *client) {
-	if (client->shadow == NULL) {
-		return;
+	struct wm *wm = client->wm;
+	if (client->shadow != NULL) {
+		uint32_t color = client->id == wm->focused
+			? wm->shadow_focus_color : wm->shadow_color;
+		float rgba[4];
+		frame_colour(client, color, rgba);
+		wlr_scene_shadow_set_color(client->shadow, rgba);
 	}
-	uint32_t color = client->id == client->wm->focused
-		? client->wm->shadow_focus_color : client->wm->shadow_color;
-	float rgba[4];
-	frame_colour(client, color, rgba);
-	wlr_scene_shadow_set_color(client->shadow, rgba);
+	if (client->glow != NULL) {
+		float rgba[4];
+		frame_colour(client, wm->glow_color, rgba);
+		rgba[3] *= (float)wm->glow / 100.0f;
+		wlr_scene_shadow_set_color(client->glow, rgba);
+	}
 }
 
 /* The colour of a focused frame: the gradient's first stop when the file asks
@@ -822,6 +843,29 @@ void client_apply_effects(struct client *client) {
 		}
 	}
 
+	if (client->state == WINDOW_NORMAL && decorated && shadowed
+			&& client_glow_active(wm) && client_glow_range(wm) > 0) {
+		int range = client_glow_range(wm);
+		float rgba[4];
+		frame_colour(client, wm->glow_color, rgba);
+		rgba[3] *= (float)wm->glow / 100.0f;
+		client->glow = wlr_scene_shadow_create(&wm->scene->tree,
+			width + 2 * range, height + 2 * range, 0, 0.0f, rgba);
+		if (client->glow != NULL) {
+			wlr_scene_shadow_set_corner_radii(client->glow, radii);
+			wlr_scene_shadow_set_glow(client->glow, (float)range,
+				wm->glow_power);
+			wlr_scene_shadow_set_clipped_region(client->glow,
+				(struct clipped_region) {
+					.area = { range, range, width, height },
+					.corners = radii,
+				});
+			wlr_scene_node_reparent(&client->glow->node, client->group);
+			wlr_scene_node_set_position(&client->glow->node,
+				box.x - range, box.y - range);
+		}
+	}
+
 	if (client->state != WINDOW_FULLSCREEN && wm->blur_passes > 0
 			&& wm->blur_radius > 0) {
 		// ext-background-effect-v1 is wlroots' job now: a surface with an effect
@@ -987,19 +1031,25 @@ static struct frame_shape frame_shape_of(struct client *client) {
 		.ring = border > 0 && !corner_radii_is_empty(radii),
 		.shadow = client->state == WINDOW_NORMAL && decorated && shadowed
 			&& wm->shadow_sigma > 0.0f,
+		.glow = client->state == WINDOW_NORMAL && decorated && shadowed
+			&& client_glow_active(wm) && client_glow_range(wm) > 0,
 		// A surface with an effect object of its own gets its blur from the
 		// scene, and this compositor draws nothing for it (F3)
 		.blur = client->state != WINDOW_FULLSCREEN && wm->blur_passes > 0
 			&& wm->blur_radius > 0
 			&& wlr_ext_background_effect_v1_get_surface_state(surface) == NULL,
 		.sigma = wm->shadow_sigma,
+		.glow_range = wm->glow_range,
+		.glow_power = wm->glow_power,
 		.radii = radii,
 	};
 }
 
 static bool frame_shape_is(struct frame_shape a, struct frame_shape b) {
 	return a.border == b.border && a.title == b.title && a.ring == b.ring
-		&& a.shadow == b.shadow && a.blur == b.blur && a.sigma == b.sigma
+		&& a.shadow == b.shadow && a.glow == b.glow && a.blur == b.blur
+		&& a.sigma == b.sigma && a.glow_range == b.glow_range
+		&& a.glow_power == b.glow_power
 		&& a.radii.top_left == b.radii.top_left
 		&& a.radii.top_right == b.radii.top_right
 		&& a.radii.bottom_right == b.radii.bottom_right
@@ -1038,6 +1088,7 @@ bool client_frame_follow(struct client *client) {
 	// a shape that matches but a node that is gone is a frame already taken apart
 	if (!frame_shape_is(client->frame_shape, shape)
 			|| (client->shadow != NULL) != shape.shadow
+			|| (client->glow != NULL) != shape.glow
 			|| (client->blur != NULL) != shape.blur
 			|| (client->titlebar != NULL) != (shape.title > 0)
 			|| client->border_count != (shape.border > 0
@@ -1056,6 +1107,20 @@ bool client_frame_follow(struct client *client) {
 			});
 		wlr_scene_node_set_position(&client->shadow->node, box.x - sigma,
 			box.y - sigma);
+	}
+	if (client->glow != NULL) {
+		int range = (int)(shape.glow_range + 0.5f);
+		wlr_scene_shadow_set_size(client->glow, width + 2 * range,
+			height + 2 * range);
+		wlr_scene_shadow_set_glow(client->glow, (float)range,
+			shape.glow_power);
+		wlr_scene_shadow_set_clipped_region(client->glow,
+			(struct clipped_region) {
+				.area = { range, range, width, height },
+				.corners = shape.radii,
+			});
+		wlr_scene_node_set_position(&client->glow->node, box.x - range,
+			box.y - range);
 	}
 	if (client->blur != NULL) {
 		wlr_scene_blur_set_size(client->blur, surface_width, surface_height);
@@ -1717,17 +1782,26 @@ static void warp_add_buffer(struct warp_drag *drag,
  * every frame, not kept: a rebuild mid-drag replaces it (the bar appearing, a
  * radius changing), and a pointer kept across frames would be the one left
  * behind — the same reason the rects are collected again each frame. */
-static void warp_add_shadow(struct warp_drag *drag, struct client *client,
-		double bx, double by) {
-	if (client == NULL || client->shadow == NULL) {
+static void warp_add_shadow_node(struct warp_drag *drag,
+		struct wlr_scene_shadow *node, double bx, double by) {
+	if (node == NULL) {
 		return;
 	}
 	int sx = 0, sy = 0;
-	if (!wlr_scene_node_coords(&client->shadow->node, &sx, &sy)) {
+	if (!wlr_scene_node_coords(&node->node, &sx, &sy)) {
 		return;
 	}
-	wlr_scene_shadow_set_warp(client->shadow, drag->model,
+	wlr_scene_shadow_set_warp(node, drag->model,
 		(int)lround(sx - bx), (int)lround(sy - by));
+}
+
+static void warp_add_shadow(struct warp_drag *drag, struct client *client,
+		double bx, double by) {
+	if (client == NULL) {
+		return;
+	}
+	warp_add_shadow_node(drag, client->shadow, bx, by);
+	warp_add_shadow_node(drag, client->glow, bx, by);
 }
 
 // The blur is the second decoration the mesh cannot carry: it is a pass over the
@@ -2183,6 +2257,9 @@ bool warp_update(struct wm *wm) {
 	if (drag->client->shadow != NULL) {
 		wlr_scene_shadow_warp_refresh(drag->client->shadow);
 	}
+	if (drag->client->glow != NULL) {
+		wlr_scene_shadow_warp_refresh(drag->client->glow);
+	}
 	if (!moving) {
 		warp_drop(wm);
 		return false;
@@ -2241,6 +2318,9 @@ static void warp_drop(struct wm *wm) {
 		// in case the config did
 		if (drag->client->shadow != NULL) {
 			wlr_scene_shadow_set_warp(drag->client->shadow, NULL, 0, 0);
+		}
+		if (drag->client->glow != NULL) {
+			wlr_scene_shadow_set_warp(drag->client->glow, NULL, 0, 0);
 		}
 		client_paint_shadow(drag->client);
 		// The window is its box again: the blurred backdrop comes back, over

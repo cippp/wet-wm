@@ -240,6 +240,10 @@ static void settings_effective(struct wm *wm, struct config *effective) {
 	effective->blur_passes = wm->blur_passes;
 	effective->blur_radius = wm->blur_radius;
 	effective->shadow_sigma = wm->shadow_sigma;
+	effective->glow = wm->glow;
+	effective->glow_range = wm->glow_range;
+	effective->glow_power = wm->glow_power;
+	effective->glow_color = wm->glow_color;
 	effective->warp_amplitude = wm->warp_amplitude;
 	effective->drag_fade = wm->drag_fade;
 	effective->opacity = wm->opacity;

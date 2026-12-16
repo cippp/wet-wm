@@ -367,6 +367,16 @@ shadow = 12
 # shadow_color = #0000ff
 # shadow_focus_color = #0000ff
 
+# A glow ring around a window, drawn in the same ring pass as the shadow but
+# independent of it (it works with `shadow = 0`). `glow` is the strength in
+# percent, `glow_range` how far the light reaches in px, `glow_power` the falloff
+# exponent (larger fades faster), and `glow_color` its colour. `glow = 0`, the
+# default, is the effect off: no node and no difference.
+# glow = 0
+# glow_range = 24
+# glow_power = 2
+# glow_color = #ffffff
+
 # The wobble: how far a dragged window trails behind its box, in px (0..64). `0`,
 # the default, is the effect off — the window is the box it always was and no
 # model is made. With it on, a move drags the window's own grid through a spring

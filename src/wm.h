@@ -264,8 +264,11 @@ struct frame_shape {
 	int title;
 	bool ring;
 	bool shadow;
+	bool glow;
 	bool blur;
 	float sigma;
+	float glow_range;
+	float glow_power;
 	struct fx_corner_radii radii;
 };
 
@@ -436,6 +439,8 @@ struct client {
 	struct wlr_scene_tree *scene_tree;
 	struct wlr_scene_blur *blur;
 	struct wlr_scene_shadow *shadow;
+	// The glow ring outside the window, when the config asks for one
+	struct wlr_scene_shadow *glow;
 	// The black card under the window's content in the theater mode: the
 	// strength the window is drawn at is then over black and not over the
 	// wallpaper, which is the difference between a quieter window and a
@@ -1367,6 +1372,11 @@ struct wm {
 	int blur_passes;
 	int blur_radius;
 	float shadow_sigma;
+	// The glow ring around a window and its falloff
+	int glow;
+	float glow_range;
+	float glow_power;
+	uint32_t glow_color;
 	// How far a dragged window trails behind its box, in px: the wobble's
 	// amplitude, and 0 the effect off (no model is made, the buffer is drawn
 	// as it always was)

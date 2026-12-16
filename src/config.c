@@ -228,6 +228,10 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->blur_passes = config->blur_passes;
 	wm->blur_radius = config->blur_radius;
 	wm->shadow_sigma = config->shadow_sigma;
+	wm->glow = config->glow;
+	wm->glow_range = config->glow_range;
+	wm->glow_power = config->glow_power;
+	wm->glow_color = config->glow_color;
 	wm->warp_amplitude = config->warp_amplitude;
 	wm->drag_fade = config->drag_fade;
 	wm->shadow_color = config->shadow_color;
