@@ -319,6 +319,18 @@ static int menu_preferred_index(struct wm *wm, const char *id) {
 	return -1;
 }
 
+/* One entry's rank while the field has text: the score over the entry's name
+ * and the fields a launcher also searches (GenericName, Keywords, the id), with
+ * `menu_prefer` winning a tie only. 0 is no match. */
+static int menu_entry_score(struct wm *wm, const struct desktop_entry *entry) {
+	int score = menu_score_fields(wm->menu.typed, entry->name, entry->generic,
+			entry->keywords, entry->id);
+	if (score <= 1) {
+		return 0;
+	}
+	return score * 2 + (menu_preferred_index(wm, entry->id) >= 0 ? 1 : 0);
+}
+
 /* The list, in the order it is drawn. Empty field: the names `menu_prefer` lists
  * first, in the order they are written, and then every entry as the directory
  * scan sorted it — the menu of a session that says nothing is the desktop's
@@ -349,25 +361,15 @@ static void menu_filter(struct wm *wm) {
 	// Ranked with the score, and the list's own order breaking a tie: the
 	// entries are in the scan's order, so the sort is stable without an index
 	for (int i = 0; i < menu->all_count; i++) {
-		int score = menu_score(menu->typed, menu->all[i].name);
-		if (score <= 1) {
+		int score = menu_entry_score(wm, &menu->all[i]);
+		if (score == 0) {
 			continue;
-		}
-		// The preferred name wins a tie and nothing else
-		if (menu_preferred_index(wm, menu->all[i].id) >= 0) {
-			score = score * 2 + 1;
-		} else {
-			score = score * 2;
 		}
 		int at = menu->count;
 		while (at > 0) {
 			const struct desktop_entry *before =
 				&menu->all[menu->row[at - 1]];
-			int before_score = menu_score(menu->typed, before->name) * 2;
-			if (menu_preferred_index(wm, before->id) >= 0) {
-				before_score++;
-			}
-			if (before_score >= score) {
+			if (menu_entry_score(wm, before) >= score) {
 				break;
 			}
 			menu->row[at] = menu->row[at - 1];

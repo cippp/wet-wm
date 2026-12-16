@@ -54,6 +54,8 @@ static void test_find(void) {
 		"Exec=/usr/bin/firefox %u\n"
 		"Icon=firefox\n"
 		"GenericName=Web Browser\n"
+		"Keywords=web;browser;pavucontrol;\n"
+		"Keywords[ro]=navigator\n"
 		"Terminal=false\n");
 	if (!desktop_find("firefox", &entry, err, sizeof(err))) {
 		fprintf(stderr, "desktop: firefox: %s\n", err);
@@ -65,6 +67,8 @@ static void test_find(void) {
 		CHECK("the icon the file says", strcmp(entry.icon, "firefox") == 0);
 		CHECK("the generic name the file says",
 				strcmp(entry.generic, "Web Browser") == 0);
+		CHECK("the keywords the file says",
+				strcmp(entry.keywords, "web;browser;pavucontrol;") == 0);
 	}
 
 	// The id and the file name are the same name, with or without the suffix
@@ -112,6 +116,8 @@ static void test_find(void) {
 		CHECK("an entry with no Icon has none", entry.icon[0] == '\0');
 		CHECK("an entry with no GenericName has none",
 				entry.generic[0] == '\0');
+		CHECK("an entry with no Keywords has none",
+				entry.keywords[0] == '\0');
 	}
 }
 

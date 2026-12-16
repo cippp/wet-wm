@@ -22,7 +22,7 @@ What the scenario asserts, one property each:
 * an empty field shows the preferred names first, in the order the line writes
   them, and `Up` from the first row wraps to the last one and scrolls the plate;
 * typing narrows the list: `fi` leaves two rows and `fir` one, the plate's height
-  following the count;
+  following the count; `pavu` finds `Volume Control` through its Keywords line;
 * the plate holds the keyboard: a key that is not the menu's is refused with a
   line rather than run as a binding, and the window it would have acted on is
   where it was;
@@ -101,6 +101,7 @@ ENTRIES = {
     "files": "File Manager",
     "gimp": "Gimp",
     "big": "Big Picture",
+    "mixer": "Volume Control",
 }
 
 CONFIG = """\
@@ -150,7 +151,7 @@ def write_entries(directory):
     applications = os.path.join(directory, "applications")
     os.makedirs(applications, exist_ok=True)
     colors = {"firefox": "ff0000", "kitty": "00ff00", "files": "0000ff",
-              "gimp": "ffffff", "big": "808080"}
+              "gimp": "ffffff", "big": "808080", "mixer": "00ffff"}
     for key, name in ENTRIES.items():
         path = os.path.join(applications, "%s.desktop" % key)
         with open(path, "w") as file:
@@ -158,6 +159,10 @@ def write_entries(directory):
                        "Type=Application\n"
                        "Name=%s\n"
                        "Exec=%s\n" % (name, desktop_client(colors[key])))
+            if key == "mixer":
+                # The name a person sees does not have `pavu` in it; the
+                # Keywords line is where the desktop entry says `pavucontrol`
+                file.write("Keywords=pavucontrol;PulseAudio;Volume;Control\n")
             if key == "files":
                 file.write("Icon=%s\n" % ICON_NAME)
             elif key == "big":
@@ -389,6 +394,16 @@ def main():
         check_pixel(image, PLATE_X + 8 + 2, span[1] - 3,
                     "the row under a 96 px picture", want=PLATE)
         backspace(compositor, 3)
+
+        # A word the name does not contain: `pavu` finds `Volume Control` by
+        # its Keywords line, the way a desktop entry says pavucontrol
+        type_letters(compositor, "pavu")
+        image = frame(compositor)
+        if plate_height(image) != empty_rows + row_height:
+            raise fx.ScenarioError("`pavu` left %d rows of plate, not 1"
+                                   % ((plate_height(image) - empty_rows)
+                                      // row_height))
+        backspace(compositor, 4)
 
         # The plate holds the typing and not the chords: Super+f is the layout's
         # binding and it runs with the plate up, which is what leaves the plate

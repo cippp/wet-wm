@@ -109,8 +109,38 @@ static void test_whole_name(void) {
 		> menu_score("fire", "Firefox"));
 }
 
+static void test_fields(void) {
+	/* The launcher searches what the desktop entry says about the program,
+	 * not only the Name it draws: `pavu` is in Volume Control's Keywords,
+	 * Exec and id, and in none of its displayed name. */
+	CHECK("a keyword finds the entry",
+		menu_score_fields("pavu", "Volume Control", "Volume Control",
+			"pavucontrol;PulseAudio;Volume", "mixer") > 1);
+	CHECK("a keyword starts a word in the list",
+		menu_score_fields("pulse", "Volume Control", "",
+			"pavucontrol;PulseAudio", "mixer") > 1);
+	CHECK("the id finds the entry",
+		menu_score_fields("pulseaudio", "Volume Control", "", "",
+			"org.pulseaudio.pavucontrol") > 1);
+	CHECK("the generic name finds the entry",
+		menu_score_fields("browser", "Firefox", "Web Browser", "",
+			"firefox") > 1);
+	CHECK("letters do not span two keywords",
+		menu_score_fields("oob", "Other", "", "foo;bar", "other") == 0);
+	CHECK("the name match is the full name score",
+		menu_score_fields("fire", "Firefox", "Web Browser", "web",
+			"firefox") == menu_score("fire", "Firefox"));
+	CHECK("a name match outranks a keyword match",
+		menu_score_fields("fire", "Firefox", "", "", "x")
+			> menu_score_fields("fire", "Other", "", "firefox", "other"));
+	CHECK("nothing in any field is no match",
+		menu_score_fields("zzz", "Firefox", "Web Browser", "web;fast",
+			"firefox") == 0);
+}
+
 int main(void) {
 	test_no_match();
+	test_fields();
 	test_in_one_piece();
 	test_case();
 	test_whole_name();

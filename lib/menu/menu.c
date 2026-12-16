@@ -84,3 +84,52 @@ int menu_score(const char *typed, const char *name) {
 
 	return score > 0 ? score : 1;
 }
+
+int menu_score_fields(const char *typed, const char *name, const char *generic,
+		const char *keywords, const char *id) {
+	if (typed == NULL || *typed == '\0') {
+		return 1;
+	}
+	int score = menu_score(typed, name);
+	if (score > 1) {
+		return score;
+	}
+	int best = 0;
+	if (generic != NULL) {
+		score = menu_score(typed, generic);
+		if (score > best) {
+			best = score;
+		}
+	}
+	if (keywords != NULL) {
+		const char *at = keywords;
+		while (*at != '\0') {
+			const char *end = strchr(at, ';');
+			size_t len = end != NULL ? (size_t)(end - at) : strlen(at);
+			if (len > 0 && len < 256) {
+				char token[256];
+				memcpy(token, at, len);
+				token[len] = '\0';
+				score = menu_score(typed, token);
+				if (score > best) {
+					best = score;
+				}
+			}
+			if (end == NULL) {
+				break;
+			}
+			at = end + 1;
+		}
+	}
+	if (id != NULL) {
+		score = menu_score(typed, id);
+		if (score > best) {
+			best = score;
+		}
+	}
+	if (best <= 1) {
+		return 0;
+	}
+	int secondary = best / 3;
+	return secondary > 1 ? secondary : 2;
+}

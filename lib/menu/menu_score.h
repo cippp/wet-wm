@@ -38,4 +38,14 @@
 /* Higher is better; 0 is "the name does not have what was typed in it". */
 int menu_score(const char *typed, const char *name);
 
+/* An entry's score, with the name first and the fields a launcher also knows
+ * second: `generic`, each `;`-separated word of `keywords`, and `id`. A name
+ * match keeps the full menu_score so an entry named what was typed always ranks
+ * above one that only mentions it in a keyword or its id; a match in one of the
+ * other fields is worth a third of its menu_score, which is still enough to
+ * find it and to order two such matches. 0 when none of the fields contains the
+ * typed text. */
+int menu_score_fields(const char *typed, const char *name, const char *generic,
+		const char *keywords, const char *id);
+
 #endif

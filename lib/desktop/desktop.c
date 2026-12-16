@@ -107,6 +107,8 @@ static int file_parse(FILE *file, const char *path, struct desktop_entry *entry,
 			copy_field(entry->icon, sizeof(entry->icon), value);
 		} else if (strcmp(key, "GenericName") == 0) {
 			copy_field(entry->generic, sizeof(entry->generic), value);
+		} else if (strcmp(key, "Keywords") == 0) {
+			copy_field(entry->keywords, sizeof(entry->keywords), value);
 		} else if (strcmp(key, "Terminal") == 0) {
 			entry->terminal = strncmp(value, "true", 4) == 0;
 		} else if (strcmp(key, "Hidden") == 0) {
