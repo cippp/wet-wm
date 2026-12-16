@@ -445,7 +445,8 @@ animations = 200
 focus_transition = mix
 
 # The same duration is every animation the WM starts: `open` (the fade in),
-# `close` (the fade out), `slide` (a window the layout gives a new box),
+# `close` (the fade out), `slide` (a window the layout gives a new box, and a
+# workspace switch where the leaving and arriving windows slide sideways),
 # `minimize` (a window shrinking into its infobar cell, and back out of it,
 # with the cell's icon swelling when the window lands; 0 is the window gone on
 # the frame it is asked and no pop either), `focus` (everything the focus
