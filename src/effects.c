@@ -555,6 +555,7 @@ void client_apply_focus(struct client *client) {
  * covering the screen is the point of it, and a Super+Tab that raised another
  * window over it would make the state a lie. */
 void restack(struct wm *wm) {
+	struct wlr_scene_node *top_window = NULL;
 	for (int layer = 0; layer <= 2; layer++) {
 		struct client *client;
 		wl_list_for_each_reverse(client, &wm->focus_order, focus_link) {
@@ -567,6 +568,21 @@ void restack(struct wm *wm) {
 				continue;
 			}
 			wlr_scene_node_raise_to_top(&client->group->node);
+			top_window = &client->group->node;
+		}
+	}
+	// A window that closed is a copy fading over the windows it covered. It
+	// was created after the closed window, so it starts above them, but the
+	// pass above raises every surviving window over it: the fade would run
+	// behind the window that took the focus, and a slot on a node below an
+	// opaque one is clipped away (see scene_node_get_visible_region()). Put the
+	// copies just above the window stack and below the plates, where the window
+	// they copy stood.
+	if (top_window != NULL) {
+		struct fading_window *fading;
+		wl_list_for_each(fading, &wm->fading, link) {
+			wlr_scene_node_place_above(fading->node, top_window);
+			top_window = fading->node;
 		}
 	}
 	// The vignette is the screen's: above every window the restack just raised,

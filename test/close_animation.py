@@ -17,7 +17,11 @@ window was on:
 * at the end it is the wallpaper, and nothing is animating any more;
 * with `animations = 0` the first frame after the close is already the
   wallpaper, which is the other half of the option: a compositor that keeps a
-  copy around without a fade to run on it leaves the window on screen.
+  copy around without a fade to run on it leaves the window on screen;
+* with a second window under it, the copy fades over that window (the pixel is
+  the closing window's red at half), and the committed buffer, read with `peek`
+  after the frame that destroys the copy, shows the window below and not the
+  last black frame of the fade.
 
 What it catches: no copy (the pixel is the wallpaper at half the fade, and
 `animate` never reports the fade), a copy that is never destroyed (still there
@@ -44,6 +48,7 @@ MID_X, MID_Y = WIN_W // 2, WIN_H // 2
 
 BACKGROUND = (0, 255, 0)
 RED = (255, 0, 0)
+BLUE = (0, 0, 255)
 HALF = (128, 0, 0)
 DURATION = 200
 
@@ -145,6 +150,52 @@ def main():
         frame = compositor.dump("-")
         check(frame, MID_X, MID_Y, BACKGROUND,
               "the wallpaper with no animations")
+
+        # A window closing over another one: the copy fades above the window
+        # that takes the focus, and the frame that removes it asks for the
+        # pixels back. `peek` reads the committed buffer without a full-damage
+        # render, which is the only way a leftover of the fade would show: a
+        # node covered by the window above it used to have no visible region,
+        # so its slot reworked that window's pixels and its destroy damaged
+        # nothing, leaving the last frame of the fade on screen.
+        write_config(path, CONFIG)
+        compositor.ok("reload")
+        compositor.ok("animation_clock 0")
+        compositor.ok("spawn_client %s --size 300x220 --color 0000ff"
+                      % CLIENT)
+        compositor.ok("wait_mapped 3")
+        compositor.ok("spawn_client %s --size 250x180 --color ff0000"
+                      % CLIENT)
+        compositor.ok("wait_mapped 4")
+        compositor.ok("animation_clock %d" % (DURATION * 2))
+        compositor.ok("settle")
+        check(compositor.dump("-"), 10, 10, RED,
+              "the top window over the one below")
+
+        compositor.ok("signal_client 4 TERM")
+        wait_for_fading(compositor, True, "the overlapping window")
+        compositor.ok("animation_clock %d" % (DURATION * 2 + DURATION // 2))
+        compositor.dump_partial("-")
+        time.sleep(0.05)
+        peek_path = os.path.join(directory, "peek-half.ppm")
+        compositor.ok("peek - %s" % peek_path)
+        frame = fx.read_ppm(peek_path)
+        check(frame, 10, 10, HALF, "the fade over the window below",
+              tolerance=8)
+        check(frame, 280, 210, BLUE, "the window below beside the fade")
+
+        compositor.ok("animation_clock %d" % (DURATION * 2 + DURATION))
+        compositor.dump_partial("-")
+        time.sleep(0.05)
+        peek_path = os.path.join(directory, "peek-end.ppm")
+        compositor.ok("peek - %s" % peek_path)
+        frame = fx.read_ppm(peek_path)
+        check(frame, 10, 10, BLUE, "the window below where the copy was",
+              tolerance=8)
+        if any(line.startswith("fading ") for line in animations(compositor)):
+            raise fx.ScenarioError("the copy outlived the end of the fade: %r"
+                                   % (animations(compositor),))
+
 
     print("close animation: a window that leaves fades out on a copy of "
           "itself, and `animations = 0` leaves nothing behind")
