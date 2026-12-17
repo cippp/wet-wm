@@ -377,10 +377,11 @@ shadow = 12
 # glow_power = 2
 # glow_color = #ffffff
 
-# The wobble: how far a dragged window trails behind its box, in px (0..64). `0`,
-# the default, is the effect off — the window is the box it always was and no
-# model is made. With it on, a move drags the window's own grid through a spring
-# model, and the release lets it settle.
+# The wobble: how far a dragged or resized window trails behind its box, in px
+# (0..64). `0`, the default, is the effect off — the window is the box it always
+# was and no model is made. With it on, a move drags the window's own grid
+# through a spring model, and the release lets it settle; a resize bends only the
+# edge that the pointer moves.
 # warp = 24
 
 # The blur under the window being dragged cannot follow the mesh that bends the

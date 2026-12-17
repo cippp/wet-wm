@@ -2116,6 +2116,12 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 	if (model == NULL) {
 		return;
 	}
+	bool resizing = wm->cursor_mode == CURSOR_RESIZE;
+	if (resizing) {
+		// A resize starts with every edge held at rest: an edge starts to
+		// wobble only once the pointer has moved it (see warp_update())
+		wlr_fx_warp_set_pinned_edges(model, WLR_FX_WARP_EDGE_ALL);
+	}
 	double gx = lx - bx, gy = ly - by;
 	if (gx < 0) {
 		gx = 0;
@@ -2137,6 +2143,9 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 		.model_height = height,
 		.origin_x = bx,
 		.origin_y = by,
+		.origin_w = width,
+		.origin_h = height,
+		.resizing = resizing,
 		.last_ms = animation_now(wm),
 	};
 	wlr_fx_warp_grab(model, gx, gy);
@@ -2238,6 +2247,30 @@ bool warp_update(struct wm *wm) {
 	// the content over the part of that box it now covers, right over its own bar
 	int width = 0, height = 0;
 	warp_buffer_size(drag->buffer, &width, &height);
+	// The resize drag: an edge that has moved is free to trail, the others stay
+	// on the box's grid. The box moving on the screen (the left or top edge
+	// dragged) holds the grid where it was on the screen first, the same way a
+	// move does, and the new size is the rest the springs pull the points to
+	bool resizing = drag->resizing && wm->cursor_mode == CURSOR_RESIZE;
+	if (resizing) {
+		double max = wm->warp_amplitude;
+		double trail_x = (double)(drag->origin_x - bx);
+		double trail_y = (double)(drag->origin_y - by);
+		if (trail_x > max) {
+			trail_x = max;
+		} else if (trail_x < -max) {
+			trail_x = -max;
+		}
+		if (trail_y > max) {
+			trail_y = max;
+		} else if (trail_y < -max) {
+			trail_y = -max;
+		}
+		wlr_fx_warp_shift(drag->model, drag->trail_x - trail_x,
+			drag->trail_y - trail_y);
+		drag->trail_x = trail_x;
+		drag->trail_y = trail_y;
+	}
 	if (width > 0 && height > 0 &&
 			(width != drag->model_width || height != drag->model_height)) {
 		wlr_fx_warp_resize(drag->model, width, height);
@@ -2245,6 +2278,43 @@ bool warp_update(struct wm *wm) {
 		drag->model_height = height;
 		drag->grab_x = fmin(drag->grab_x, (double)width);
 		drag->grab_y = fmin(drag->grab_y, (double)height);
+	}
+	if (resizing) {
+		uint32_t moved_edges = 0;
+		if (bx != drag->origin_x) {
+			moved_edges |= WLR_FX_WARP_EDGE_LEFT;
+		}
+		if (by != drag->origin_y) {
+			moved_edges |= WLR_FX_WARP_EDGE_TOP;
+		}
+		if (bx + width != drag->origin_x + drag->origin_w) {
+			moved_edges |= WLR_FX_WARP_EDGE_RIGHT;
+		}
+		if (by + height != drag->origin_y + drag->origin_h) {
+			moved_edges |= WLR_FX_WARP_EDGE_BOTTOM;
+		}
+		wlr_fx_warp_set_pinned_edges(drag->model,
+			WLR_FX_WARP_EDGE_ALL & ~moved_edges);
+		// The picked point follows the pointer in the box's own pixels, which
+		// move when the box origin does and change when the edge does
+		double px = wm->pointer_x - bx, py = wm->pointer_y - by;
+		if (px < 0) {
+			px = 0;
+		} else if (px > width) {
+			px = width;
+		}
+		if (py < 0) {
+			py = 0;
+		} else if (py > height) {
+			py = height;
+		}
+		wlr_fx_warp_move(drag->model, px, py);
+		if (!drag->moved && (width != drag->origin_w
+				|| height != drag->origin_h || bx != drag->origin_x
+				|| by != drag->origin_y)) {
+			drag->moved = true;
+			warp_blur_fade(wm, drag->client, 0.0f);
+		}
 	}
 	bool moving = wlr_fx_warp_step(drag->model, dt);
 	// The pixels the patch left and the ones it moved to, and the next frame

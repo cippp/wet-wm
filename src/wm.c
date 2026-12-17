@@ -440,8 +440,9 @@ static void start_drag(struct wm *wm, struct client *client, struct wlr_box geo,
 	wm->grab_left = left;
 	wm->grab_top = top;
 	// A move is the window thrown: the wobble starts at the press and the
-	// release lets the springs settle it
-	if (mode == CURSOR_MOVE) {
+	// release lets the springs settle it. A resize gets a model too, pinned
+	// until the pointer moves an edge
+	if (mode == CURSOR_MOVE || mode == CURSOR_RESIZE) {
 		warp_begin(wm, client, wm->pointer_x, wm->pointer_y);
 	}
 	wlr_log(WLR_DEBUG, "wet: client %d %s from %d,%d (%u)", client->id,
@@ -758,9 +759,12 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 			}
 			// Where a move ends is where a snap can happen, or where a tile
 			// goes back into the layout; a resize keeps the edges the drag
-			// gave it
-			if (wm->cursor_mode == CURSOR_MOVE) {
+			// gave it, and its springs settle the edges that moved
+			if (wm->cursor_mode == CURSOR_MOVE
+					|| wm->cursor_mode == CURSOR_RESIZE) {
 				warp_release(wm);
+			}
+			if (wm->cursor_mode == CURSOR_MOVE) {
 				if (wm->reorder) {
 					reorder_finish(wm, wm->grabbed);
 				} else {

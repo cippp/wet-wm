@@ -1283,7 +1283,12 @@ struct wm {
 		double grab_x, grab_y;
 		// The size the model's field was last laid out over (see warp_update())
 		int model_width, model_height;
-		int origin_x, origin_y;
+		// The box the press started from, in output coordinates: where the
+		// model's flags say a resize edge has moved (see warp_update())
+		int origin_x, origin_y, origin_w, origin_h;
+		// A resize bends only the edges the pointer has moved; a move has no
+		// pin at all
+		bool resizing;
 		// How far the grid is held on the screen right now, in the model's
 		// pixels and capped at `warp` (see warp_motion())
 		double trail_x, trail_y;
