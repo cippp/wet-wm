@@ -1393,6 +1393,10 @@ struct wm {
 	// How long the blur of a dragged window takes to be painted away and to
 	// come back, in ms: 0, the default, changes it on the frame it happens
 	int drag_fade;
+	// Whether the dragged window's own alpha is lifted toward opaque while its
+	// blur is painted away ("drag_opaque = 1"). Off by default: a translucent
+	// window stays translucent over the sharp backdrop
+	bool drag_opaque;
 	// The shadow's colour and the one it takes with the focus (0xRRGGBB), and
 	// whether a tiled window and a layer surface get a shadow at all
 	uint32_t shadow_color;

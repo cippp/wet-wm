@@ -695,6 +695,11 @@ struct config {
 	// away, and to come back when the drag ends, in ms. 0 (the default) is the
 	// picture changing on the frame the motion lands
 	int drag_fade;
+	// Whether a window whose blur is painted away during a drag becomes opaque
+	// instead, lifting its own alpha (pixels at least half opaque) for the
+	// length of the drag. Off (0) by default: a translucent window stays
+	// translucent over the sharp backdrop
+	bool drag_opaque;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
 	// The backdrop, as the file writes it: one key, and the kind it names —

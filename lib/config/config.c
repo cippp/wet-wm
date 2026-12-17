@@ -454,6 +454,13 @@ static const struct key keys[] = {
 	// window a ramp instead of a cut
 	{ "drag_fade", KEY_INT, offsetof(struct config, drag_fade), 0, 0, 1000, 0,
 			0, "drag_fade = <ms 0..1000>", false, true },
+	// While a window is dragged its blur is painted away and a translucent
+	// window shows the sharp backdrop through it. With this on, the dragged
+	// window's own alpha is lifted toward opaque at the same time (see
+	// warp_opaque_set() in src/effects.c); off by default, so a translucent
+	// window keeps its look
+	{ "drag_opaque", KEY_BOOL, offsetof(struct config, drag_opaque), 0, 0, 1,
+			0, 0, "drag_opaque = <0|1>", false, true },
 	// A glow around the window: `glow` is its strength in percent (0 is off),
 	// `glow_range` how far it reaches, `glow_power` the falloff exponent and
 	// `glow_color` its colour. It is drawn in the shadow's ring pass

@@ -320,6 +320,7 @@ if test_client != ''
 		'config_example',
 		'multi_output', 'monitor_off', 'monitor_follow', 'rules', 'corner_radius_rotated', 'layer_shell_blur', 'vk_blur_no_blend',
 		'wallpaper_cache', 'blur_resample', 'blur_corner', 'blur_round_tile', 'drag_fade',
+		'drag_opaque',
 		'buttons_arc',
 		'background_gradient', 'background_fit', 'config_dump',
 		'runtime_files', 'ls', 'settings_watch', 'runtime_owner',

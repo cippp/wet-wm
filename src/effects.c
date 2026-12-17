@@ -1884,6 +1884,34 @@ static bool warp_protocol_blur(struct client *client, float set, float *found) {
 	return walk.any;
 }
 
+// The window's own alpha while its blur is painted away: with `drag_opaque = 1`
+// the content of a translucent window is lifted toward opaque as the blur goes,
+// so the sharp backdrop does not show through it. Only pixels at least half
+// opaque are lifted (renderer's force_opaque), keeping transparent corners and
+// faint client-side shadows as they were. The client's scene tree holds the
+// content buffers; wet's own title bar and borders are opaque already.
+struct warp_opaque_walk {
+	float amount;
+};
+
+static void warp_opaque_walk_buffer(struct wlr_scene_buffer *buffer, int sx,
+		int sy, void *data) {
+	struct warp_opaque_walk *walk = data;
+	if (wlr_scene_surface_try_from_buffer(buffer) == NULL) {
+		return;
+	}
+	wlr_scene_buffer_set_force_opaque(buffer, walk->amount);
+}
+
+static void warp_opaque_set(struct client *client, float amount) {
+	if (client == NULL || client->scene_tree == NULL) {
+		return;
+	}
+	struct warp_opaque_walk walk = { .amount = amount };
+	wlr_scene_node_for_each_buffer(&client->scene_tree->node,
+		warp_opaque_walk_buffer, &walk);
+}
+
 // Both backdrops of the window at one alpha: the one we make and the one the
 // client's protocol object made
 static void warp_blur_set(struct client *client, float alpha) {
@@ -1900,27 +1928,41 @@ static void warp_blur_fade(struct wm *wm, struct client *client, float to) {
 	struct warp_fade *fade = &wm->warp_fade;
 	// Which backdrops the window has, and what the one it is drawn at is at: a
 	// window that asks for the effect through the protocol has no `client->blur`
-	// at all, and one with both fades them together
-	bool any = false;
+	// at all, and one with both fades them together. With drag_opaque on, the
+	// fade also drives the window's own alpha even when it has no blur at all
+	bool any = wm->drag_opaque;
+	bool blurred = false;
 	float from = to;
 	if (client != NULL && client->blur != NULL) {
 		any = true;
+		blurred = true;
 		from = client->blur->alpha;
 	}
 	float protocol = 0.0f;
 	if (warp_protocol_blur(client, -1.0f, &protocol)) {
-		if (!any) {
+		if (!blurred) {
 			from = protocol;
 		}
 		any = true;
+		blurred = true;
 	}
 	if (!any) {
 		fade->running = false;
 		fade->client = NULL;
 		return;
 	}
+	if (wm->drag_opaque && !blurred) {
+		// No blur node to read the current alpha from: the fade's own value is
+		// the window's opacity, starting at 1 (rest) for a new client
+		from = fade->client == client ? fade->alpha : 1.0f;
+	}
 	if (fade->running && fade->client == client && fade->to == to) {
 		return;
+	}
+	if (fade->client != NULL && fade->client != client) {
+		// A new drag replaces the previous fade: its window goes back to its
+		// own alpha instead of being left half opaque
+		warp_opaque_set(fade->client, 0.0f);
 	}
 	fade->client = client;
 	// The node knows what it is drawn at, which is not `alpha` after a rebuild
@@ -1931,6 +1973,7 @@ static void warp_blur_fade(struct wm *wm, struct client *client, float to) {
 		fade->alpha = to;
 		fade->running = false;
 		warp_blur_set(client, to);
+		warp_opaque_set(client, wm->drag_opaque ? 1.0f - to : 0.0f);
 		return;
 	}
 	fade->alpha = fade->from;
@@ -1960,6 +2003,7 @@ bool warp_fade_update(struct wm *wm) {
 			+ (double)(fade->to - fade->from) * t);
 	}
 	warp_blur_set(fade->client, fade->alpha);
+	warp_opaque_set(fade->client, wm->drag_opaque ? 1.0f - fade->alpha : 0.0f);
 	return fade->running;
 }
 
@@ -2331,6 +2375,8 @@ bool warp_update(struct wm *wm) {
 	// the scene's backdrop node afresh, and the fade may have moved on
 	if (drag->moved) {
 		warp_blur_set(drag->client, wm->warp_fade.alpha);
+		warp_opaque_set(drag->client, wm->drag_opaque
+			? 1.0f - wm->warp_fade.alpha : 0.0f);
 	}
 	for (size_t i = 0; i < drag->rects_len; i++) {
 		wlr_scene_rect_warp_refresh(drag->rects[i].rect);

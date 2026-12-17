@@ -246,6 +246,7 @@ static void settings_effective(struct wm *wm, struct config *effective) {
 	effective->glow_color = wm->glow_color;
 	effective->warp_amplitude = wm->warp_amplitude;
 	effective->drag_fade = wm->drag_fade;
+	effective->drag_opaque = wm->drag_opaque;
 	effective->opacity = wm->opacity;
 	effective->opacity_effects = wm->opacity_effects;
 	effective->opacity_mode = wm->opacity_mode;

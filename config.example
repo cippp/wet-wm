@@ -390,6 +390,13 @@ shadow = 12
 # `0`, the default, is the picture changing on the frame the motion lands.
 # drag_fade = 200
 
+# Whether the dragged window becomes opaque while its blur is painted away: `1`
+# lifts the window's own alpha (pixels at least half opaque become solid, faint
+# shadows and transparent corners stay as they are) on the same fade as
+# drag_fade. `0`, the default, leaves a translucent window translucent over the
+# sharp backdrop instead.
+# drag_opaque = 1
+
 # Whether a tiled window gets a shadow (1, the default), and whether a panel or a
 # notification does (0, because a bar is part of the screen and a shadow under it
 # is a line along the edge). Fullscreen windows never have one.
