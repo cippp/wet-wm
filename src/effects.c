@@ -718,6 +718,54 @@ struct wlr_box client_frame_box(struct client *client) {
  * first buffer arrives after the map, a subsurface appears, `--geometry` moves
  * the box inside the surface — so this also runs on every commit of a mapped
  * window, where it costs a walk and, unless the corners changed, no damage. */
+/* The blur a client asked for through ext-background-effect-v1 is the scene's
+ * node (F3), but its shape and its backdrop are the window's: the same rounded
+ * corners the window has, and the same cached backdrop the WM's own blur uses.
+ * A square sheet under a rounded window is blur leaking through the corners. */
+struct protocol_blur_style {
+	struct fx_corner_radii radii;
+	bool set_radii;
+	bool cache;
+	bool set_cache;
+};
+
+static void protocol_blur_style_buffer(struct wlr_scene_buffer *buffer, int sx,
+		int sy, void *data) {
+	const struct protocol_blur_style *style = data;
+	struct wlr_scene_surface *surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (surface == NULL) {
+		return;
+	}
+	struct wlr_scene_blur *blur =
+		wlr_scene_surface_get_background_effect(surface);
+	if (blur == NULL) {
+		return;
+	}
+	if (style->set_radii) {
+		wlr_scene_blur_set_corner_radii(blur, style->radii);
+	}
+	if (style->set_cache) {
+		wlr_scene_blur_set_should_only_blur_bottom_layer(blur,
+			style->cache);
+	}
+}
+
+static void client_apply_protocol_blur_style(struct client *client,
+		struct fx_corner_radii radii, bool set_radii) {
+	if (client == NULL || client->scene_tree == NULL) {
+		return;
+	}
+	struct protocol_blur_style style = {
+		.radii = radii,
+		.set_radii = set_radii,
+		.cache = client->wm->blur_cache,
+		.set_cache = true,
+	};
+	wlr_scene_node_for_each_buffer(&client->scene_tree->node,
+		protocol_blur_style_buffer, &style);
+}
+
 void client_apply_corner_radii(struct client *client) {
 	struct wm *wm = client->wm;
 	struct fx_corner_radii radii = client->state == WINDOW_NORMAL
@@ -752,6 +800,13 @@ void client_apply_corner_radii(struct client *client) {
 		box.height += title;
 	}
 	apply_corner_radii(client->scene_tree, box, radii);
+	// The protocol blur is rounded like the window's body: the top corners are
+	// square when a bar covers that edge, the same rule client->blur follows
+	struct fx_corner_radii blur_radii = radii;
+	if (title > 0) {
+		blur_radii.top_left = blur_radii.top_right = 0;
+	}
+	client_apply_protocol_blur_style(client, blur_radii, true);
 }
 
 static struct frame_shape frame_shape_of(struct client *client);
@@ -1515,6 +1570,8 @@ bool blur_cache_set(struct wm *wm, bool enable) {
 			wlr_scene_blur_set_should_only_blur_bottom_layer(client->blur,
 				enable);
 		}
+		client_apply_protocol_blur_style(client,
+			(struct fx_corner_radii){0}, false);
 	}
 	// The cache node is on top of the scene; the windows are raised over it in
 	// creation order above, so the stack they had is given back
