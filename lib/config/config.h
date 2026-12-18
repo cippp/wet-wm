@@ -76,6 +76,20 @@ enum placement {
 	PLACEMENT_AUTOMATIC,
 };
 
+/* The named sets of wobble springs: the model's defaults, and the KWin
+ * wobbly-windows presets translated to this model's ranges. The preset writes
+ * the three numbers (`warp_stiffness`, `warp_drag`, `warp_move_factor`) and a
+ * later line of the file can override any one of them. */
+enum warp_preset {
+	WARP_PRESET_DEFAULT,
+	WARP_PRESET_CLOTH,
+	WARP_PRESET_GELATIN,
+	WARP_PRESET_WATER,
+	WARP_PRESET_PUDDING,
+	WARP_PRESET_MOLASSES,
+	WARP_PRESET_NITROGLYCERIN,
+};
+
 /* Where the WM draws a title bar of its own: on the floating windows only, which
  * is the default — a tiled window has no pixel to spare and nothing to drag it
  * by, a floating one has both — or on every window, or nowhere. `none` is the
@@ -360,7 +374,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 100
+#define CONFIG_KEY_MAX 112
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -691,6 +705,19 @@ struct config {
 	// the warp. 0 (the default) is the effect off — no model is made and the
 	// window is drawn as the box it has always been
 	float warp_amplitude;
+	// The wobble springs, as the model's numbers: stiffness (spring constant),
+	// drag (friction) and the move factor (how far a point travels for its
+	// velocity per tick). `warp_preset` names the set the file started from;
+	// the three numbers are the effective values and later lines override them.
+	enum warp_preset warp_preset;
+	float warp_stiffness;
+	float warp_drag;
+	float warp_move_factor;
+	// Whether a move drag and a resize drag wobble at all: both on by default,
+	// so a file that says nothing keeps the model's behaviour. Off leaves that
+	// gesture flat even when `warp` is positive.
+	bool warp_move_wobble;
+	bool warp_resize_wobble;
 	// How long the blurred backdrop of a dragged window takes to be painted
 	// away, and to come back when the drag ends, in ms. 0 (the default) is the
 	// picture changing on the frame the motion lands
@@ -821,6 +848,10 @@ bool new_window_from_name(const char *name, enum new_window *place);
 const char *new_window_to_name(enum new_window place);
 bool placement_from_name(const char *name, enum placement *placement);
 const char *placement_to_name(enum placement placement);
+bool warp_preset_from_name(const char *name, enum warp_preset *preset);
+const char *warp_preset_to_name(enum warp_preset preset);
+void warp_preset_values(enum warp_preset preset, float *stiffness,
+		float *drag, float *move_factor);
 bool titlebar_from_name(const char *name, enum titlebar *titlebar);
 const char *titlebar_to_name(enum titlebar titlebar);
 bool rule_inhibit_from_name(const char *name, enum rule_inhibit *inhibit);

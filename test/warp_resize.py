@@ -56,6 +56,7 @@ animations = 0
 
 WOBBLY = BASE + "warp = %d\n" % AMPLITUDE
 STILL = BASE + "warp = 0\n"
+NO_RESIZE = BASE + "warp = %d\nwarp_resize_wobble = 0\n" % AMPLITUDE
 
 
 def blue_box(frame):
@@ -210,6 +211,23 @@ def still(compositor):
     compositor.ok("settle")
 
 
+def resize_off(compositor):
+    box = open_window(compositor)
+    want = (box[0], box[1], box[2] + 80, box[3])
+    resize(compositor, box[0] + box[2] - 2, box[1] + box[3] // 2, 80, 0,
+           "right")
+    drawn = blue_box(compositor.dump("-"))
+    if drawn != want:
+        raise fx.ScenarioError("`warp_resize_wobble = 0` drew %r for the %r box"
+                               % (drawn, want))
+    grown(compositor, 1100)
+    if blue_box(compositor.dump("-")) != want:
+        raise fx.ScenarioError("`warp_resize_wobble = 0` moved the resized "
+                               "window on a later frame")
+    compositor.ok("pointer_release right")
+    compositor.ok("settle")
+
+
 def run(extra, body, renderer=None):
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
@@ -240,6 +258,8 @@ def main():
     if run(WOBBLY, left_edge, renderer="vulkan") != 0:
         return 1
     if run(STILL, still) != 0:
+        return 1
+    if run(NO_RESIZE, resize_off) != 0:
         return 1
     print("warp_resize: a resized edge trails and settles, the others stand "
           "still, and 0 is the box it always was")

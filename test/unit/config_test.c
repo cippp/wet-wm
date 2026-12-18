@@ -10,6 +10,7 @@
 
 #include "config.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1518,6 +1519,104 @@ static void test_rule_pattern_warning(void) {
 	CHECK("the line still applies", config.rules_count == 1);
 }
 
+/* The warp springs: a preset writes all three numbers, a later line overrides
+ * one, an unknown name is a warning, the toggles are booleans, and the dump
+ * prints the preset followed by the effective numbers so it reads back to the
+ * same config. */
+static void test_warp_springs(void) {
+	char err[256] = "";
+	struct config config;
+	if (!parse("", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: warp default: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the warp springs start at the model default",
+			config.warp_preset == WARP_PRESET_DEFAULT
+			&& fabsf(config.warp_stiffness - 8.0f) < 0.001f
+			&& fabsf(config.warp_drag - 3.0f) < 0.001f
+			&& fabsf(config.warp_move_factor - 1.0f) < 0.001f
+			&& config.warp_move_wobble && config.warp_resize_wobble);
+
+	if (!parse("warp_preset = cloth\nwarp_stiffness = 9\n"
+			"warp_move_wobble = 0\n", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: warp preset: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("warp_preset = cloth sets the three numbers",
+			config.warp_preset == WARP_PRESET_CLOTH
+			&& fabsf(config.warp_stiffness - 9.0f) < 0.001f
+			&& fabsf(config.warp_drag - 7.5f) < 0.001f
+			&& fabsf(config.warp_move_factor - 1.5f) < 0.001f);
+	CHECK("a later warp stiffness overrides the preset, not the others",
+			fabsf(config.warp_drag - 7.5f) < 0.001f
+			&& fabsf(config.warp_move_factor - 1.5f) < 0.001f);
+	CHECK("warp_move_wobble = 0 keeps move off and resize on",
+			!config.warp_move_wobble && config.warp_resize_wobble);
+
+	char *text = NULL;
+	size_t size = 0;
+	FILE *out = open_memstream(&text, &size);
+	if (out == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	struct config_location location = { .inline_text = true,
+		.text = "$WET_CONFIG" };
+	config_dump(&config, &location, out);
+	fclose(out);
+	CHECK("the dump prints the preset and the overridden value",
+			text != NULL
+			&& strstr(text, "warp_preset = cloth\n") != NULL
+			&& strstr(text, "warp_stiffness = 9\n") != NULL
+			&& strstr(text, "warp_drag = 7.5\n") != NULL
+			&& strstr(text, "warp_move_factor = 1.5\n") != NULL
+			&& strstr(text, "warp_move_wobble = 0\n") != NULL);
+	struct config again;
+	if (text != NULL && parse_inline(settings_lines(text), &again, err,
+			sizeof(err), NULL)) {
+		CHECK("the warp dump reads back to the same config",
+				again.warp_preset == WARP_PRESET_CLOTH
+				&& fabsf(again.warp_stiffness - 9.0f) < 0.001f
+				&& fabsf(again.warp_drag - 7.5f) < 0.001f
+				&& fabsf(again.warp_move_factor - 1.5f) < 0.001f
+				&& !again.warp_move_wobble
+				&& again.warp_resize_wobble);
+	} else {
+		CHECK("the warp dump reads back", false);
+	}
+	free(text);
+
+	for (int p = WARP_PRESET_DEFAULT; p <= WARP_PRESET_NITROGLYCERIN; p++) {
+		char line[64];
+		snprintf(line, sizeof(line), "warp_preset = %s\n",
+				warp_preset_to_name((enum warp_preset)p));
+		if (!parse(line, &config, err, sizeof(err), NULL)
+				|| config.warp_preset != (enum warp_preset)p) {
+			fprintf(stderr, "config: warp preset %s failed\n", line);
+			failures++;
+		}
+	}
+	struct warnings warnings = {0};
+	if (!parse("warp_preset = rubber\n", &config, err, sizeof(err),
+			&warnings)) {
+		fprintf(stderr, "config: unknown warp preset: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("an unknown warp preset is a warning and leaves the default",
+			warnings.count == 1
+			&& strstr(warnings.text[0], "line 1") != NULL
+			&& strstr(warnings.text[0], "warp_preset") != NULL
+			&& config.warp_preset == WARP_PRESET_DEFAULT);
+	CHECK("out-of-range warp numbers keep the default",
+			parse("warp_stiffness = 0\n", &config, err, sizeof(err),
+					&warnings)
+			&& fabsf(config.warp_stiffness - 8.0f) < 0.001f);
+}
+
 int main(void) {
 	test_defaults();
 	test_every_key();
@@ -1538,6 +1637,7 @@ int main(void) {
 	test_warnings();
 	test_rule_pattern_warning();
 	test_workspace_transition();
+	test_warp_springs();
 
 	if (failures != 0) {
 		fprintf(stderr, "config: %d check(s) failed\n", failures);

@@ -2199,6 +2199,10 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 	if (!(wm->warp_amplitude > 0.0f) || client == NULL) {
 		return;
 	}
+	bool resizing = wm->cursor_mode == CURSOR_RESIZE;
+	if (resizing ? !wm->warp_resize_wobble : !wm->warp_move_wobble) {
+		return;
+	}
 	// One window is dragged at a time, and the one before it has either settled
 	// or is on its way: a new drag takes the model away from it
 	warp_drop(wm);
@@ -2217,7 +2221,8 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 	if (model == NULL) {
 		return;
 	}
-	bool resizing = wm->cursor_mode == CURSOR_RESIZE;
+	wlr_fx_warp_set_springs(model, wm->warp_drag, wm->warp_stiffness);
+	wlr_fx_warp_set_move(model, wm->warp_move_factor);
 	if (resizing) {
 		// A resize starts with every edge held at rest: an edge starts to
 		// wobble only once the pointer has moved it (see warp_update())

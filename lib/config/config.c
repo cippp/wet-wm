@@ -78,6 +78,9 @@ enum key_type {
 	KEY_NEW_WINDOW,
 	// `cascade`, `cursor`, `center` or `automatic`: where a floating window goes
 	KEY_PLACEMENT,
+	// `default`, `cloth`, ...: a named set of warp springs, which also writes
+	// the three numeric warp fields
+	KEY_WARP_PRESET,
 	// `float`, `all` or `none`: where a title bar of the WM's own is drawn
 	KEY_TITLEBAR,
 	// `bar` and `menu_prefer`: the names a launcher shows, separated by spaces.
@@ -448,6 +451,28 @@ static const struct key keys[] = {
 	// the window is drawn as its box (see warp_begin() in src/effects.c)
 	{ "warp", KEY_FLOAT, offsetof(struct config, warp_amplitude), 0, 0, 64,
 			0, 0, "warp = <amplitude 0..64>", false, true },
+	// The named spring sets and the three numbers they write. The preset row is
+	// before the numeric rows so a dump reads back in the same order: the preset
+	// writes the three numbers first, then a later line overrides them
+	{ "warp_preset", KEY_WARP_PRESET,
+			offsetof(struct config, warp_preset), 0, 0, 0,
+			WARP_PRESET_DEFAULT, 0,
+			"warp_preset = <default|cloth|gelatin|water|pudding|molasses|nitroglycerin>",
+			false, true },
+	{ "warp_stiffness", KEY_FLOAT,
+			offsetof(struct config, warp_stiffness), 0, 0.1, 10, 8.0, 0,
+			"warp_stiffness = <0.1..10>", false, true },
+	{ "warp_drag", KEY_FLOAT, offsetof(struct config, warp_drag), 0, 0.1,
+			10, 3.0, 0, "warp_drag = <0.1..10>", false, true },
+	{ "warp_move_factor", KEY_FLOAT,
+			offsetof(struct config, warp_move_factor), 0, 0.1, 4, 1.0, 0,
+			"warp_move_factor = <0.1..4>", false, true },
+	{ "warp_move_wobble", KEY_BOOL,
+			offsetof(struct config, warp_move_wobble), 0, 0, 1, 1, 0,
+			"warp_move_wobble = <0|1>", false, true },
+	{ "warp_resize_wobble", KEY_BOOL,
+			offsetof(struct config, warp_resize_wobble), 0, 0, 1, 1, 0,
+			"warp_resize_wobble = <0|1>", false, true },
 	// The blur of a dragged window cannot follow the mesh that bends its box,
 	// so it is painted away while the window is bent. 0 is the frame the motion
 	// lands; anything else fades it, which is also what makes the edge of the
@@ -699,6 +724,10 @@ void config_defaults(struct config *config) {
 		case KEY_PLACEMENT:
 			*(enum placement *)(base + key->offset) =
 				(enum placement)key->def_a;
+			break;
+		case KEY_WARP_PRESET:
+			*(enum warp_preset *)(base + key->offset) =
+				(enum warp_preset)key->def_a;
 			break;
 		case KEY_TITLEBAR:
 			*(enum titlebar *)(base + key->offset) =
@@ -1092,6 +1121,62 @@ static const char *const placement_names[] = {
 	[PLACEMENT_AUTOMATIC] = "automatic",
 };
 
+static const char *const warp_preset_names[] = {
+	[WARP_PRESET_DEFAULT] = "default",
+	[WARP_PRESET_CLOTH] = "cloth",
+	[WARP_PRESET_GELATIN] = "gelatin",
+	[WARP_PRESET_WATER] = "water",
+	[WARP_PRESET_PUDDING] = "pudding",
+	[WARP_PRESET_MOLASSES] = "molasses",
+	[WARP_PRESET_NITROGLYCERIN] = "nitroglycerin",
+};
+
+/* The numbers a preset writes, in the model's units: the default is
+ * (stiffness 8, drag 3, move 1), which is the model's own resting place. The
+ * others are the KWin presets mapped onto the same ranges and checked to stay
+ * stable in this model's 15 ms step. */
+void warp_preset_values(enum warp_preset preset, float *stiffness,
+		float *drag, float *move_factor) {
+	switch (preset) {
+	case WARP_PRESET_CLOTH:
+		*stiffness = 8.5f;
+		*drag = 7.5f;
+		*move_factor = 1.5f;
+		break;
+	case WARP_PRESET_GELATIN:
+		*stiffness = 9.5f;
+		*drag = 1.5f;
+		*move_factor = 1.4f;
+		break;
+	case WARP_PRESET_WATER:
+		*stiffness = 1.1f;
+		*drag = 1.65f;
+		*move_factor = 1.5f;
+		break;
+	case WARP_PRESET_PUDDING:
+		*stiffness = 5.3f;
+		*drag = 1.0f;
+		*move_factor = 0.8f;
+		break;
+	case WARP_PRESET_MOLASSES:
+		*stiffness = 2.1f;
+		*drag = 4.35f;
+		*move_factor = 1.3f;
+		break;
+	case WARP_PRESET_NITROGLYCERIN:
+		*stiffness = 10.0f;
+		*drag = 0.6f;
+		*move_factor = 1.4f;
+		break;
+	case WARP_PRESET_DEFAULT:
+	default:
+		*stiffness = 8.0f;
+		*drag = 3.0f;
+		*move_factor = 1.0f;
+		break;
+	}
+}
+
 static const char *const titlebar_names[] = {
 	[TITLEBAR_FLOAT] = "float",
 	[TITLEBAR_ALL] = "all",
@@ -1302,6 +1387,26 @@ bool placement_from_name(const char *name, enum placement *placement) {
 		}
 	}
 	return false;
+}
+
+bool warp_preset_from_name(const char *name, enum warp_preset *preset) {
+	for (size_t i = 0;
+			i < sizeof(warp_preset_names) / sizeof(warp_preset_names[0]); i++) {
+		if (strcmp(name, warp_preset_names[i]) == 0) {
+			*preset = (enum warp_preset)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *warp_preset_to_name(enum warp_preset preset) {
+	if (preset < 0
+			|| (size_t)preset >= sizeof(warp_preset_names)
+				/ sizeof(warp_preset_names[0])) {
+		return "?";
+	}
+	return warp_preset_names[preset];
 }
 
 const char *placement_to_name(enum placement placement) {
@@ -1796,6 +1901,16 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum placement *)(base + key->offset) = placement;
+		return true;
+	}
+	case KEY_WARP_PRESET: {
+		enum warp_preset preset;
+		if (!warp_preset_from_name(value, &preset)) {
+			break;
+		}
+		*(enum warp_preset *)(base + key->offset) = preset;
+		warp_preset_values(preset, &config->warp_stiffness,
+			&config->warp_drag, &config->warp_move_factor);
 		return true;
 	}
 	case KEY_TITLEBAR: {
@@ -2921,6 +3036,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, placement_to_name(
 					*(const enum placement *)(base + key->offset)));
+			break;
+		case KEY_WARP_PRESET:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, warp_preset_to_name(
+					*(const enum warp_preset *)(base + key->offset)));
 			break;
 		case KEY_FOCUS_TRANSITION:
 			dump_origin(out, config, key);

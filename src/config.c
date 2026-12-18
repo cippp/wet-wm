@@ -233,6 +233,11 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->glow_power = config->glow_power;
 	wm->glow_color = config->glow_color;
 	wm->warp_amplitude = config->warp_amplitude;
+	wm->warp_stiffness = config->warp_stiffness;
+	wm->warp_drag = config->warp_drag;
+	wm->warp_move_factor = config->warp_move_factor;
+	wm->warp_move_wobble = config->warp_move_wobble;
+	wm->warp_resize_wobble = config->warp_resize_wobble;
 	wm->drag_fade = config->drag_fade;
 	wm->drag_opaque = config->drag_opaque;
 	wm->shadow_color = config->shadow_color;

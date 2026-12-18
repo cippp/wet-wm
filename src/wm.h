@@ -1390,6 +1390,14 @@ struct wm {
 	// amplitude, and 0 the effect off (no model is made, the buffer is drawn
 	// as it always was)
 	float warp_amplitude;
+	// The springs a new drag's model is given, and whether a move drag and a
+	// resize drag wobble: off leaves that gesture as its box even with a
+	// positive amplitude
+	float warp_stiffness;
+	float warp_drag;
+	float warp_move_factor;
+	bool warp_move_wobble;
+	bool warp_resize_wobble;
 	// How long the blur of a dragged window takes to be painted away and to
 	// come back, in ms: 0, the default, changes it on the frame it happens
 	int drag_fade;

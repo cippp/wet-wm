@@ -66,6 +66,7 @@ animations = 0
 
 WOBBLY = BASE + "warp = %d\n" % AMPLITUDE
 STILL = BASE + "warp = 0\n"
+NO_MOVE = BASE + "warp = %d\nwarp_move_wobble = 0\n" % AMPLITUDE
 # The wobble with a shadow. Its colour is black here, not the default blue: the
 # window is blue, and the shadow has to be told apart from it
 SHADOWED = (BASE.replace("shadow = 0", "shadow = 12")
@@ -895,6 +896,20 @@ def still(compositor):
         raise fx.ScenarioError("`warp = 0` moved the window on the next frame")
 
 
+def move_off(compositor):
+    box = open_window(compositor)
+    drag(compositor, box)
+    moved = (box[0] + 100, box[1] + 100, WIN_W, WIN_H)
+    drawn = blue_box(compositor.dump("-"))
+    if drawn != moved:
+        raise fx.ScenarioError("`warp_move_wobble = 0` drew %r for the %r box"
+                               % (drawn, moved))
+    grow(compositor, 1200)
+    if blue_box(compositor.dump("-")) != moved:
+        raise fx.ScenarioError("`warp_move_wobble = 0` moved the window on the "
+                               "next frame")
+
+
 def destroyed(compositor):
     """A node on the list is destroyed in the middle of the drag.
 
@@ -993,6 +1008,8 @@ def main():
     if run(DECORATED, destroyed) != 0:
         return 1
     if run(STILL, still) != 0:
+        return 1
+    if run(NO_MOVE, move_off) != 0:
         return 1
     print("warp: a dragged window trails behind its box and settles, and 0 is "
           "the box it always was")
