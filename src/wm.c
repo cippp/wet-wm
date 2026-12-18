@@ -839,6 +839,14 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 				client_send_close(bar);
 				return;
 			}
+			// The icon at the bar's left end pins the window to the infobar:
+			// its cell stays on every workspace and a press on it shows the
+			// window again
+			if (part == TITLEBAR_PART_STICKY) {
+				wm->titlebar_click_client = 0;
+				client_set_sticky(wm, bar, !bar->sticky);
+				return;
+			}
 			// The max button and a double click say the same thing, and the
 			// bar stays on screen when maximized: the click that filled it is
 			// also what empties it again. A press on a button is not half of a

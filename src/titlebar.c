@@ -14,12 +14,17 @@
 
 #include "wm.h"
 
+#include "bar.h"
 #include "text.h"
 
 static void titlebar_sweep_build(struct client *client);
 static void titlebar_sweep_place(struct client *client);
 static void titlebar_paint_buttons(struct client *client);
 static int titlebar_buttons_width(struct client *client, int height);
+static int button_side(int height);
+static int titlebar_icon_side(int height);
+static int titlebar_icon_x(struct client *client, int height);
+static int titlebar_text_x(struct client *client, int height);
 
 /* The air above and below the line, and the inset of the buttons from the bar's
  * edges. The bar's height is the font's line plus twice this, unless the file
@@ -88,6 +93,44 @@ static struct wlr_box titlebar_box(struct client *client, int height) {
 	};
 }
 
+/* How far a row of squares at an end of the bar moves in to stay inside the
+ * rounded corner: the corner radius is the shader's, and a square tucked into
+ * it would cover the arc. Zero for a square bar. */
+static int row_inset(float radius, int height, int side) {
+	float limit = height / 2.0f;
+	if (radius > limit) {
+		// The radius the shader can draw on a bar this tall, which is what the
+		// corner actually is
+		radius = limit;
+	}
+	if (radius <= 0.0f) {
+		return 0;
+	}
+	float top = (height - side) / 2.0f;
+	float dy = radius > top ? radius - top : 0.0f;
+	float reach = radius > dy ? sqrtf(radius * radius - dy * dy) : 0.0f;
+	float inset = radius - reach;
+	return inset > 0.0f ? (int)ceilf(inset) : 0;
+}
+
+/* The icon at the bar's left end: one button's square, inset from the rounded
+ * top-left corner the way the buttons are from the right one */
+static int titlebar_icon_side(int height) {
+	return button_side(height);
+}
+
+static int titlebar_icon_x(struct client *client, int height) {
+	int side = titlebar_icon_side(height);
+	return TITLEBAR_TEXT_PAD
+		+ row_inset((float)client->wm->corner_radii.top_left, height, side);
+}
+
+/* Where the title starts: after the icon and the air between them */
+static int titlebar_text_x(struct client *client, int height) {
+	return titlebar_icon_x(client, height) + titlebar_icon_side(height)
+		+ TITLEBAR_TEXT_PAD;
+}
+
 /* The bar's background: the focused ring's colour, or the resting one. The ring
  * decides what that is (`wm_border_focus()`), so the two cannot disagree; the
  * gradient on top of it is `client_paint_titlebar()`'s, and it is the ring's */
@@ -109,8 +152,6 @@ static uint32_t titlebar_ink(uint32_t background, bool focused) {
 	}
 	return (alpha << 24) | 0xffffff;
 }
-
-static int button_side(int height);
 
 static struct wlr_scene_rect *titlebar_button_at(struct client *client,
 		int index) {
@@ -167,7 +208,8 @@ static void titlebar_draw_text(struct client *client, bool force) {
 	int height = client_titlebar(client);
 	struct wlr_box box = titlebar_box(client, height);
 	int buttons = titlebar_buttons_width(client, height);
-	int width = box.width - buttons - 2 * TITLEBAR_TEXT_PAD;
+	int text_x = titlebar_text_x(client, height);
+	int width = box.width - buttons - text_x - TITLEBAR_TEXT_PAD;
 	if (width < 1) {
 		return;
 	}
@@ -198,21 +240,8 @@ static int button_side(int height) {
  * the rest of the radius is what the row is short of the edge. A bar with no
  * radius is square and the row is flush, which is what it was before. */
 static int button_row_inset(struct client *client, int height, int side) {
-	float radius = (float)client->wm->corner_radii.top_right;
-	float limit = height / 2.0f;
-	if (radius > limit) {
-		// The radius the shader can draw on a bar this tall, which is what the
-		// corner actually is
-		radius = limit;
-	}
-	if (radius <= 0.0f) {
-		return 0;
-	}
-	float top = (height - side) / 2.0f;
-	float dy = radius > top ? radius - top : 0.0f;
-	float reach = radius > dy ? sqrtf(radius * radius - dy * dy) : 0.0f;
-	float inset = radius - reach;
-	return inset > 0.0f ? (int)ceilf(inset) : 0;
+	return row_inset((float)client->wm->corner_radii.top_right, height,
+		side);
 }
 
 /* How much of the bar's right end the buttons take, their inset included: where
@@ -316,6 +345,102 @@ static void titlebar_place_buttons(struct client *client, struct wlr_box box) {
 		}
 		wlr_scene_node_set_position(&client->titlebar_button[i]->node,
 			box.width - inset - (i + 1) * side, top);
+	}
+}
+
+/* The slot under the window's icon, painted in the lifted plate colour and
+ * turned to the pinned colour while the window is sticky. A window whose
+ * application has no picture keeps the square, the same answer the bars give */
+static void titlebar_paint_icon(struct client *client) {
+	if (client->titlebar_icon_slot == NULL) {
+		return;
+	}
+	float colour[4];
+	if (client->sticky) {
+		color_rgba(client->wm->titlebar_max_color, colour);
+	} else {
+		bar_slot_colour(client->wm, colour);
+	}
+	wlr_scene_rect_set_color(client->titlebar_icon_slot, colour);
+}
+
+static void titlebar_build_icon(struct client *client, struct wlr_box box) {
+	struct wm *wm = client->wm;
+	int side = titlebar_icon_side(box.height);
+	if (side <= 0) {
+		return;
+	}
+	int x = titlebar_icon_x(client, box.height);
+	int top = box.y + (box.height - side) / 2;
+	client->titlebar_icon_slot = wlr_scene_rect_create(client->group, side,
+		side, (float[4]){0});
+	if (client->titlebar_icon_slot != NULL) {
+		wlr_scene_node_set_position(&client->titlebar_icon_slot->node,
+			x, top);
+		int radius = wm->corner_radii.top_left;
+		if (radius > side / 2) {
+			radius = side / 2;
+		}
+		if (radius > 0) {
+			wlr_scene_rect_set_corner_radii(client->titlebar_icon_slot,
+				corner_radii_all(radius));
+		}
+		titlebar_paint_icon(client);
+	}
+	if (client->titlebar_icon == NULL) {
+		client->titlebar_icon = bar_theme_icon(wm, client_app_id(client));
+	}
+	client->titlebar_icon_node = wlr_scene_buffer_create(client->group,
+		client->titlebar_icon);
+	if (client->titlebar_icon_node != NULL) {
+		wlr_scene_node_set_position(&client->titlebar_icon_node->node,
+			x, top);
+		if (client->titlebar_icon != NULL) {
+			wlr_scene_buffer_set_dest_size(client->titlebar_icon_node,
+				side, side);
+			wlr_scene_node_set_enabled(&client->titlebar_icon_node->node,
+				true);
+		} else {
+			wlr_scene_node_set_enabled(&client->titlebar_icon_node->node,
+				false);
+		}
+	}
+}
+
+static void titlebar_place_icon(struct client *client, struct wlr_box box) {
+	int side = titlebar_icon_side(box.height);
+	int x = titlebar_icon_x(client, box.height);
+	int top = box.y + (box.height - side) / 2;
+	if (client->titlebar_icon_slot != NULL) {
+		wlr_scene_rect_set_size(client->titlebar_icon_slot, side, side);
+		wlr_scene_node_set_position(&client->titlebar_icon_slot->node,
+			x, top);
+	}
+	if (client->titlebar_icon_node != NULL) {
+		wlr_scene_buffer_set_dest_size(client->titlebar_icon_node,
+			side, side);
+		wlr_scene_node_set_position(&client->titlebar_icon_node->node,
+			x, top);
+	}
+}
+
+void client_titlebar_icon_update(struct client *client) {
+	titlebar_paint_icon(client);
+	if (client->titlebar_icon_node != NULL
+			&& client->titlebar_icon == NULL) {
+		client->titlebar_icon = bar_theme_icon(client->wm,
+			client_app_id(client));
+		if (client->titlebar_icon != NULL) {
+			int side = titlebar_icon_side(client_titlebar(client));
+			if (side > 0) {
+				wlr_scene_buffer_set_dest_size(client->titlebar_icon_node,
+					side, side);
+			}
+			wlr_scene_buffer_set_buffer(client->titlebar_icon_node,
+				client->titlebar_icon);
+			wlr_scene_node_set_enabled(&client->titlebar_icon_node->node,
+				true);
+		}
 	}
 }
 
@@ -451,6 +576,7 @@ void client_titlebar_build(struct client *client) {
 		client_paint_titlebar(client);
 	}
 
+	titlebar_build_icon(client, box);
 	titlebar_build_buttons(client, box);
 
 	// The text node exists even before there is a title: the name may arrive
@@ -458,17 +584,23 @@ void client_titlebar_build(struct client *client) {
 	client->titlebar_text_node = wlr_scene_buffer_create(client->group, NULL);
 	if (client->titlebar_text_node != NULL) {
 		wlr_scene_node_set_position(&client->titlebar_text_node->node,
-			TITLEBAR_TEXT_PAD, box.y + TITLEBAR_PAD);
+			titlebar_text_x(client, height), box.y + TITLEBAR_PAD);
 		client->titlebar_title[0] = '\0';
 		titlebar_draw_text(client, true);
 	}
 
 	// Above the window: the bar is not part of the surface, and the surface was
-	// raised by the caller before this. The buttons go above the bar and the
-	// text above both, which is the order they were made in — restated here
-	// because the bar is raised last otherwise and would hide its own buttons
+	// raised by the caller before this. The icon, the buttons and the text go
+	// above the bar, in the order they were made in — restated here because
+	// the bar is raised last otherwise and would hide its own buttons
 	if (client->titlebar != NULL) {
 		wlr_scene_node_raise_to_top(&client->titlebar->node);
+	}
+	if (client->titlebar_icon_slot != NULL) {
+		wlr_scene_node_raise_to_top(&client->titlebar_icon_slot->node);
+	}
+	if (client->titlebar_icon_node != NULL) {
+		wlr_scene_node_raise_to_top(&client->titlebar_icon_node->node);
 	}
 	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
 		if (client->titlebar_button[i] != NULL) {
@@ -501,17 +633,18 @@ void client_titlebar_resize(struct client *client) {
 	if (box.width <= 0) {
 		return;
 	}
-	wlr_scene_rect_set_size(client->titlebar, box.width, box.height);
+		wlr_scene_rect_set_size(client->titlebar, box.width, box.height);
 	wlr_scene_node_set_position(&client->titlebar->node, box.x, box.y);
+	titlebar_place_icon(client, box);
 	titlebar_place_buttons(client, box);
 	if (client->titlebar_text_node == NULL) {
 		return;
 	}
 	wlr_scene_node_set_position(&client->titlebar_text_node->node,
-		TITLEBAR_TEXT_PAD, box.y + TITLEBAR_PAD);
+		titlebar_text_x(client, height), box.y + TITLEBAR_PAD);
 	int buttons = titlebar_buttons_width(client, height);
-	if (box.width - buttons - 2 * TITLEBAR_TEXT_PAD
-			< client->titlebar_title_width) {
+	if (box.width - buttons - titlebar_text_x(client, height)
+				- TITLEBAR_TEXT_PAD < client->titlebar_title_width) {
 		titlebar_draw_text(client, true);
 	}
 }
@@ -604,6 +737,13 @@ enum titlebar_part titlebar_at(struct wm *wm, double lx, double ly,
 				&& y >= ry && y < ry + rect->height) {
 			return titlebar_button_part(i);
 		}
+	}
+	int icon_side = titlebar_icon_side(height);
+	int icon_x = titlebar_icon_x(client, height);
+	int icon_y = (height - icon_side) / 2;
+	if (icon_side > 0 && x >= icon_x && x < icon_x + icon_side
+			&& y >= icon_y && y < icon_y + icon_side) {
+		return TITLEBAR_PART_STICKY;
 	}
 	return TITLEBAR_PART_BODY;
 }

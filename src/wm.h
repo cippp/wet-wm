@@ -292,6 +292,10 @@ struct client {
 	// tiled window's box is the layout's, and taking it out of the tile is what
 	// another workspace already does
 	bool minimized;
+	// Pinned to the infobar: its cell is on every workspace and a press on it
+	// shows the window's workspace and focuses the window. Toggled by the
+	// icon at the left end of the window's own bar
+	bool sticky;
 	// The picture a cell of the infobar is drawn with: the `app_id`'s `.desktop`
 	// entry, its `Icon=` in the config's theme, rasterised once at `icon_size`
 	// and kept until the window goes. NULL when there is no icon to draw
@@ -476,6 +480,12 @@ struct client {
 	struct wlr_scene_rect *titlebar;
 	struct wlr_scene_buffer *titlebar_text_node;
 	struct wlr_scene_rect *titlebar_button[TITLEBAR_BUTTONS];
+	// The window's icon at the bar's left end: the slot under a window whose
+	// application has no picture, the picture itself, and the buffer kept
+	// across rebuilds (owned here, dropped on destroy)
+	struct wlr_scene_rect *titlebar_icon_slot;
+	struct wlr_scene_buffer *titlebar_icon_node;
+	struct wlr_buffer *titlebar_icon;
 	// The title the text node was drawn from, so a rename that says the same
 	// thing does not redraw it — and whether it was drawn for the focused state
 	// or the other one, which is a different colour
@@ -1775,6 +1785,7 @@ void client_set_urgent(struct wm *wm, struct client *client, bool urgent);
 // the infobar is on, with a cell free for it. The bar draws the button only on a
 // yes, which is why it is here and not inside the press
 bool client_can_minimize(struct wm *wm, struct client *client);
+bool client_set_sticky(struct wm *wm, struct client *client, bool sticky);
 bool client_set_minimized(struct wm *wm, struct client *client,
 		bool minimized);
 void client_schedule_configure(struct client *client);
@@ -1835,6 +1846,7 @@ int client_titlebar(struct client *client);
 enum titlebar_part {
 	TITLEBAR_PART_NONE,
 	TITLEBAR_PART_BODY,
+	TITLEBAR_PART_STICKY,
 	TITLEBAR_PART_CLOSE,
 	TITLEBAR_PART_MAX,
 	TITLEBAR_PART_MINIMIZE,
@@ -1845,6 +1857,9 @@ void client_titlebar_build(struct client *client);
 // it has
 void client_titlebar_resize(struct client *client);
 void client_titlebar_update(struct client *client);
+// The icon got its picture or the sticky state changed: the slot's colour and
+// the picture are set on the nodes the bar already has
+void client_titlebar_icon_update(struct client *client);
 void titlebar_hover_update(struct wm *wm, double lx, double ly);
 void client_titlebar_focus(struct client *client);
 // The band of light `titlebar_sweep` starts, from the bar's left end: the window

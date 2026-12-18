@@ -337,7 +337,7 @@ if test_client != ''
 		'input', 'monitor_description', 'monitor_position', 'placement',
 		'titlebar', 'titlebar_sweep', 'csd_frame', 'bar', 'infobar',
 		'infobar_space',
-		'minimize', 'minimize_workspace', 'minimize_animation', 'idle',
+		'minimize', 'minimize_workspace', 'minimize_animation', 'sticky', 'idle',
 		'arrange_reply',
 		'presentation',
 		'bar_glow',

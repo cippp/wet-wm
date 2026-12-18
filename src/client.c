@@ -47,6 +47,28 @@ bool client_can_minimize(struct wm *wm, struct client *client) {
 	return wm->infobar.taskbar_count < INFOBAR_TASKBAR;
 }
 
+/* Pinned to the infobar: its cell is drawn on every workspace and a press on
+ * it shows the window's workspace and focuses it. The window itself stays on
+ * its workspace — this is a shortcut to it, not a window drawn everywhere. */
+bool client_set_sticky(struct wm *wm, struct client *client, bool sticky) {
+	if (client == NULL || !client->mapped) {
+		return false;
+	}
+	if (client->sticky == sticky) {
+		return true;
+	}
+	if (sticky && !wm->config.infobar_shown) {
+		wlr_log(WLR_INFO, "wet: no infobar, so there is no cell for a "
+				"sticky window");
+		return false;
+	}
+	client->sticky = sticky;
+	infobar_taskbar(wm);
+	client_titlebar_icon_update(client);
+	runtime_changed(wm);
+	return true;
+}
+
 bool client_set_minimized(struct wm *wm, struct client *client,
 		bool minimized) {
 	if (client == NULL || !client->mapped
@@ -392,6 +414,7 @@ static void handle_client_set_app_id(struct wl_listener *listener, void *data) {
 		rules_apply(client->wm, client);
 	}
 	foreign_toplevel_update(client);
+	client_titlebar_update(client);
 }
 
 /* Where a window that maps joins the tiling order, which is the list the layout
@@ -879,6 +902,10 @@ static void client_destroy(struct client *client) {
 	if (client->taskbar_icon != NULL) {
 		wlr_buffer_drop(client->taskbar_icon);
 		client->taskbar_icon = NULL;
+	}
+	if (client->titlebar_icon != NULL) {
+		wlr_buffer_drop(client->titlebar_icon);
+		client->titlebar_icon = NULL;
 	}
 	if (client->taskbar_thumb != NULL) {
 		wlr_buffer_drop(client->taskbar_thumb);

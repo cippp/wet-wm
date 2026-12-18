@@ -196,6 +196,14 @@ void client_clear_effects(struct client *client) {
 			client->titlebar_button[i] = NULL;
 		}
 	}
+	if (client->titlebar_icon_slot != NULL) {
+		wlr_scene_node_destroy(&client->titlebar_icon_slot->node);
+		client->titlebar_icon_slot = NULL;
+	}
+	if (client->titlebar_icon_node != NULL) {
+		wlr_scene_node_destroy(&client->titlebar_icon_node->node);
+		client->titlebar_icon_node = NULL;
+	}
 	if (client->titlebar_text_node != NULL) {
 		wlr_scene_node_destroy(&client->titlebar_text_node->node);
 		client->titlebar_text_node = NULL;
@@ -2091,6 +2099,7 @@ static void warp_collect_rects(struct warp_drag *drag, struct client *client,
 		warp_add_rect(drag, client->border[i], bx, by);
 	}
 	warp_add_rect(drag, client->titlebar, bx, by);
+	warp_add_rect(drag, client->titlebar_icon_slot, bx, by);
 	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
 		warp_add_rect(drag, client->titlebar_button[i], bx, by);
 	}
@@ -2104,6 +2113,7 @@ static void warp_collect_rects(struct warp_drag *drag, struct client *client,
 		drag->buffers[i].seen = false;
 	}
 	warp_add_buffer(drag, client->titlebar_text_node, bx, by);
+	warp_add_buffer(drag, client->titlebar_icon_node, bx, by);
 
 	// ...and the window's own pictures besides the toplevel. A client that draws
 	// its own decorations (Firefox) keeps the content in a subsurface, one node

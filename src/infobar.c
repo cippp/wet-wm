@@ -908,9 +908,10 @@ void infobar_workspaces(struct wm *wm) {
 	}
 }
 
-/* The cells are the minimized windows of the workspace on screen, in the order
- * the client list has them; a window of another workspace has no cell until it
- * comes on screen, and `infobar_workspaces()` places that one. */
+/* The cells are the minimized windows of the workspace on screen and the
+ * sticky windows from every workspace, in the order the client list has them;
+ * a minimized window of another workspace that is not sticky has no cell until
+ * it comes on screen, and `infobar_workspaces()` places that one. */
 void infobar_taskbar(struct wm *wm) {
 	// The cells move when one goes or comes: a title up for the cell that was
 	// third is a title for the wrong window afterwards
@@ -918,8 +919,9 @@ void infobar_taskbar(struct wm *wm) {
 	int count = 0;
 	struct client *client;
 	wl_list_for_each(client, &wm->clients, link) {
-		if (!client->minimized || client->workspace != wm->workspace
-				|| count >= INFOBAR_TASKBAR) {
+		bool cell = client->sticky
+			|| (client->minimized && client->workspace == wm->workspace);
+		if (!cell || count >= INFOBAR_TASKBAR) {
 			continue;
 		}
 		// The picture is resolved once per window, when it first gets a cell:
@@ -1245,8 +1247,9 @@ bool infobar_click(struct wm *wm, double x, double y) {
 				}
 			}
 		}
-		// The cells of the minimized windows: the press brings one back, in the
-		// box it had and to the head of the focus order
+		// The cells of the minimized and sticky windows: a press shows the
+		// window's workspace, brings it back if it was minimized and focuses
+		// it. A sticky cell is on this bar wherever its window lives
 		for (int i = 0; i < wm->infobar.taskbar_count; i++) {
 			struct wlr_box box;
 			infobar_taskbar_box(wm, output, i, &box);
@@ -1256,7 +1259,12 @@ bool infobar_click(struct wm *wm, double x, double y) {
 			int id = wm->infobar.taskbar_client[i];
 			struct client *client = find_client(wm, id);
 			if (client != NULL) {
-				client_set_minimized(wm, client, false);
+				if (client->workspace != wm->workspace) {
+					workspace_switch(wm, client->workspace);
+				}
+				if (client->minimized) {
+					client_set_minimized(wm, client, false);
+				}
 				wm_set_focus(wm, id);
 			}
 			return true;
