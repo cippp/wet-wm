@@ -109,6 +109,8 @@ enum key_type {
 	KEY_FOCUS_TRANSITION,
 	// `slide` or `fade`: how a workspace switch moves, over `animations[slide]`
 	KEY_WORKSPACE_TRANSITION,
+	// `off` or `weld`: what a window that sticks to another draws on the seam
+	KEY_SNAP_ANIM,
 	// A path, `~` and `$HOME` expanded by the reader: the rest of the line, so a
 	// directory with a space in it is a directory
 	KEY_PATH,
@@ -164,6 +166,30 @@ static const struct key keys[] = {
 			"snap = <px 0..1000>", false, true },
 	{ "snap_window", KEY_INT, offsetof(struct config, snap_window), 0, 0,
 			1000, 0, 0, "snap_window = <px 0..1000>", false, true },
+	// The seam drawn when a dragged window sticks to another window. `off` is
+	// no animation and no nodes; `animations[snap]` is its duration, and 0 is
+	// the same as `off`.
+	{ "snap_anim", KEY_SNAP_ANIM, offsetof(struct config, snap_anim), 0, 0, 0,
+			SNAP_ANIM_OFF, 0, "snap_anim = <off|weld>", false, true },
+	// The weld's hot core and its halo, in the file's #RRGGBB[AA] order
+	{ "weld_core", KEY_COLOR, offsetof(struct config, weld_core), 0, 0, 0,
+			0xffcfe8ff, 0, "weld_core = <#RRGGBB[AA]>", false, true },
+	{ "weld_halo", KEY_COLOR, offsetof(struct config, weld_halo), 0, 0, 0,
+			0xffffb03a, 0, "weld_halo = <#RRGGBB[AA]>", false, true },
+	// The number of jumps of the front along the seam: one is a single run,
+	// more than one is the stepped weld. The front holds at a segment and then
+	// jumps to the next, never a smooth curve.
+	{ "weld_segments", KEY_INT, offsetof(struct config, weld_segments), 0, 1,
+			64, 5, 0, "weld_segments = <1..64>", false, true },
+	// How much the brightness flickers, in percent: 0 is steady
+	{ "weld_flicker", KEY_INT, offsetof(struct config, weld_flicker), 0, 0,
+			100, 45, 0, "weld_flicker = <0..100>", false, true },
+	// How long the glowing trail stays behind the front, in ms
+	{ "weld_trail", KEY_INT, offsetof(struct config, weld_trail), 0, 0,
+			10000, 350, 0, "weld_trail = <ms 0..10000>", false, true },
+	// How many sparks each jump throws off the seam perpendicular to it
+	{ "weld_sparks", KEY_INT, offsetof(struct config, weld_sparks), 0, 0, 32,
+			4, 0, "weld_sparks = <0..32>", false, true },
 	// How long the WM's own messages stay on screen: `notify_timeout = 0` is
 	// the effect off, as every other 0 is
 	{ "notify_timeout", KEY_INT, offsetof(struct config, notify_timeout), 0, 0,
@@ -765,6 +791,10 @@ void config_defaults(struct config *config) {
 			*(enum workspace_transition *)(base + key->offset) =
 				(enum workspace_transition)key->def_a;
 			break;
+		case KEY_SNAP_ANIM:
+			*(enum snap_anim *)(base + key->offset) =
+				(enum snap_anim)key->def_a;
+			break;
 		case KEY_STRING:
 		case KEY_FONT:
 		case KEY_COMMAND:
@@ -1218,6 +1248,30 @@ static const char *const frame_names[] = {
 	[FRAME_EXTENTS] = "extents",
 	[FRAME_GEOMETRY] = "geometry",
 };
+
+static const char *const snap_anim_names[] = {
+	[SNAP_ANIM_OFF] = "off",
+	[SNAP_ANIM_WELD] = "weld",
+};
+
+static bool snap_anim_from_name(const char *name, enum snap_anim *anim) {
+	for (size_t i = 0; i < sizeof(snap_anim_names)
+			/ sizeof(snap_anim_names[0]); i++) {
+		if (strcmp(name, snap_anim_names[i]) == 0) {
+			*anim = (enum snap_anim)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+static const char *snap_anim_to_name(enum snap_anim anim) {
+	if (anim < 0 || (size_t)anim >= sizeof(snap_anim_names)
+			/ sizeof(snap_anim_names[0])) {
+		return "?";
+	}
+	return snap_anim_names[anim];
+}
 
 static const char *const shot_target_names[] = {
 	[SHOT_SCREEN] = "screen",
@@ -1779,6 +1833,7 @@ static const char *const animation_names[ANIMATION_COUNT] = {
 	[ANIMATION_MINIMIZE] = "minimize",
 	[ANIMATION_FOCUS] = "focus",
 	[ANIMATION_BAR] = "bar",
+	[ANIMATION_SNAP] = "snap",
 };
 
 const char *config_animation_name(enum animation_kind kind) {
@@ -2124,6 +2179,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum workspace_transition *)(base + key->offset) = transition;
+		return true;
+	}
+	case KEY_SNAP_ANIM: {
+		enum snap_anim anim;
+		if (!snap_anim_from_name(value, &anim)) {
+			break;
+		}
+		*(enum snap_anim *)(base + key->offset) = anim;
 		return true;
 	}
 	case KEY_STRING: {
@@ -3056,6 +3119,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, workspace_transition_to_name(
 					*(const enum workspace_transition *)(base + key->offset)));
+			break;
+		case KEY_SNAP_ANIM:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, snap_anim_to_name(
+					*(const enum snap_anim *)(base + key->offset)));
 			break;
 		case KEY_TITLEBAR:
 			dump_origin(out, config, key);

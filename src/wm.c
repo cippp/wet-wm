@@ -444,6 +444,7 @@ static void start_drag(struct wm *wm, struct client *client, struct wlr_box geo,
 	// until the pointer moves an edge
 	if (mode == CURSOR_MOVE || mode == CURSOR_RESIZE) {
 		warp_begin(wm, client, wm->pointer_x, wm->pointer_y);
+		weld_drag_begin(wm);
 	}
 	wlr_log(WLR_DEBUG, "wet: client %d %s from %d,%d (%u)", client->id,
 		mode == CURSOR_MOVE ? "moving" : "resizing", wm->grab_x, wm->grab_y,
@@ -954,6 +955,62 @@ static struct wlr_box snap_client_frame(struct client *client) {
 	return snap_frame_box(client, drawn_box(client));
 }
 
+/* The seam between two frame boxes that touch: the longest shared piece of
+ * their edges. The work area is not a window, so a snap to the screen edge has
+ * no seam and no weld. */
+static bool snap_contact(struct wm *wm, struct client *client,
+		struct wlr_box frame, struct output *output,
+		struct weld_contact *contact) {
+	bool found = false;
+	int best = 0;
+	struct client *other;
+	wl_list_for_each(other, &wm->clients, link) {
+		if (other == client || !client_visible(wm, other)
+				|| other->state == WINDOW_FULLSCREEN
+				|| output_of_client(wm, other) != output) {
+			continue;
+		}
+		struct wlr_box t = snap_client_frame(other);
+		int right = t.x + t.width;
+		int bottom = t.y + t.height;
+		if (frame.x == right || frame.x + frame.width == t.x) {
+			int a = frame.y > t.y ? frame.y : t.y;
+			int b = frame.y + frame.height < bottom
+				? frame.y + frame.height : bottom;
+			if (b > a && b - a > best) {
+				best = b - a;
+				*contact = (struct weld_contact){
+					.valid = true,
+					.vertical = true,
+					.line = frame.x == right ? right : t.x,
+					.start = a,
+					.end = b,
+					.other_id = other->id,
+				};
+				found = true;
+			}
+		}
+		if (frame.y == bottom || frame.y + frame.height == t.y) {
+			int a = frame.x > t.x ? frame.x : t.x;
+			int b = frame.x + frame.width < right
+				? frame.x + frame.width : right;
+			if (b > a && b - a > best) {
+				best = b - a;
+				*contact = (struct weld_contact){
+					.valid = true,
+					.vertical = false,
+					.line = frame.y == bottom ? bottom : t.y,
+					.start = a,
+					.end = b,
+					.other_id = other->id,
+				};
+				found = true;
+			}
+		}
+	}
+	return found;
+}
+
 static bool snap_near(int edge, int target, int gap) {
 	return gap > 0 && abs(edge - target) < gap;
 }
@@ -987,6 +1044,8 @@ static void snap_floating_move(struct wm *wm, struct client *client,
 	int gap = wm->snap_window;
 	if (gap <= 0 || !client->floating || client->reordering
 			|| client->state != WINDOW_NORMAL) {
+		const struct weld_contact none = {0};
+		weld_drag_contact(wm, &none);
 		return;
 	}
 	struct output *output = place_output(wm, client);
@@ -1046,6 +1105,9 @@ static void snap_floating_move(struct wm *wm, struct client *client,
 			frame.y = area.y + area.height - frame.height;
 		}
 	}
+	struct weld_contact contact = {0};
+	snap_contact(wm, client, frame, output, &contact);
+	weld_drag_contact(wm, &contact);
 	int border = client_border(client);
 	int title = client_titlebar(client);
 	*x = frame.x + border;
@@ -1059,6 +1121,8 @@ static void snap_floating_resize(struct wm *wm, struct client *client,
 	int gap = wm->snap_window;
 	if (gap <= 0 || !client->floating || client->reordering
 			|| client->state != WINDOW_NORMAL) {
+		const struct weld_contact none = {0};
+		weld_drag_contact(wm, &none);
 		return;
 	}
 	int border = client_border(client);
@@ -1114,6 +1178,9 @@ static void snap_floating_resize(struct wm *wm, struct client *client,
 		}
 	}
 
+		struct weld_contact contact = {0};
+	snap_contact(wm, client, frame, output, &contact);
+	weld_drag_contact(wm, &contact);
 	int width2 = frame.width - 2 * border;
 	int height2 = frame.height - 2 * border - title;
 	if (width2 < 1 || height2 < 1) {

@@ -126,6 +126,33 @@ snap = 0
 # and the default.
 snap_window = 0
 
+# What a window that sticks to another one draws on the edge they share: `weld`
+# runs a hot front along the seam in jumps, with a cooling trail, sparks and a
+# short bloom at the corners; `off` (the default) draws nothing and creates no
+# nodes. The seam follows the frame boxes, so it works with `border = 0` too.
+# Its duration is `animations[snap]`, and 0 there is the same as `off`.
+snap_anim = off
+
+# The weld's hot core and its halo, `#RRGGBB[AA]`, default `#cfe8ff` and
+# `#ffb03a`.
+# weld_core = #cfe8ff
+# weld_halo = #ffb03a
+
+# How the front crosses the seam, 1..64, default 5: the number of jumps. The
+# front holds at a segment and then jumps to the next, never a smooth curve.
+# weld_segments = 5
+
+# How much the brightness flickers, 0..100 percent, default 45; 0 is steady.
+# weld_flicker = 45
+
+# How long the glowing trail stays behind the front, 0..10000 ms, default 350;
+# 0 leaves only the front and the spark flashes.
+# weld_trail = 350
+
+# How many sparks each jump throws off the seam, 0..32, default 4; 0 is no
+# sparks.
+# weld_sparks = 4
+
 # The layout the compositor starts in: tile, float or monocle. Float is the
 # default, and the layout of every window nobody has asked for tiling yet. Every
 # workspace starts in it, and each one keeps its own afterwards — `layout` on the
@@ -500,14 +527,16 @@ workspace_transition = slide
 # with the cell's icon swelling when the window lands; 0 is the window gone on
 # the frame it is asked and no pop either), `focus` (everything the focus
 # moves: the ring's colour and the theater mode's dimming, which is one
-# transition and so one duration) and `bar` (the launcher sliding out of its
+# transition and so one duration), `bar` (the launcher sliding out of its
 # edge, and back in, and the menu's plate coming down from the top of the screen
-# when it opens). One of them takes its own line, and only that one:
+# when it opens) and `snap` (the weld seam on two windows that stick together,
+# when `snap_anim = weld`). One of them takes its own line, and only that one:
 # everything else goes on following `animations`, wherever in the file that
 # line is.
 # animations[slide] = 0
 # animations[minimize] = 150
 # animations[bar] = 120
+# animations[snap] = 300
 
 ## The launcher bar
 

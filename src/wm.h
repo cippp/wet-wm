@@ -746,6 +746,44 @@ struct history_entry {
 // the body: they are a part of the window's box, not the whole of it
 #define WARP_BUFFERS_MAX 8
 
+/* The seam a dragged window makes when it sticks to another window: the line
+ * between their frame boxes (`vertical`: fixed x, spanning y; otherwise fixed y,
+ * spanning x), and where the two windows overlap along it. */
+struct weld_contact {
+	bool valid;
+	bool vertical;
+	int line;
+	int start;
+	int end;
+	int other_id;
+};
+
+// The weld's trail is a row of pieces along the seam, and the sparks are one
+// node each: the config's maximum is the array size, so no snap allocates
+#define WELD_TRAIL_PIECES 24
+#define WELD_MAX_SPARKS 32
+
+struct weld_state {
+	// The seam the tree was built for, kept so a motion that is still on the
+	// same edge does not restart the animation
+	struct weld_contact contact;
+	bool contact_valid;
+	struct wlr_scene_tree *tree;
+	int64_t start_ms;
+	int duration_ms;
+	int trail_ms;
+	bool vertical;
+	int line, start, end;
+	struct wlr_scene_rect *trail_halo[WELD_TRAIL_PIECES];
+	struct wlr_scene_rect *trail_core[WELD_TRAIL_PIECES];
+	struct wlr_scene_rect *halo;
+	struct wlr_scene_rect *core;
+	struct wlr_scene_rect *bloom_halo[2];
+	struct wlr_scene_rect *bloom_core[2];
+	struct wlr_scene_rect *spark[WELD_MAX_SPARKS];
+	int spark_count;
+};
+
 struct wm {
 	struct wl_display *display;
 	struct wlr_backend *backend;
@@ -1504,6 +1542,16 @@ struct wm {
 	// How near another window's edge or the work area's edge a dragged floating
 	// window snaps while the button is still down; 0 is off, and the default
 	int snap_window;
+	// What a window that sticks to another draws on the seam: off, or `weld`
+	enum snap_anim snap_anim;
+	uint32_t weld_core;
+	uint32_t weld_halo;
+	int weld_segments;
+	int weld_flicker;
+	int weld_trail;
+	int weld_sparks;
+	// The seam animation that is running or has just finished
+	struct weld_state weld;
 	// Per corner, like the renderer takes them: `set_effects radius N` sets all
 	// four, `corner_radii` sets them apart. The scenario that rotates the output
 	// needs one corner rounded and three square, because a symmetric shape would
@@ -2398,6 +2446,15 @@ bool warp_update(struct wm *wm);
 bool warp_fade_update(struct wm *wm);
 // The window the model belongs to is gone: the model is dropped with it
 void warp_forget(struct wm *wm, struct client *client);
+
+/* weld.c: the seam drawn when a dragged window sticks to another one. A drag
+ * clears the contact it tracked, each motion reports the seam it is on (or no
+ * seam), and the frame loop asks for the next frame until `animations[snap] +
+ * weld_trail` has passed and the nodes are gone */
+void weld_drag_begin(struct wm *wm);
+void weld_drag_contact(struct wm *wm, const struct weld_contact *contact);
+void weld_clear(struct wm *wm);
+bool weld_update(struct wm *wm);
 bool blur_cache_set(struct wm *wm, bool enable);
 // The backdrop and the cached blur were cut for the box the output had; an
 // output that changed size asks for them again

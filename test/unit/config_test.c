@@ -152,6 +152,15 @@ static void test_every_key(void) {
 		"gaps = 8\n"
 		"out_gaps = 4\n"
 		"snap = 12\n"
+		"snap_window = 8\n"
+		"snap_anim = weld\n"
+		"weld_core = #112233\n"
+		"weld_halo = #445566\n"
+		"weld_segments = 7\n"
+		"weld_flicker = 30\n"
+		"weld_trail = 420\n"
+		"weld_sparks = 6\n"
+		"animations[snap] = 90\n"
 		"layout = monocle\n"
 		"layout 3 = tile\n"
 		"border = 3\n"
@@ -241,6 +250,16 @@ static void test_every_key(void) {
 	CHECK("gaps", config.gaps == 8);
 	CHECK("out_gaps", config.out_gaps == 4);
 	CHECK("snap", config.snap == 12);
+	CHECK("snap_window", config.snap_window == 8);
+	CHECK("snap_anim", config.snap_anim == SNAP_ANIM_WELD);
+	CHECK("weld_core", config.weld_core == 0xff112233);
+	CHECK("weld_halo", config.weld_halo == 0xff445566);
+	CHECK("weld_segments", config.weld_segments == 7);
+	CHECK("weld_flicker", config.weld_flicker == 30);
+	CHECK("weld_trail", config.weld_trail == 420);
+	CHECK("weld_sparks", config.weld_sparks == 6);
+	CHECK("animations[snap]", config.animation_set[ANIMATION_SNAP]
+			&& config.animation_ms[ANIMATION_SNAP] == 90);
 	CHECK("layout", config.layout == LAYOUT_MONOCLE);
 	CHECK("layout per workspace", config.workspace_layout[2] == LAYOUT_TILE);
 	CHECK("a workspace the file does not name keeps -1",
@@ -335,6 +354,11 @@ static void test_every_key(void) {
 	config_defaults(&plain);
 	CHECK("the default repeat", plain.repeat_rate == 25
 			&& plain.repeat_delay == 600);
+	CHECK("the default weld", plain.snap_anim == SNAP_ANIM_OFF
+			&& plain.weld_core == 0xffcfe8ff
+			&& plain.weld_halo == 0xffffb03a
+			&& plain.weld_segments == 5 && plain.weld_flicker == 45
+			&& plain.weld_trail == 350 && plain.weld_sparks == 4);
 	CHECK("the default scroll", plain.scroll_speed > 0.99f
 			&& plain.scroll_speed < 1.01f && !plain.focus_on_scroll);
 	/* A file that says nothing keeps the plate this compositor always drew, and
@@ -901,6 +925,15 @@ static void test_dump_round_trip(void) {
 		"gaps = 8\n"
 		"out_gaps = 4\n"
 		"snap = 12\n"
+		"snap_window = 8\n"
+		"snap_anim = weld\n"
+		"weld_core = #112233\n"
+		"weld_halo = #445566\n"
+		"weld_segments = 7\n"
+		"weld_flicker = 30\n"
+		"weld_trail = 420\n"
+		"weld_sparks = 6\n"
+		"animations[snap] = 90\n"
 		"layout = monocle\n"
 		"layout 3 = tile\n"
 		"workspace 2 = web\n"

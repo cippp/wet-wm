@@ -210,6 +210,8 @@ enum animation_kind {
 	ANIMATION_FOCUS,
 	// The launcher bar sliding in and out at its edge
 	ANIMATION_BAR,
+	// The "weld" seam drawn where two windows stick together
+	ANIMATION_SNAP,
 	ANIMATION_COUNT,
 };
 
@@ -240,6 +242,14 @@ enum focus_transition {
 enum workspace_transition {
 	WORKSPACE_SLIDE,
 	WORKSPACE_FADE,
+};
+
+/* What a dragged window that sticks to another window draws along the shared
+ * edge: nothing (`off`, the default) or the weld seam (`weld`). The clock is
+ * `animations[snap]`, and 0 is no animation either way. */
+enum snap_anim {
+	SNAP_ANIM_OFF,
+	SNAP_ANIM_WELD,
 };
 
 /* What a `shot` binding photographs: the whole screen the focused window is on,
@@ -374,7 +384,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 112
+#define CONFIG_KEY_MAX 120
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -427,6 +437,19 @@ struct config {
 	// The distance at which a dragged float sticks to another window or the
 	// work area's edge while moving or resizing; 0 is off, and the default
 	int snap_window;
+	// The seam animation when a dragged window sticks to another window
+	enum snap_anim snap_anim;
+	// The weld's colours: the hot core and the halo around it
+	uint32_t weld_core;
+	uint32_t weld_halo;
+	// How the front crosses the seam: the number of jumps, and how much
+	// the brightness flickers (0..100)
+	int weld_segments;
+	int weld_flicker;
+	// How long the trail stays behind the front, in ms
+	int weld_trail;
+	// How many sparks each jump throws off the seam
+	int weld_sparks;
 	// How long the toast stays on screen, in ms. 0 is the effect switched off:
 	// nothing is drawn and the message is only logged
 	int notify_timeout;

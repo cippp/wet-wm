@@ -207,6 +207,8 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	animating = warp_update(wm) || animating;
 	// ...and the blur it paints away, which outlives the model by its own fade
 	animating = warp_fade_update(wm) || animating;
+	// The seam left where two windows stuck together, on the same clock
+	animating = weld_update(wm) || animating;
 
 	// The timer of the frame this one replaces is read here: the reading is taken
 	// when the slot comes round again, not on the frame after the commit that

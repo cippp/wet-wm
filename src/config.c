@@ -177,6 +177,16 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->out_gaps = config->out_gaps;
 	wm->snap = config->snap;
 	wm->snap_window = config->snap_window;
+	wm->snap_anim = config->snap_anim;
+	wm->weld_core = config->weld_core;
+	wm->weld_halo = config->weld_halo;
+	wm->weld_segments = config->weld_segments;
+	wm->weld_flicker = config->weld_flicker;
+	wm->weld_trail = config->weld_trail;
+	wm->weld_sparks = config->weld_sparks;
+	if (wm->snap_anim != SNAP_ANIM_WELD) {
+		weld_clear(wm);
+	}
 	wm->border_width = config->border_width;
 	wm->float_border = config->float_border;
 	wm->smart_border = config->smart_border;
