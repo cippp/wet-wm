@@ -2223,6 +2223,7 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 	}
 	wlr_fx_warp_set_springs(model, wm->warp_drag, wm->warp_stiffness);
 	wlr_fx_warp_set_move(model, wm->warp_move_factor);
+	wlr_fx_warp_set_smoothing(model, wm->warp_smoothing);
 	if (resizing) {
 		// A resize starts with every edge held at rest: an edge starts to
 		// wobble only once the pointer has moved it (see warp_update())

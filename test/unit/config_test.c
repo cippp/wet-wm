@@ -1520,9 +1520,10 @@ static void test_rule_pattern_warning(void) {
 }
 
 /* The warp springs: a preset writes all three numbers, a later line overrides
- * one, an unknown name is a warning, the toggles are booleans, and the dump
- * prints the preset followed by the effective numbers so it reads back to the
- * same config. */
+ * one, an unknown name is a warning, the toggles are booleans, the smoothing
+ * option starts off and reads back from the dump, and the dump prints the
+ * preset followed by the effective numbers so it reads back to the same
+ * config. */
 static void test_warp_springs(void) {
 	char err[256] = "";
 	struct config config;
@@ -1536,10 +1537,12 @@ static void test_warp_springs(void) {
 			&& fabsf(config.warp_stiffness - 8.0f) < 0.001f
 			&& fabsf(config.warp_drag - 3.0f) < 0.001f
 			&& fabsf(config.warp_move_factor - 1.0f) < 0.001f
-			&& config.warp_move_wobble && config.warp_resize_wobble);
+			&& config.warp_move_wobble && config.warp_resize_wobble
+			&& !config.warp_smoothing);
 
 	if (!parse("warp_preset = cloth\nwarp_stiffness = 9\n"
-			"warp_move_wobble = 0\n", &config, err, sizeof(err), NULL)) {
+			"warp_move_wobble = 0\nwarp_smoothing = 1\n", &config, err,
+			sizeof(err), NULL)) {
 		fprintf(stderr, "config: warp preset: %s\n", err);
 		failures++;
 		return;
@@ -1554,6 +1557,8 @@ static void test_warp_springs(void) {
 			&& fabsf(config.warp_move_factor - 1.5f) < 0.001f);
 	CHECK("warp_move_wobble = 0 keeps move off and resize on",
 			!config.warp_move_wobble && config.warp_resize_wobble);
+	CHECK("warp_smoothing = 1 turns the spatial smoothing on",
+			config.warp_smoothing);
 
 	char *text = NULL;
 	size_t size = 0;
@@ -1573,7 +1578,8 @@ static void test_warp_springs(void) {
 			&& strstr(text, "warp_stiffness = 9\n") != NULL
 			&& strstr(text, "warp_drag = 7.5\n") != NULL
 			&& strstr(text, "warp_move_factor = 1.5\n") != NULL
-			&& strstr(text, "warp_move_wobble = 0\n") != NULL);
+			&& strstr(text, "warp_move_wobble = 0\n") != NULL
+			&& strstr(text, "warp_smoothing = 1\n") != NULL);
 	struct config again;
 	if (text != NULL && parse_inline(settings_lines(text), &again, err,
 			sizeof(err), NULL)) {
@@ -1583,7 +1589,8 @@ static void test_warp_springs(void) {
 				&& fabsf(again.warp_drag - 7.5f) < 0.001f
 				&& fabsf(again.warp_move_factor - 1.5f) < 0.001f
 				&& !again.warp_move_wobble
-				&& again.warp_resize_wobble);
+				&& again.warp_resize_wobble
+				&& again.warp_smoothing);
 	} else {
 		CHECK("the warp dump reads back", false);
 	}

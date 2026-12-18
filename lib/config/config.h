@@ -718,6 +718,10 @@ struct config {
 	// gesture flat even when `warp` is positive.
 	bool warp_move_wobble;
 	bool warp_resize_wobble;
+	// KWin's spatial smoothing of the model's forces and velocities: off by
+	// default (the springs alone), on averages each point with its 3x3
+	// neighbours before the step (`warp_smoothing = 1`).
+	bool warp_smoothing;
 	// How long the blurred backdrop of a dragged window takes to be painted
 	// away, and to come back when the drag ends, in ms. 0 (the default) is the
 	// picture changing on the frame the motion lands

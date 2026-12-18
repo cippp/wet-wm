@@ -473,6 +473,11 @@ static const struct key keys[] = {
 	{ "warp_resize_wobble", KEY_BOOL,
 			offsetof(struct config, warp_resize_wobble), 0, 0, 1, 1, 0,
 			"warp_resize_wobble = <0|1>", false, true },
+	// KWin averages each point's force and velocity with its 3x3 neighbours
+	// before the step; off by default so the springs alone are the old feel
+	{ "warp_smoothing", KEY_BOOL,
+			offsetof(struct config, warp_smoothing), 0, 0, 1, 0, 0,
+			"warp_smoothing = <0|1>", false, true },
 	// The blur of a dragged window cannot follow the mesh that bends its box,
 	// so it is painted away while the window is bent. 0 is the frame the motion
 	// lands; anything else fades it, which is also what makes the edge of the

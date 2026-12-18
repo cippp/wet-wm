@@ -1398,6 +1398,9 @@ struct wm {
 	float warp_move_factor;
 	bool warp_move_wobble;
 	bool warp_resize_wobble;
+	// KWin's spatial smoothing of the model's forces and velocities, off by
+	// default (`warp_smoothing = 1` turns it on)
+	bool warp_smoothing;
 	// How long the blur of a dragged window takes to be painted away and to
 	// come back, in ms: 0, the default, changes it on the frame it happens
 	int drag_fade;

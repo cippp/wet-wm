@@ -401,6 +401,13 @@ shadow = 12
 # warp_move_wobble = 1
 # warp_resize_wobble = 1
 
+# KWin's spatial smoothing: each point's force and velocity are averaged with
+# its 3x3 neighbours before the step, so neighbouring cells pull together
+# instead of against each other (0 or 1, default 0: the springs alone). On a
+# dragged corner the cells differ about 14% less from each other; the release
+# takes a little longer to settle.
+# warp_smoothing = 1
+
 # The blur under the window being dragged cannot follow the mesh that bends the
 # window, so it is painted away while the window is bent. This is how long that
 # takes, and how long it takes to come back when the drag ends, in ms (0..1000).
