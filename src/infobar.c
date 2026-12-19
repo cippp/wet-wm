@@ -716,7 +716,7 @@ bool infobar_output_add(struct wm *wm, struct output *output) {
 		infobar_output_remove(output);
 		return false;
 	}
-	if (!corner_radii_is_empty(wm->corner_radii)) {
+	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 		wlr_scene_rect_set_corner_radii(output->infobar_plate,
 			wm->corner_radii);
 	}
@@ -757,7 +757,7 @@ bool infobar_output_add(struct wm *wm, struct output *output) {
 			infobar_output_remove(output);
 			return false;
 		}
-		if (!corner_radii_is_empty(wm->corner_radii)) {
+		if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 			wlr_scene_rect_set_corner_radii(output->infobar_taskbar_slot[i],
 				wm->corner_radii);
 		}
@@ -1084,7 +1084,7 @@ static bool infobar_tip_open(struct wm *wm, int index,
 		return false;
 	}
 	// The popup's corners are the bar's, which are the windows'
-	if (!corner_radii_is_empty(wm->corner_radii)) {
+	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 		wlr_scene_buffer_set_corner_radii(node, wm->corner_radii);
 	}
 	struct wlr_box cell;

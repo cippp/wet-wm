@@ -512,7 +512,7 @@ static void menu_render(struct wm *wm) {
 		struct wlr_scene_blur *blur = wlr_scene_blur_create(tree,
 			box.width, box.height);
 		if (blur != NULL) {
-			if (!corner_radii_is_empty(wm->corner_radii)) {
+			if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 				wlr_scene_blur_set_corner_radii(blur,
 					wm->corner_radii);
 			}
@@ -527,7 +527,7 @@ static void menu_render(struct wm *wm) {
 		wlr_scene_node_destroy(&tree->node);
 		return;
 	}
-	if (!corner_radii_is_empty(wm->corner_radii)) {
+	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 		wlr_scene_rect_set_corner_radii(plate, wm->corner_radii);
 	}
 	wlr_scene_node_set_position(&plate->node, box.x, box.y);

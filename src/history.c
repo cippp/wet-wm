@@ -138,7 +138,7 @@ static void history_build(struct wm *wm) {
 	}
 	wlr_scene_node_set_position(&plate->node, box.x, box.y);
 	// The plate's corners are the windows' and the two bars', one `radius`
-	if (!corner_radii_is_empty(wm->corner_radii)) {
+	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 		wlr_scene_rect_set_corner_radii(plate, wm->corner_radii);
 	}
 	for (int i = 0; i < rows; i++) {

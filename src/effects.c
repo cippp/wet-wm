@@ -153,19 +153,6 @@ void client_dim_apply(struct client *client) {
 	wlr_scene_node_set_enabled(&client->dim->node, on);
 }
 
-bool corner_radii_is_empty(struct fx_corner_radii radii) {
-	return radii.top_left == 0 && radii.top_right == 0 &&
-		radii.bottom_right == 0 && radii.bottom_left == 0;
-}
-
-/* The frame's radii are the window's, one border width further out, so the ring
- * has the same width around every arc. */
-struct fx_corner_radii corner_radii_grow(struct fx_corner_radii radii,
-		int grow) {
-	return corner_radii_new(radii.top_left + grow, radii.top_right + grow,
-		radii.bottom_right + grow, radii.bottom_left + grow);
-}
-
 /* Destroys the effect nodes of a client. "The effect is off" means the nodes are
  * gone, not that they draw nothing: an invisible blur still sits in the render
  * list and still blocks direct scanout. */
@@ -878,9 +865,9 @@ void client_apply_effects(struct client *client) {
 				&client->scene_tree->node);
 			wlr_scene_node_set_position(&client->dim->node,
 				box.x - border, box.y - border);
-			if (!corner_radii_is_empty(radii)) {
+			if (!fx_corner_radii_is_empty(&radii)) {
 				wlr_scene_rect_set_corner_radii(client->dim,
-					corner_radii_grow(radii, border));
+					fx_corner_radii_extend(radii, border));
 			}
 			client_dim_apply(client);
 		}
@@ -1000,7 +987,7 @@ void client_apply_effects(struct client *client) {
 	float resting[4];
 	color_rgba(wm->border_unfocused, resting);
 	const float *border_color = resting;
-	if (border > 0 && !corner_radii_is_empty(radii)) {
+	if (border > 0 && !fx_corner_radii_is_empty(&radii)) {
 		// One rect the size of the window and its border, with the window's own
 		// rounded rect cut out of it: the interior is a hole, not a plate, so a
 		// translucent window does not show the border through itself. The outer
@@ -1013,7 +1000,7 @@ void client_apply_effects(struct client *client) {
 			wlr_scene_node_set_position(&ring->node,
 				box.x - border, box.y - border);
 			wlr_scene_rect_set_corner_radii(ring,
-				corner_radii_grow(radii, border));
+				fx_corner_radii_extend(radii, border));
 			// The hole is the window's box and not the bar's: the bar sits on top
 			// of a plate of the ring's own colour, so the row where the two meet
 			// has something to fall back on. Two nodes that abut are two sets of
@@ -1107,7 +1094,7 @@ static struct frame_shape frame_shape_of(struct client *client) {
 		.valid = true,
 		.border = border,
 		.title = client_titlebar(client),
-		.ring = border > 0 && !corner_radii_is_empty(radii),
+		.ring = border > 0 && !fx_corner_radii_is_empty(&radii),
 		.shadow = client->state == WINDOW_NORMAL && decorated && shadowed
 			&& wm->shadow_sigma > 0.0f,
 		.glow = client->state == WINDOW_NORMAL && decorated && shadowed

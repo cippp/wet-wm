@@ -177,7 +177,7 @@ static bool calendar_open(struct wm *wm, const struct output *output,
 		return false;
 	}
 	// The plate's corners are the bar's, which are the windows'
-	if (!corner_radii_is_empty(wm->corner_radii)) {
+	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 		wlr_scene_rect_set_corner_radii(plate, wm->corner_radii);
 	}
 	wlr_scene_node_set_position(&plate->node, box.x, box.y);

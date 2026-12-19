@@ -808,7 +808,7 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 	}
 	// The plate's corners are the windows': one `radius` for everything the
 	// compositor draws, or a rounded window next to a square plate
-	if (!corner_radii_is_empty(wm->corner_radii)) {
+	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 		wlr_scene_rect_set_corner_radii(output->bar_plate,
 				wm->corner_radii);
 	}
@@ -826,7 +826,7 @@ bool bar_output_add(struct wm *wm, struct output *output) {
 				bar_output_remove(output);
 				return false;
 			}
-			if (!corner_radii_is_empty(wm->corner_radii)) {
+			if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 				wlr_scene_rect_set_corner_radii(output->bar_slot[i],
 						wm->corner_radii);
 			}

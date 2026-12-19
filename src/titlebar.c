@@ -556,7 +556,7 @@ void client_titlebar_build(struct client *client) {
 	// The bar's top corners are the window's: a rounded window with a square bar
 	// above it shows two sharp corners the ring cut round
 	struct fx_corner_radii radii = {0};
-	if (!corner_radii_is_empty(wm->corner_radii)) {
+	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 		radii = (struct fx_corner_radii){
 			.top_left = wm->corner_radii.top_left,
 			.top_right = wm->corner_radii.top_right,
