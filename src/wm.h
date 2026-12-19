@@ -755,6 +755,7 @@ struct weld_contact {
 	int line;
 	int start;
 	int end;
+	int client_id;
 	int other_id;
 };
 
@@ -768,6 +769,10 @@ struct weld_state {
 	// same edge does not restart the animation
 	struct weld_contact contact;
 	bool contact_valid;
+	// The seam the drag is on while the drawn frame is still closing the gap:
+	// a warp model can trail behind the logical box after the snap
+	struct weld_contact pending;
+	bool pending_valid;
 	struct wlr_scene_tree *tree;
 	int64_t start_ms;
 	int duration_ms;
@@ -2439,6 +2444,12 @@ void warp_motion(struct wm *wm, struct client *client);
 void warp_release(struct wm *wm);
 bool warp_update(struct wm *wm);
 bool warp_fade_update(struct wm *wm);
+// The gap between a client's drawn frame edge and a seam line, read through
+// the warp model when one is on it: the logical frame has snapped to the line
+// but the grid can still trail. Positive while a gap remains, zero or less
+// once the drawn edge reaches the line; 0 with no model on the client
+double warp_seam_gap(struct wm *wm, struct client *client, bool vertical,
+		int line, int start, int end);
 // The window the model belongs to is gone: the model is dropped with it
 void warp_forget(struct wm *wm, struct client *client);
 

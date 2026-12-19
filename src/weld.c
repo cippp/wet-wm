@@ -8,7 +8,10 @@
  * only while an animation is on: `snap_anim = off` (or a 0 duration) creates
  * none, and the tree is destroyed once `animations[snap] + weld_trail` has
  * passed. The position of the seam comes from the frame boxes of the two
- * windows, so it does not depend on a border being drawn.
+ * windows, so it does not depend on a border being drawn. A warp model can
+ * hold the drawn window behind its snapped logical box: the seam waits until
+ * the drawn frame edge closes the gap, so the front starts when the two
+ * windows visibly meet, not when the logical box snaps.
  */
 #include "wm.h"
 
@@ -77,6 +80,26 @@ static void weld_place_center(struct wlr_scene_rect *rect, bool vertical,
 		uint32_t colour, float alpha) {
 	weld_place(rect, vertical, across_center,
 		along_center - along / 2, along, across, colour, alpha);
+}
+
+/* The drawn frame edge against the seam line: the logical frame has already
+ * snapped flush, but a warp model can leave the grid behind it. No model means
+ * the drawn edge is the logical one, on the line already. */
+#define WELD_TOUCH_PX 0.5
+
+static bool weld_touches(struct wm *wm, const struct weld_contact *contact,
+		bool motion) {
+	struct client *client = find_client(wm, contact->client_id);
+	if (client == NULL) {
+		return true;
+	}
+	// On the motion that reports the seam the warp model has not stepped to
+	// the snapped box yet: wait for the next frame, which reads the drawn edge
+	if (motion && wm->warp.model != NULL && wm->warp.client == client) {
+		return false;
+	}
+	return warp_seam_gap(wm, client, contact->vertical, contact->line,
+			contact->start, contact->end) <= WELD_TOUCH_PX;
 }
 
 static void weld_destroy_tree(struct wm *wm) {
@@ -169,34 +192,68 @@ void weld_drag_begin(struct wm *wm) {
 void weld_clear(struct wm *wm) {
 	weld_destroy_tree(wm);
 	memset(&wm->weld.contact, 0, sizeof(wm->weld.contact));
+	memset(&wm->weld.pending, 0, sizeof(wm->weld.pending));
 	wm->weld.contact_valid = false;
+	wm->weld.pending_valid = false;
 }
 
 void weld_drag_contact(struct wm *wm, const struct weld_contact *contact) {
 	struct weld_state *w = &wm->weld;
 	if (contact == NULL || !contact->valid
 			|| contact->end - contact->start < 1) {
-		if (w->contact_valid || w->tree != NULL) {
+		if (w->contact_valid || w->tree != NULL || w->pending_valid) {
 			weld_clear(wm);
 		}
 		return;
 	}
 	// The same seam while the pointer slides along it is the same weld: the
 	// front does not start again on every motion
-	bool same = w->contact_valid
-		&& w->contact.other_id == contact->other_id
-		&& w->contact.vertical == contact->vertical
-		&& w->contact.line == contact->line;
-	if (same) {
+	if (w->contact_valid && w->contact.other_id == contact->other_id
+			&& w->contact.client_id == contact->client_id
+			&& w->contact.vertical == contact->vertical
+			&& w->contact.line == contact->line) {
 		return;
 	}
-	weld_start(wm, contact);
+	if (w->pending_valid && w->pending.other_id == contact->other_id
+			&& w->pending.client_id == contact->client_id
+			&& w->pending.vertical == contact->vertical
+			&& w->pending.line == contact->line) {
+		w->pending = *contact;
+	} else {
+		// A new seam: whatever was drawing or waiting on the old one goes
+		if (w->tree != NULL || w->contact_valid || w->pending_valid) {
+			weld_destroy_tree(wm);
+			memset(&w->contact, 0, sizeof(w->contact));
+			w->contact_valid = false;
+			w->pending_valid = false;
+		}
+		w->pending = *contact;
+		w->pending_valid = true;
+	}
+	if (weld_touches(wm, &w->pending, true)) {
+		struct weld_contact start = w->pending;
+		w->pending_valid = false;
+		weld_start(wm, &start);
+	}
 }
 
 bool weld_update(struct wm *wm) {
 	struct weld_state *w = &wm->weld;
 	if (w->tree == NULL) {
-		return false;
+		if (!w->pending_valid) {
+			return false;
+		}
+		if (!weld_touches(wm, &w->pending, false)) {
+			// The warp springs are still closing the gap: keep asking for
+			// frames so the seam starts the frame the drawn edges meet
+			return true;
+		}
+		struct weld_contact contact = w->pending;
+		w->pending_valid = false;
+		weld_start(wm, &contact);
+		if (w->tree == NULL) {
+			return false;
+		}
 	}
 	int64_t elapsed = animation_now(wm) - w->start_ms;
 	if (elapsed < 0) {

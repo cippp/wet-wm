@@ -985,6 +985,7 @@ static bool snap_contact(struct wm *wm, struct client *client,
 					.line = frame.x == right ? right : t.x,
 					.start = a,
 					.end = b,
+					.client_id = client->id,
 					.other_id = other->id,
 				};
 				found = true;
@@ -1002,6 +1003,7 @@ static bool snap_contact(struct wm *wm, struct client *client,
 					.line = frame.y == bottom ? bottom : t.y,
 					.start = a,
 					.end = b,
+					.client_id = client->id,
 					.other_id = other->id,
 				};
 				found = true;

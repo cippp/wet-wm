@@ -2144,6 +2144,61 @@ static void warp_buffer_size(struct wlr_scene_buffer *buffer, int *width,
 	wlr_output_transform_coords(buffer->transform, width, height);
 }
 
+double warp_seam_gap(struct wm *wm, struct client *client, bool vertical,
+		int line, int start, int end) {
+	struct warp_drag *drag = &wm->warp;
+	if (client == NULL || drag->model == NULL || drag->client != client) {
+		return 0.0;
+	}
+	int bx = 0, by = 0;
+	if (drag->buffer == NULL
+			|| !wlr_scene_node_coords(&drag->buffer->node, &bx, &by)) {
+		return 0.0;
+	}
+	int border = client_border(client);
+	int title = client_titlebar(client);
+	struct wlr_box content = drawn_box(client);
+	struct wlr_box frame = {
+		.x = content.x - border,
+		.y = content.y - border - title,
+		.width = content.width + 2 * border,
+		.height = content.height + 2 * border + title,
+	};
+	// The edge the seam touches: the dragged window is on one side of the
+	// line and its frame edge is flush with it (the snap already put it there)
+	bool before = vertical ? frame.x + frame.width == line
+		: frame.y + frame.height == line;
+	bool after = vertical ? frame.x == line : frame.y == line;
+	if (!before && !after) {
+		return 0.0;
+	}
+	double worst = -1e9;
+	int samples = 9;
+	int span = end - start;
+	if (span < 0) {
+		span = 0;
+	}
+	for (int i = 0; i < samples; i++) {
+		double along = start + (double)span * i / (double)(samples - 1);
+		double px = 0.0, py = 0.0;
+		if (vertical) {
+			px = before ? frame.x + frame.width : frame.x;
+			py = along;
+		} else {
+			px = along;
+			py = before ? frame.y + frame.height : frame.y;
+		}
+		double ox = 0.0, oy = 0.0;
+		wlr_fx_warp_evaluate_at(drag->model, px - bx, py - by, &ox, &oy);
+		double drawn = vertical ? bx + ox : by + oy;
+		double gap = before ? line - drawn : drawn - line;
+		if (gap > worst) {
+			worst = gap;
+		}
+	}
+	return worst;
+}
+
 void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 	if (!(wm->warp_amplitude > 0.0f) || client == NULL) {
 		return;

@@ -18,11 +18,14 @@ What this checks:
   clean, and after `duration + weld_trail` the seam is the red window again;
 * with `snap_anim = off` the same motion leaves the seam untouched;
 * the weld starts at the motion, not at the release: the clock is advanced
-  before the button is released and the frame already shows the front.
+  before the button is released and the frame already shows the front;
+* with `warp = 64`, the logical box snaps to the seam while the wobbling frame
+  still leaves a green gap: the seam stays untouched until the drawn edge closes
+  the gap, then the weld starts there, not at the snap.
 
 What it catches: the option ignored, a linear front, a weld started on release,
-a trail that disappears with the front (or never goes away), and `off` drawing
-anything.
+a trail that disappears with the front (or never goes away), `off` drawing
+anything, and a weld that starts while the warped window still has a gap.
 """
 
 import os
@@ -60,6 +63,9 @@ weld_flicker = 0
 weld_trail = 350
 weld_sparks = 4
 """
+
+WARP = (WELD.replace("snap_window = 8", "snap_window = 28")
+        + "warp = 64\nwarp_smoothing = 1\n")
 
 OFF = BASE + "snap_anim = off\n"
 
@@ -187,8 +193,75 @@ def main():
                    "snap_anim = off left a pixel after the animation at y=%d: "
                    "%r" % (y, seam(frame, y)))
 
+    # 3. `warp = 64`: the seam waits for the drawn window to reach the edge.
+    write_config(WARP)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        try:
+            compositor.ok("animation_clock 1000")
+        except fx.ScenarioError as error:
+            if "no animation pass" not in str(error) and \
+                    "cannot" not in str(error):
+                raise
+            print("weld: the renderer has no animation pass, skipped")
+            return 0
+        compositor.spawn_client(
+            "%s --size 200x200 --color ff0000" % CLIENT)
+        compositor.spawn_client(
+            "%s --size 150x250 --color 0000ff" % CLIENT)
+        compositor.ok("wait_mapped 2")
+        compositor.ok("move 1 350 100")
+        compositor.ok("move 2 150 100")
+        compositor.ok("settle")
+        # The logical right edge starts 50 px short of the seam. A +25 px move
+        # puts it inside snap_window, so it snaps flush at x = 350 while the
+        # wobbling frame still trails to the left.
+        compositor.ok("pointer_press 170 120 left super")
+        compositor.ok("pointer_motion 195 120")
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        blue = [x for x in range(WIDTH) if pixel(frame, x, 250) == BLUE]
+        expect(not blue or max(blue) < SEAM_X - 4,
+               "the warp test starts without a visible gap: blue ends at %r"
+               % (max(blue) if blue else None,))
+        for y in (110, 130, 195, 290):
+            expect(is_red(seam(frame, y)),
+                   "the weld started with the warped window still away at y=%d: "
+                   "%r" % (y, seam(frame, y)))
+
+        # Step the animation clock until the seam lights: on the lighting
+        # frame the drawn edge is within a pixel of the line. The start pixel
+        # (y = 110 is inside the opening bloom) changes on the start frame.
+        start = None
+        for t in range(1016, 2600, 16):
+            compositor.ok("animation_clock %d" % t)
+            compositor.ok("settle")
+            frame = compositor.dump("-")
+            if is_red(seam(frame, 110)):
+                continue
+            blue = [x for x in range(WIDTH)
+                    if pixel(frame, x, 250) == BLUE]
+            expect(blue and max(blue) >= SEAM_X - 2,
+                   "the weld lit while the drawn edge was still at %r "
+                   "(seam %d)" % (max(blue) if blue else None, SEAM_X))
+            start = t
+            break
+        expect(start is not None, "the weld never started with warp = 64")
+        compositor.ok("animation_clock %d" % (start + 150))
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        check_seam(frame, "with warp, at half the clock")
+        compositor.ok("pointer_release left")
+        compositor.ok("animation_clock %d" % (start + 300 + 350 + 10))
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        for y in (110, 130, 195, 250, 290):
+            expect(is_red(seam(frame, y)),
+                   "the seam with warp is not clean after duration + trail "
+                   "at y=%d: %r" % (y, seam(frame, y)))
+
     print("weld: the seam burns in steps from the motion and is clean after "
-          "duration + trail, and off draws nothing")
+          "duration + trail, waits for a warped window to reach the edge, "
+          "and off draws nothing")
     return 0
 
 
