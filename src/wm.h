@@ -1805,8 +1805,6 @@ bool shot_request(struct wm *wm, enum shot_target target, const char *path,
 		const char *command);
 
 /* effects.c */
-void set_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
-		void *data);
 void client_clear_border(struct client *client);
 void client_clear_effects(struct client *client);
 void client_apply_focus(struct client *client);

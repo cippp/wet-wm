@@ -23,58 +23,10 @@ static void frame_colour(struct client *client, uint32_t colour,
 // compositor can assert its numbers on the other. `shadow_color` is the key that
 // names another colour.
 
-/* The radii a window's buffers are given: the corners of the window's own box,
- * and only those. Every buffer of the tree used to get all four, which rounds
- * the corners of a subsurface that sits *inside* the window — a notch of the
- * parent at the corner of a video or a toolbar, which is a shape the client did
- * not ask for. The radius belongs to the window's outer edge, and a buffer takes
- * a corner's radius only when it reaches both edges of that corner; the other
- * way round, a client that draws its title bar in a subsurface above its buffer
- * has the window's top corners in the subsurface, where they belong, and the
- * buffer under it is square there.
- *
- * `box` is in the coordinates of the tree being walked, which for a window is
- * its surface's: the xdg geometry, whose origin is where the window starts. */
-struct corner_source {
-	struct fx_corner_radii radii;
-	struct wlr_box box;
-};
-
 static void set_all_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
 		void *data) {
 	wlr_scene_buffer_set_corner_radii(buffer,
 		*(const struct fx_corner_radii *)data);
-}
-
-void set_corner_radii(struct wlr_scene_buffer *buffer, int sx, int sy,
-		void *data) {
-	const struct corner_source *source = data;
-	int width = buffer->dst_width > 0 ? buffer->dst_width
-		: buffer->buffer != NULL ? buffer->buffer->width : 0;
-	int height = buffer->dst_height > 0 ? buffer->dst_height
-		: buffer->buffer != NULL ? buffer->buffer->height : 0;
-	if (width <= 0 || height <= 0) {
-		// Nothing to place: the radii are the window's, as they always were
-		wlr_scene_buffer_set_corner_radii(buffer, source->radii);
-		return;
-	}
-	const struct wlr_box *box = &source->box;
-	bool left = sx <= box->x;
-	bool right = sx + width >= box->x + box->width;
-	bool top = sy <= box->y;
-	bool bottom = sy + height >= box->y + box->height;
-	wlr_scene_buffer_set_corner_radii(buffer, corner_radii_new(
-		top && left ? source->radii.top_left : 0,
-		top && right ? source->radii.top_right : 0,
-		bottom && right ? source->radii.bottom_right : 0,
-		bottom && left ? source->radii.bottom_left : 0));
-}
-
-/* The radii for every buffer of one tree, and the box the radii belong to */
-static void apply_corner_radii(struct wlr_scene_tree *tree, struct wlr_box box,
-		struct fx_corner_radii radii) {
-	struct corner_source source = { .radii = radii, .box = box };
-	wlr_scene_node_for_each_buffer(&tree->node, set_corner_radii, &source);
 }
 
 /* A window at less than full strength: every buffer of its surface's tree is
@@ -794,7 +746,7 @@ void client_apply_corner_radii(struct client *client) {
 		box.y = -title;
 		box.height += title;
 	}
-	apply_corner_radii(client->scene_tree, box, radii);
+	wlr_scene_tree_set_corner_radii(client->scene_tree, box, radii);
 	// The protocol blur is rounded like the window's body: the top corners are
 	// square when a bar covers that edge, the same rule client->blur follows
 	struct fx_corner_radii blur_radii = radii;
