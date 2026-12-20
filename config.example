@@ -497,7 +497,14 @@ shadow = 12
 blur = 2 4
 
 # A window's blur samples the cached backdrop instead of re-blurring the
-# wallpaper every frame. 0 or 1, default 0.
+# wallpaper every frame. 0 or 1, default 0. Measured in tiling (a window
+# over the whole output, December 2026): the blur's own GPU cost drops by
+# 47-63% depending on GPU and renderer (Intel Vulkan excepted, where it
+# ties), the CPU cost by half or less. The backdrop the cache holds is the
+# bottom layer: a translucent window between the wallpaper and the blurred
+# window vanishes from the blur — the trade-off Hyprland's precompute and
+# umbriel's blur_optimized make. Off by default: an effect that is on has to
+# be one you asked for.
 blur_cache = 0
 
 # A window that maps fades in for this many milliseconds, and one that closes
