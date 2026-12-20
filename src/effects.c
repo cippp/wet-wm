@@ -1686,26 +1686,8 @@ static void warp_debug_frame(struct warp_drag *drag, double bx, double by) {
 		return;
 	}
 	fprintf(stderr, "warp frame box=%.0f,%.0f model=%dx%d grab=%.1f,%.1f"
-		" moved=%d rects=%zu\n", bx, by, drag->model_width,
-		drag->model_height, drag->grab_x, drag->grab_y, drag->moved,
-		drag->rects_len);
-	for (size_t i = 0; i < drag->rects_len; i++) {
-		struct wlr_scene_rect *rect = drag->rects[i].rect;
-		if (rect == NULL) {
-			continue;
-		}
-		warp_debug_node("rect", drag->model, &rect->node, drag->rects[i].x,
-			drag->rects[i].y, rect->width, rect->height);
-	}
-	for (size_t i = 0; i < drag->buffers_len; i++) {
-		struct wlr_scene_buffer *buffer = drag->buffers[i].buffer;
-		if (buffer == NULL) {
-			continue;
-		}
-		warp_debug_node("buffer", drag->model, &buffer->node,
-			drag->buffers[i].x, drag->buffers[i].y,
-			buffer->dst_width, buffer->dst_height);
-	}
+		" moved=%d\n", bx, by, drag->model_width,
+		drag->model_height, drag->grab_x, drag->grab_y, drag->moved);
 	if (drag->buffer != NULL) {
 		warp_debug_node("body", drag->model, &drag->buffer->node, 0, 0,
 			drag->model_width, drag->model_height);
@@ -1718,81 +1700,10 @@ static void warp_debug_frame(struct warp_drag *drag, double bx, double by) {
  * model's patch extends past its box smoothly, which is what makes one model
  * enough for all of them — the window, the frame and the bar bend together
  * instead of the frame standing still while the window moves inside it. */
-static void warp_add_rect(struct warp_drag *drag, struct wlr_scene_rect *rect,
-		double bx, double by) {
-	if (rect == NULL || drag->rects_len >= WARP_RECTS_MAX) {
-		return;
-	}
-	int x = 0, y = 0;
-	if (!wlr_scene_node_coords(&rect->node, &x, &y)) {
-		return;
-	}
-	drag->rects[drag->rects_len++] = (struct warp_rect){
-		.rect = rect,
-		.x = (int)lround(x - bx),
-		.y = (int)lround(y - by),
-	};
-	wlr_scene_rect_set_warp(rect, drag->model, drag->rects[drag->rects_len - 1].x,
-		drag->rects[drag->rects_len - 1].y);
-}
-
 /* A buffer of the frame drawn through the drag's model. It is a part of the
  * window's box, not the whole of it: the bar's title sits on the bar, above the
  * body, and the model's field has to be read where that part is — the same call
  * the rects make, with the buffer's own place in the model. */
-// A buffer the list holds was destroyed: the entry is emptied, so nothing is
-// written to the place it was at (a resize makes new buffers under a live drag)
-static void warp_buffer_destroyed(struct wl_listener *listener, void *data) {
-	struct warp_buffer *entry = wl_container_of(listener, entry, destroy);
-	entry->buffer = NULL;
-	wl_list_remove(&entry->destroy.link);
-	wl_list_init(&entry->destroy.link);
-}
-
-static void warp_add_buffer(struct warp_drag *drag,
-		struct wlr_scene_buffer *buffer, double bx, double by) {
-	if (buffer == NULL) {
-		return;
-	}
-	int x = 0, y = 0;
-	if (!wlr_scene_node_coords(&buffer->node, &x, &y)) {
-		return;
-	}
-	// The list is the record of what the last frame read, and a node is on it
-	// once: this frame's walk can reach the same buffer twice
-	struct warp_buffer *entry = NULL;
-	for (size_t i = 0; i < drag->buffers_len; i++) {
-		if (drag->buffers[i].buffer == buffer) {
-			entry = &drag->buffers[i];
-			break;
-		}
-	}
-	if (entry == NULL) {
-		// A place a destroyed or a left node had: the entries are never moved,
-		// because the listener is a part of one and points at its own address
-		for (size_t i = 0; i < drag->buffers_len; i++) {
-			if (drag->buffers[i].buffer == NULL) {
-				entry = &drag->buffers[i];
-				break;
-			}
-		}
-		if (entry == NULL) {
-			if (drag->buffers_len >= WARP_BUFFERS_MAX) {
-				return;
-			}
-			entry = &drag->buffers[drag->buffers_len++];
-		}
-		*entry = (struct warp_buffer){0};
-		entry->buffer = buffer;
-		entry->destroy.notify = warp_buffer_destroyed;
-		wl_signal_add(&buffer->node.events.destroy, &entry->destroy);
-	}
-	entry->seen = true;
-	entry->x = (int)lround(x - bx);
-	entry->y = (int)lround(y - by);
-	wlr_scene_buffer_set_warp_at(buffer, drag->model, entry->x, entry->y);
-}
-
 /* The decorations of the window being dragged, all through one model. The
  * animation's own sweeps are left out: they are a flash, not a part of the
  * window. */
@@ -1831,7 +1742,7 @@ static void warp_add_shadow(struct warp_drag *drag, struct client *client,
 // the cached backdrop (the wallpaper), and the wallpaper was bright green. Alpha
 // 0 rather than the node: a blur at 0 is a node the scene does not draw and does
 // not keep in the render list, and a rebuild mid-drag replaces the node, so this
-// is set again every frame like the shadow (see `warp_collect_rects()`).
+// is set again every frame like the shadow.
 //
 // It goes away over `drag_fade` ms instead of on the frame it happens, and comes
 // back the same way when the window is its box again: the rim is a cut in the
@@ -2011,82 +1922,6 @@ bool warp_fade_update(struct wm *wm) {
 	return fade->running;
 }
 
-/* One picture of the window's own tree, besides the toplevel. The toplevel is
- * the one node warp_begin() lays the whole model over; every other one is a part
- * of that box and is read at its own place, the same way the bar's title is. */
-struct warp_collect {
-	struct warp_drag *drag;
-	double bx, by;
-};
-
-static void warp_collect_buffer(struct wlr_scene_buffer *buffer, int sx, int sy,
-		void *data) {
-	struct warp_collect *collect = data;
-	if (buffer == collect->drag->buffer) {
-		return;
-	}
-	warp_add_buffer(collect->drag, buffer, collect->bx, collect->by);
-}
-
-static void warp_collect_rects(struct warp_drag *drag, struct client *client,
-		double bx, double by) {
-	// The list is rebuilt, not extended: `client_apply_effects()` can take the
-	// frame apart and put it back with other nodes while the drag is running, and
-	// a node kept from before that is a node to write to that is not there
-	drag->rects_len = 0;
-	for (int i = 0; i < client->border_count; i++) {
-		warp_add_rect(drag, client->border[i], bx, by);
-	}
-	warp_add_rect(drag, client->titlebar, bx, by);
-	warp_add_rect(drag, client->titlebar_icon_slot, bx, by);
-	for (int i = 0; i < TITLEBAR_BUTTONS; i++) {
-		warp_add_rect(drag, client->titlebar_button[i], bx, by);
-	}
-	warp_add_rect(drag, client->dim, bx, by);
-
-	// ...and the bar's title, which is a picture and not a rect: without its
-	// place in the model it stayed on the bar while the bar bent under it.
-	// Nothing is thrown away first: an entry the walk below does not reach is
-	// one to hand back, and the entries are marked as they are reached
-	for (size_t i = 0; i < drag->buffers_len; i++) {
-		drag->buffers[i].seen = false;
-	}
-	warp_add_buffer(drag, client->titlebar_text_node, bx, by);
-	warp_add_buffer(drag, client->titlebar_icon_node, bx, by);
-
-	// ...and the window's own pictures besides the toplevel. A client that draws
-	// its own decorations (Firefox) keeps the content in a subsurface, one node
-	// under the toplevel, whose box is mostly the empty shadow it paints around
-	// it: the model went on the toplevel alone, so the frame and the bar bent
-	// and the content stayed in the box it started in, for the length of the
-	// drag. Reproduced headless with Firefox on about:blank, seen on the
-	// owner's panel with a DevTools window.
-	if (client->scene_tree != NULL) {
-		struct warp_collect collect = { .drag = drag, .bx = bx, .by = by };
-		wlr_scene_node_for_each_buffer(&client->scene_tree->node,
-			warp_collect_buffer, &collect);
-	}
-
-	// A node that left the list keeps the model it was given: a subsurface that
-	// is hidden mid-drag is still a node, and the model is freed when the drag
-	// is done. The ones this frame did not reach are handed back here, and an
-	// entry whose node was destroyed is only dropped — writing to it would be a
-	// write to freed memory, which is what a resize under a drag did
-	for (size_t i = 0; i < drag->buffers_len; i++) {
-		struct warp_buffer *entry = &drag->buffers[i];
-		if (entry->buffer == NULL) {
-			continue;
-		}
-		if (entry->seen) {
-			continue;
-		}
-		wlr_scene_buffer_set_warp(entry->buffer, NULL);
-		wl_list_remove(&entry->destroy.link);
-		wl_list_init(&entry->destroy.link);
-		entry->buffer = NULL;
-	}
-}
-
 /* The buffer a warp is drawn on: the window's toplevel surface, which is the
  * buffer in the window's tree that a scene surface can be made from for it. A
  * subsurface keeps its own box — it is a part of the window, not the window —
@@ -2199,6 +2034,21 @@ double warp_seam_gap(struct wm *wm, struct client *client, bool vertical,
 	return worst;
 }
 
+/* The model's origin in the group's own coordinates, the space the tree's
+ * children are placed in: the helper binds every node at its place against
+ * that origin, which is what makes one model fit the body, the frame, the bar
+ * and the pictures on it. */
+static void warp_bind_tree(struct warp_drag *drag, struct client *client,
+		double bx, double by) {
+	int gx = 0, gy = 0;
+	if (client->group == NULL ||
+			!wlr_scene_node_coords(&client->group->node, &gx, &gy)) {
+		return;
+	}
+	wlr_scene_tree_set_warp(client->group, drag->model,
+		(int)lround(bx) - gx, (int)lround(by) - gy);
+}
+
 void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 	if (!(wm->warp_amplitude > 0.0f) || client == NULL) {
 		return;
@@ -2260,10 +2110,10 @@ void warp_begin(struct wm *wm, struct client *client, double lx, double ly) {
 		.last_ms = animation_now(wm),
 	};
 	wlr_fx_warp_grab(model, gx, gy);
-	wlr_scene_buffer_set_warp(buffer, model);
-	// The frame and the bar are the same window: they bend with it, or the
-	// window's content slides out of its own frame in the middle of a drag
-	warp_collect_rects(&wm->warp, client, bx, by);
+	// The whole tree bends through one model — the body, the frame, the bar,
+	// its buttons and the pictures on it, the window's own subsurfaces — or
+	// the window's content slides out of its own frame in the middle of a drag
+	warp_bind_tree(&wm->warp, client, bx, by);
 	warp_debug_frame(&wm->warp, bx, by);
 	// ...and the shadow, which has a mesh of its own (warp_add_shadow()). The
 	// blur is the third, and it waits for the motion: the model is at rest on
@@ -2431,10 +2281,13 @@ bool warp_update(struct wm *wm) {
 	// The pixels the patch left and the ones it moved to, and the next frame
 	// while the springs are still pulling
 	wlr_scene_buffer_warp_refresh(drag->buffer);
-	// The decorations are read again every frame: the window's own frame is
-	// rebuilt when its shape changes (the bar comes or goes, a radius moves) and
-	// the nodes the model was on are gone with it
-	warp_collect_rects(drag, drag->client, bx, by);
+	// The tree is read again every frame: the window's own frame is rebuilt
+	// when its shape changes (the bar comes or goes, a radius moves), nodes
+	// the model was on are gone with it, and new ones take their place — the
+	// helper binds what is there now and hands back what left. The model has
+	// been stepped, so what it binds damages the shapes it drew and draws
+	warp_bind_tree(drag, drag->client, bx, by);
+	wlr_scene_tree_warp_refresh(drag->client->group);
 	warp_debug_frame(drag, bx, by);
 	warp_add_shadow(drag, drag->client, bx, by);
 	// The blur is set again every frame: a rebuild of the window's frame
@@ -2444,14 +2297,6 @@ bool warp_update(struct wm *wm) {
 		warp_blur_set(drag->client, wm->warp_fade.alpha);
 		warp_opaque_set(drag->client, wm->drag_opaque
 			? 1.0f - wm->warp_fade.alpha : 0.0f);
-	}
-	for (size_t i = 0; i < drag->rects_len; i++) {
-		wlr_scene_rect_warp_refresh(drag->rects[i].rect);
-	}
-	for (size_t i = 0; i < drag->buffers_len; i++) {
-		if (drag->buffers[i].buffer != NULL) {
-			wlr_scene_buffer_warp_refresh(drag->buffers[i].buffer);
-		}
 	}
 	if (drag->client->shadow != NULL) {
 		wlr_scene_shadow_warp_refresh(drag->client->shadow);
@@ -2485,31 +2330,10 @@ static void warp_drop(struct wm *wm) {
 	// A window that is gone took its nodes with it (`warp_forget()` runs before
 	// they are destroyed), so there is nothing to hand back
 	if (drag->client != NULL) {
-		// The nodes the model was left on, read again: the frame may have been
-		// rebuilt since the last frame this list was filled in
-		int bx = 0, by = 0;
-		if (wlr_scene_node_coords(&drag->buffer->node, &bx, &by)) {
-			warp_collect_rects(drag, drag->client, bx, by);
-		}
-		// A NULL model draws the buffer as its box again, and damages the box the
-		// patch was covering on the way out
-		wlr_scene_buffer_set_warp(drag->buffer, NULL);
-		for (size_t i = 0; i < drag->rects_len; i++) {
-			wlr_scene_rect_set_warp(drag->rects[i].rect, NULL, 0, 0);
-		}
-		for (size_t i = 0; i < drag->buffers_len; i++) {
-			struct warp_buffer *entry = &drag->buffers[i];
-			if (entry->buffer == NULL) {
-				continue;
-			}
-			wlr_scene_buffer_set_warp(entry->buffer, NULL);
-			wl_list_remove(&entry->destroy.link);
-		wl_list_init(&entry->destroy.link);
-			entry->buffer = NULL;
-		}
-		// The drag is over: the list is the next drag's to fill, and the
-		// entries are not pointers to keep across it
-		drag->buffers_len = 0;
+		// A NULL model draws every node the tree bound — the ones the last
+		// frame reached and the ones that left the subtree since — as its box
+		// again, and damages the shapes the patch was covering on the way out
+		wlr_scene_tree_set_warp(drag->client->group, NULL, 0, 0);
 		// The shadow goes back to its own box: the warp bends the shape it is
 		// cast by, and a NULL model draws the box again, damaging the hull the
 		// grid covered (see warp_add_shadow()). Its colour was never changed

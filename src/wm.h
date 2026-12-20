@@ -739,13 +739,6 @@ struct history_entry {
 	int urgency;
 };
 
-// The most decorations a dragged window has: the frame's four sides (or the one
-// ring), the bar, its buttons and the dim plate
-#define WARP_RECTS_MAX 16
-// The frame's buffers — the bar's title, and anything else drawn as a picture over
-// the body: they are a part of the window's box, not the whole of it
-#define WARP_BUFFERS_MAX 8
-
 /* The seam a dragged window makes when it sticks to another window: the line
  * between their frame boxes (`vertical`: fixed x, spanning y; otherwise fixed y,
  * spanning x), and where the two windows overlap along it. */
@@ -1309,28 +1302,10 @@ struct wm {
 		struct wlr_fx_warp *model;
 		struct client *client;
 		struct wlr_scene_buffer *buffer;
-		// The window's decorations, which are drawn through the same model so
-		// they bend with the window instead of standing still while it moves:
-		// the frame, the bar, its buttons and the dimming plate, each with where
-		// its top-left sits in the model's space (the window's own pixels)
-		struct warp_rect {
-			struct wlr_scene_rect *rect;
-			int x, y;
-		} rects[WARP_RECTS_MAX];
-		size_t rects_len;
-		// The frame's buffers, which are a part of the window's box and not the
-		// whole of it: the bar's title is drawn through the field of the place
-		// it sits in (see wlr_scene_buffer_set_warp_at())
-		struct warp_buffer {
-			struct wlr_scene_buffer *buffer;
-			int x, y;
-			// A node this list was told about can be destroyed by the client
-			// (a resize makes new buffers): the entry is emptied instead of
-			// left holding the place the node was at
-			bool seen;
-			struct wl_listener destroy;
-		} buffers[WARP_BUFFERS_MAX];
-		size_t buffers_len;
+		// The window's decorations are drawn through the same model so they
+		// bend with the window instead of standing still while it moves: the
+		// tree is bound by wlr_scene_tree_set_warp(), which keeps the nodes
+		// and hands back the ones that left, so the drag keeps no list
 		// Where the press was on the window, in its own pixels, and where the
 		// window was when the drag started (output coordinates)
 		double grab_x, grab_y;
