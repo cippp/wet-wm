@@ -180,9 +180,13 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, frame);
 	struct wm *wm = output->wm;
 
+	TRACY_ZONE_BEGIN(frame_ctx, "wet_frame");
+	TRACY_ZONE_COLOR(frame_ctx, 0xffff00);
+
 	// An output that is switched off has no scene output: it can still have a
 	// frame in flight from the commit before the switch
 	if (output->scene_output == NULL) {
+		TRACY_ZONE_END(frame_ctx);
 		return;
 	}
 
@@ -193,6 +197,8 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	// frame — a window, a panel, a notification — was raised above it: the tree
 	// goes back on top before the frame is built. A tree that is on top already
 	// costs a comparison and damages nothing
+	TRACY_ZONE_BEGIN(animations_ctx, "wet_animations");
+	TRACY_ZONE_COLOR(animations_ctx, 0xff00ff);
 	lock_raise(wm);
 	bool animating = animation_update(wm);
 	// The bar's slide runs on the same frames, and asks for the next one the
@@ -209,12 +215,15 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	animating = warp_fade_update(wm) || animating;
 	// The seam left where two windows stuck together, on the same clock
 	animating = weld_update(wm) || animating;
+	TRACY_ZONE_END(animations_ctx);
 
 	// The timer of the frame this one replaces is read here: the reading is taken
 	// when the slot comes round again, not on the frame after the commit that
 	// filled it, because on a slow GPU the pass is still running by then. dwl
 	// samples its render time the same way, so the two compositors' numbers mean
 	// the same thing
+	TRACY_ZONE_BEGIN(commit_ctx, "wet_commit");
+	TRACY_ZONE_COLOR(commit_ctx, 0x00aaff);
 	struct wlr_scene_output_state_options options = {0};
 	if (wm->perf_sampling) {
 		struct perf_timer *slot =
@@ -225,6 +234,8 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	}
 	if (commit_is_made_to_fail() ||
 			!wlr_scene_output_commit(output->scene_output, &options)) {
+		TRACY_ZONE_END(commit_ctx);
+		TRACY_ZONE_END(frame_ctx);
 		output_commit_failed(output);
 		return;
 	}
@@ -234,6 +245,7 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	wlr_scene_output_send_frame_done(output->scene_output, &now);
+	TRACY_ZONE_END(commit_ctx);
 
 	if (animating && !wm->animation_clock_pinned) {
 		// Setting the slot damaged the window, but this commit consumed that
@@ -242,6 +254,7 @@ void handle_output_frame(struct wl_listener *listener, void *data) {
 		// frames, so a scenario drives those frames itself.
 		wlr_output_schedule_frame(output->wlr_output);
 	}
+	TRACY_ZONE_END(frame_ctx);
 }
 
 /*

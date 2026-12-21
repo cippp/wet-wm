@@ -46,3 +46,10 @@ option(
 	value: 'enabled',
 	description: 'Notifications on the session bus, org.freedesktop.Notifications (enabled: install dbus-devel; disabled: the channel command is the only way in, and no libdbus-1 in the build)',
 )
+
+option(
+	'tracy',
+	type: 'boolean',
+	value: false,
+	description: 'Tracy zones for the compositor own work (true: the wlrain build must have -Dtracy-profiler=true and its pkg-config on PKG_CONFIG_PATH; the client is linked into libwlrain)',
+)

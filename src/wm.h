@@ -27,6 +27,7 @@
 #include <wlr/render/fx_effect.h>
 #include <wlr/render/gles2.h>
 #include <wlr/render/vulkan.h>
+#include <wlr/render/tracy.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/fx/warp.h>
 #include <wlr/util/transform.h>

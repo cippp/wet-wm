@@ -73,6 +73,20 @@ else
 		not_found_message: 'Required for a .jpg backdrop: install "libjpeg-turbo-devel", or pass "-Dwallpaper=disabled".')
 endif
 
+# The compositor's own Tracy zones: the Tracy client is linked into libwlrain,
+# so this only asks the compiler for TRACY_ENABLE and takes the Tracy headers
+# from the include path that the wlrain pkg-config already exports. Off by
+# default; without it the build is unchanged.
+if get_option('tracy')
+	if not cc.has_header('tracy/TracyC.h', dependencies: wlroots_dep)
+		error(
+			'-Dtracy=true needs a wlrain build with -Dtracy-profiler=true: ' +
+			'configure it, then put its meson-uninstalled on PKG_CONFIG_PATH'
+		)
+	endif
+	add_project_arguments('-DTRACY_ENABLE', language: 'c')
+endif
+
 add_project_arguments(
 	'-D_POSIX_C_SOURCE=200809L',
 	'-DWLR_USE_UNSTABLE',

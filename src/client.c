@@ -724,6 +724,7 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, commit);
 	struct wm *wm = client->wm;
 
+	TRACY_ZONE_BEGIN(commit_ctx, "wet_client_commit");
 	client->commit_count++;
 
 	if (client->arrange_pending && client->commit_count > client->arrange_ack) {
@@ -777,6 +778,7 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 				? wm->commit_wait_reply : "wait_committed");
 		control_reply_send(wm->control);
 	}
+	TRACY_ZONE_END(commit_ctx);
 }
 
 /* A client does not map until it has been configured. The toplevel exists before
