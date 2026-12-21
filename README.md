@@ -12,8 +12,19 @@ in [`docs/architecture.md`](../docs/architecture.md).
 
 ## Build
 
-`wet` links the fork, not the wlroots your distribution ships, so build `wlrain`
-first and point pkg-config at its build directory:
+`wet` links the fork, not the wlroots your distribution ships. The build looks
+for `wlrain-0.21` in pkg-config first; when it is not installed, it uses the
+`subprojects/wlrain` git submodule:
+
+```sh
+git submodule update --init --recursive
+meson setup build
+ninja -C build
+```
+
+Without the submodule and without wlrain in pkg-config, `meson setup` stops
+and asks for `git submodule update --init --recursive`. To build the sibling
+checkout instead, point pkg-config at its build directory:
 
 ```sh
 cd ../wlrain

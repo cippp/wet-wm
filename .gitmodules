@@ -1,0 +1,4 @@
+[submodule "subprojects/wlrain"]
+	path = subprojects/wlrain
+	url = https://github.com/cippp/dwl2-wlroots.git
+	branch = cippp

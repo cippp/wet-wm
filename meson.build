@@ -14,8 +14,26 @@ project(
 )
 
 cc = meson.get_compiler('c')
+fs = import('fs')
 
-wlroots_dep = dependency('wlrain-0.21')
+# wlrain comes from pkg-config when it is installed, or from the
+# subprojects/wlrain checkout when it is not. Keep the missing case short and
+# actionable: a fresh clone without --recurse-submodules and without wlrain in
+# pkg-config is the common first build, and Meson's generic dependency error
+# does not say how to fix it.
+wlrain_subproject = meson.current_source_dir() / 'subprojects' / 'wlrain' / 'meson.build'
+if fs.is_file(wlrain_subproject)
+	wlroots_dep = dependency('wlrain-0.21', fallback: ['wlrain', 'wlroots'])
+else
+	wlroots_dep = dependency('wlrain-0.21', required: false)
+	if not wlroots_dep.found()
+		error(
+			'wlrain-0.21 was not found in pkg-config and subprojects/wlrain is not checked out.\n' +
+			'Run "git submodule update --init --recursive" in the wet-wm checkout, ' +
+			'or build wlrain and set PKG_CONFIG_PATH to its build/meson-uninstalled directory.'
+		)
+	endif
+endif
 wayland_server_dep = dependency('wayland-server')
 pixman_dep = dependency('pixman-1')
 xkbcommon_dep = dependency('xkbcommon')
@@ -94,7 +112,6 @@ endif
 # The release tarball carries that tree under vendor/umbrella, because a
 # package cannot reach the checkout beside it; `-Dumbrella_dir` is for a
 # package that keeps the two somewhere else.
-fs = import('fs')
 umbrella_opt = get_option('umbrella_dir')
 if umbrella_opt != ''
 	umbrella_dir = umbrella_opt
