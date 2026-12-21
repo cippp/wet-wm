@@ -524,6 +524,12 @@ focus_transition = mix
 # out and the new one in from the side its number is on; `fade` keeps every
 # window in place, fades the old workspace to black and then the new one in from
 # black. `animations[slide]` is the duration either way, and 0 is no transition
+# The tile changes can move on a spring instead of the eased clock: an arc
+# with its own feel, a few pixels of overshoot, settled on the box it was
+# given to the pixel. The animation's duration does not enter it — the feel
+# is the spring's (wlr_fx_spring's defaults) — and 0, the default, is the
+# slide of always.
+tile_spring = 0
 # at all
 workspace_transition = slide
 

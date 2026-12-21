@@ -644,6 +644,11 @@ static const struct key keys[] = {
 	// one the person asked for
 	{ "blur_cache", KEY_BOOL, offsetof(struct config, blur_cache), 0, 0, 1,
 			0, 0, "blur_cache = <0|1>", false, true },
+	// The tile's arc is a spring with its own feel, not a longer or a shorter
+	// slide: the animation's duration does not enter it, and 0 is the slide
+	// of always
+	{ "tile_spring", KEY_BOOL, offsetof(struct config, tile_spring), 0, 0, 1,
+			0, 0, "tile_spring = <0|1>", false, true },
 	// A scene with nothing under the windows is black, and a shadow cannot be
 	// measured on black: the default is the colour this compositor has always
 	// had, and a file that names another colour, a checker, a gradient or a

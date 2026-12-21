@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""The tile's arc: a window the layout moves on a spring, when tile_spring=1.
+
+The eased slide has its own test (slide.py); this is the spring's half. The
+clock is pinned, so the spring is stepped with the intervals the test feeds
+it — one `animation_clock` step of 16 ms is one frame of the arc:
+
+* one step after `key f` the window is between the tile it left and the box
+  it floats to, and the `animate` probe still reports the slide running;
+* stepped to the end it is on the float's box exactly, and the master fills
+  the rest of the screen — the springs settle on the box they were given, to
+  the pixel, with nothing drawn past it (no residue where the overshoot
+  reached);
+* with `tile_spring = 0` the same toggle is the eased slide of slide.py:
+  half way the window is where the eased curve puts it, so the option is the
+  only difference.
+
+The blur half: a translucent window over the checkerboard, blur on. The blur
+node follows the box animation_apply() builds — the animated one — so while
+the window is mid-flight the backdrop under it, between the box it floats to
+and the box it is at, is still blurred (the checker's contrast is eaten
+there). A blur computed from the final box would leave that strip sharp.
+After the settle, everything outside the float's box and its sampling ring
+is the pure checker again: no smear left where the arc was.
+"""
+
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "..", "umbrella", "test"))
+import fxscenario as fx
+from fxscenario import pixel
+
+EXE = os.path.abspath(sys.argv[1])
+CLIENT = os.path.abspath(sys.argv[2])
+
+WIDTH, HEIGHT = 800, 600
+WIN_W, WIN_H = 300, 200
+MASTER_W = 440
+FLOAT_X = (WIDTH - WIN_W) // 2
+FLOAT_Y = (HEIGHT - WIN_H) // 2
+
+RED = (255, 0, 0)
+BLUE = (0, 0, 255)
+CHECKER_A = (204, 136, 68)
+CHECKER_B = (34, 68, 119)
+STEP = 16
+
+CONFIG = """\
+layout = tile
+gaps = 0
+border = 0
+titlebar = none
+placement = center
+animations = 200
+tile_spring = 1
+"""
+
+CONFIG_EASED = CONFIG.replace("tile_spring = 1", "tile_spring = 0")
+
+CONFIG_BLUR = """\
+layout = tile
+gaps = 0
+border = 0
+titlebar = none
+placement = center
+animations = 200
+tile_spring = 1
+blur = 2 4
+background = checker 4 cc8844 224477
+"""
+
+
+def sliding(compositor):
+    return [line for line in compositor.ok("animate")
+            if line.startswith("sliding ")]
+
+
+def check(frame, x, y, want, what, tol=8):
+    got = pixel(frame, x, y)
+    if any(abs(a - b) > tol for a, b in zip(got, want)):
+        raise fx.ScenarioError("%s: (%d, %d) is %r, not %r"
+                               % (what, x, y, got, want))
+
+
+def is_checker(frame, x, y, tol=6):
+    got = pixel(frame, x, y)
+    return (all(abs(a - b) <= tol for a, b in zip(got, CHECKER_A)) or
+            all(abs(a - b) <= tol for a, b in zip(got, CHECKER_B)))
+
+
+def blue_left_edge(frame):
+    """The left edge of the blue window, wherever it is drawn: the leftmost
+    blue pixel over the whole frame, from the raw PPM bytes. The search is
+    pixel-aligned — a raw find also matches across two pixels' bytes (a
+    green pixel's 00 ff 00 against a red one's ff 00 00 has a 00 00 ff in
+    the middle), which is a blue that is not there."""
+    w, h, px = frame["width"], frame["height"], frame["pixels"]
+    best = None
+    signature = b"\x00\x00\xff"
+    for row in range(h):
+        start = row * w * 3
+        search = start
+        end = start + w * 3
+        while search < end:
+            idx = px.find(signature, search, end)
+            if idx < 0:
+                break
+            if (idx - start) % 3 == 0:
+                x = (idx - start) // 3
+                if best is None or x < best:
+                    best = x
+                break
+            search = idx + 1
+    return best
+
+
+def checker_contrast(frame, x, y):
+    """How much of the checker's own contrast is left between two adjacent
+    cells: with 4 px cells under a radius-4 blur the backdrop is flattened
+    (almost none left) and sharp it is the full 68-point green step."""
+    a = pixel(frame, x, y)
+    b = pixel(frame, x + 32, y)
+    return abs(a[1] - b[1])
+
+
+def main():
+    directory = tempfile.mkdtemp()
+    path = os.path.join(directory, "config")
+    with open(path, "w") as file:
+        file.write(CONFIG)
+    os.environ["WET_CONFIG"] = path
+
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        try:
+            compositor.ok("animation_clock 0")
+        except fx.ScenarioError as error:
+            if "no animation pass" not in str(error) and \
+                    "cannot" not in str(error):
+                raise
+            print("tile_spring: the renderer has no animation pass, the "
+                  "arc is not checked")
+            return 0
+
+        compositor.ok("spawn_client %s --size %dx%d --color ff0000"
+                      % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
+                      % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("wait_mapped 2")
+        compositor.ok("animation_clock %d" % 10000)
+        compositor.ok("settle")
+
+        # The arc: stepped in 16 ms frames, the window leaves the tile,
+        # overshoots the box it floats to by a few pixels — the eased slide
+        # never passes its target, so the overshoot is what says the arc is
+        # the spring's — and settles on it exactly.
+        #
+        # What is visible mid-flight is the client's own buffer at the
+        # animated corner (the client answers the new size a frame or two
+        # later), so the left edge is measured wherever the blue is drawn.
+        frame = compositor.dump("-")
+        rest_left = blue_left_edge(frame)
+        if rest_left is None:
+            raise fx.ScenarioError("the master is not on screen at rest")
+        compositor.ok("key f")
+        lefts = []
+        for k in range(1, 60):
+            compositor.ok("animation_clock %d" % (10000 + k * STEP))
+            # The springs step in the frame the clock's change renders, and
+            # what they applied shows in the next one: the first dump advances
+            # the arc, the second draws what it advanced to
+            compositor.dump("-")
+            frame = compositor.dump("-")
+            left = blue_left_edge(frame)
+            if left is None:
+                raise fx.ScenarioError("the floating window is not on screen "
+                                       "at step %d" % (k,))
+            lefts.append(left)
+            if k == 1 and not (rest_left < left
+                               < rest_left + (FLOAT_X - 50)):
+                raise fx.ScenarioError("one step in, the window is not "
+                                       "between the boxes: left edge %d "
+                                       "(rest %d, lefts %r)"
+                                       % (left, rest_left, lefts))
+            if not sliding(compositor):
+                break
+        final_left = FLOAT_X + rest_left
+        overshoot = max(lefts) - final_left
+        expect = overshoot >= 2
+        if not expect:
+            raise fx.ScenarioError("the arc does not overshoot the box it "
+                                   "floats to: max left %d, final %d"
+                                   % (max(lefts), final_left))
+        if sliding(compositor):
+            raise fx.ScenarioError("the arc has not ended: %r"
+                                   % (sliding(compositor),))
+        frame = compositor.dump("-")
+        if blue_left_edge(frame) != final_left:
+            raise fx.ScenarioError("the arc does not settle on the box it "
+                                   "was given: left %d, the box's %d"
+                                   % (blue_left_edge(frame), final_left))
+        # Nothing drawn where the overshoot reached: the master fills the
+        # rest of the screen with no blue left past the float's box
+        y = FLOAT_Y + WIN_H // 2
+        check(frame, FLOAT_X + WIN_W - 5, y, BLUE,
+              "the float on its box, to the pixel")
+        check(frame, WIDTH - 20, y, RED,
+              "the master filling the rest of the screen")
+        check(frame, FLOAT_X + WIN_W + 8, y, RED,
+              "no residue where the overshoot would have reached")
+
+        # `tile_spring = 0`: the same toggle is the eased slide, whose half
+        # way is where the eased curve puts the window. The master is on the
+        # float's box after the arc, so it goes back to the tile first
+        with open(path, "w") as file:
+            file.write(CONFIG_EASED)
+        compositor.ok("reload")
+        compositor.ok("settle")
+        compositor.ok("key f")
+        compositor.ok("settle")
+        compositor.ok("key f")
+        compositor.ok("animation_clock %d" % (30000 + 100))
+        frame = compositor.dump("-")
+        check(frame, FLOAT_X + 50, y, BLUE,
+              "the eased slide half way, with tile_spring = 0")
+        compositor.ok("animation_clock %d" % (30000 + 400))
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        check(frame, FLOAT_X + WIN_W - 5, y, BLUE,
+              "the eased slide ends on the box")
+
+        # The blur half: a translucent window over the checkerboard, the blur
+        # following the animated box. The two opaque windows go first: the
+        # checker has to be visible for the contrast to mean anything
+        with open(path, "w") as file:
+            file.write(CONFIG_BLUR)
+        compositor.ok("reload")
+        compositor.ok("settle")
+        compositor.ok("signal_client 1 TERM")
+        compositor.ok("signal_client 2 TERM")
+        compositor.ok("settle")
+        compositor.ok("spawn_client %s --size %dx%d --color 0000ff80"
+                      % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("wait_mapped 3")
+        compositor.ok("animation_clock %d" % 40000)
+        compositor.ok("settle")
+
+        # At rest the window is tiled over the whole screen: blurred
+        # everywhere. The toggle floats it to the centre; one step in, the
+        # strip between the box it floats to and the box it is at is still
+        # blurred backdrop under the window — the blur follows the animated
+        # box, not the final one
+        compositor.ok("key f")
+        compositor.ok("animation_clock %d" % (40000 + STEP))
+        compositor.dump("-")
+        frame = compositor.dump("-")
+        strip = checker_contrast(frame, 600, HEIGHT // 2)
+        if strip > 15:
+            raise fx.ScenarioError(
+                "the backdrop under the mid-flight window is sharp "
+                "(contrast %d): the blur is not on the animated box"
+                % (strip,))
+
+        # Settled: the float's box is blurred inside and the pure checker
+        # outside — no smear left where the arc passed
+        compositor.ok("animation_clock %d" % (40000 + 20 * 200))
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        inside = checker_contrast(frame, FLOAT_X + 50, FLOAT_Y + WIN_H // 2)
+        if inside > 15:
+            raise fx.ScenarioError("the blur is not under the settled float "
+                                   "(contrast %d)" % (inside,))
+        for x, y2, what in ((10, HEIGHT // 2, "left of the float"),
+                            (WIDTH - 10, HEIGHT // 2, "right of the float"),
+                            (FLOAT_X + WIN_W // 2, 10, "above the float"),
+                            (FLOAT_X + WIN_W // 2, HEIGHT - 10,
+                             "below the float")):
+            if not is_checker(frame, x, y2):
+                raise fx.ScenarioError("the checker is not back %s: (%d, %d) "
+                                       "is %r" % (what, x, y2,
+                                                  pixel(frame, x, y2)))
+
+    print("tile_spring: the arc runs, settles on the box it was given, and "
+          "the blur follows the animated box")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(fx.run("tile_spring", main))

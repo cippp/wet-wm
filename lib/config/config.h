@@ -756,6 +756,9 @@ struct config {
 	bool drag_opaque;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
+	// The tile changes move on a spring (`tile_spring = 1`) instead of the
+	// eased clock; 0, the default, is the slide of always
+	bool tile_spring;
 	// The backdrop, as the file writes it: one key, and the kind it names —
 	// `#RRGGBB`, `checker <cell> <a> <b>`, `gradient <angle> <a> <b>`, or a path
 	// to a picture. One key, so there is no precedence between two settings that

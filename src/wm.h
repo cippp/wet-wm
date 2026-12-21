@@ -30,6 +30,7 @@
 #include <wlr/render/tracy.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/fx/warp.h>
+#include <wlr/types/fx/spring.h>
 #include <wlr/util/transform.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/backend.h>
@@ -391,6 +392,15 @@ struct client {
 		struct wlr_box shown;
 		int64_t start_ms;
 		int duration_ms;
+		// The tile's own arc, when `tile_spring` is on: four springs — x, y,
+		// width and height — stepped with the frame's interval toward `to`,
+		// instead of the eased clock. The blur and the frame follow the box
+		// animation_apply() builds, so they stay rectangular and aligned.
+		// `last_ms` is the frame the springs were stepped from: the clock is
+		// the WM's, and the interval is the change since the last step.
+		bool spring;
+		struct wlr_fx_spring springs[4];
+		int64_t spring_last_ms;
 	} anim;
 	// A workspace switch in its fade form: the windows of the workspace leaving
 	// fade to black in the first half and are then hidden, the ones arriving are
@@ -1281,6 +1291,9 @@ struct wm {
 	struct wlr_fx_effect_shader *animation_shader;
 	struct wlr_fx_effect_shader *animation_close_shader;
 	bool animation_supported;
+	// The tile changes move on a spring (wlr_fx_spring) instead of the eased
+	// clock when this is on; 0, the default, is the slide of always
+	bool tile_spring;
 	// The workspace switch fade, when `workspace_transition = fade`: one clock
 	// for the two halves, and whether the arriving half has been shown yet
 	bool workspace_fade_running;

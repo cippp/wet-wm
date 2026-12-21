@@ -151,6 +151,28 @@ static void animation_start(struct client *client, struct wlr_box from,
 		client_animation_stop(client);
 		return;
 	}
+	// The tile's arc: four springs toward the new box, started where the
+	// window is drawn now. A slide that is already running retargets its
+	// springs — two arrangements in one frame are one movement, with the
+	// velocity the motion had
+	client->anim.spring = wm->tile_spring;
+	if (client->anim.spring) {
+		double values[4] = { from.x, from.y, from.width, from.height };
+		double targets[4] = { to.x, to.y, to.width, to.height };
+		for (size_t i = 0; i < 4; i++) {
+			if (!client->anim.running) {
+				wlr_fx_spring_init(&client->anim.springs[i], values[i]);
+			}
+			wlr_fx_spring_set_target(&client->anim.springs[i], targets[i]);
+		}
+		client->anim.spring_last_ms = client->anim.start_ms;
+		if (getenv("WET_SPRING_DEBUG") != NULL) {
+			fprintf(stderr, "spring: start from=%d,%d %dx%d to=%d,%d %dx%d "
+				"now=%lld running_was=%d\n", from.x, from.y, from.width,
+				from.height, to.x, to.y, to.width, to.height,
+				(long long)animation_now(wm), client->anim.running);
+		}
+	}
 	client->anim.running = true;
 	animation_apply(client, from);
 }
@@ -457,6 +479,53 @@ bool client_animation_update(struct wm *wm) {
 			client_animation_stop(client);
 			continue;
 		}
+		struct wlr_box box;
+		if (client->anim.spring) {
+			// The arc: the springs are stepped with the interval since the
+			// last frame, and the box is where they are. The blur and the
+			// frame follow the box animation_apply() builds, so they stay
+			// rectangular and aligned while the window moves
+			int64_t dt = now - client->anim.spring_last_ms;
+			client->anim.spring_last_ms = now;
+			if (dt < 0) {
+				dt = 0;
+			}
+			bool active = false;
+			for (size_t i = 0; i < 4; i++) {
+				wlr_fx_spring_step(&client->anim.springs[i], (double)dt);
+				active |= wlr_fx_spring_active(&client->anim.springs[i]);
+			}
+			box = (struct wlr_box){
+				.x = (int)lround(wlr_fx_spring_value(
+					&client->anim.springs[0])),
+				.y = (int)lround(wlr_fx_spring_value(
+					&client->anim.springs[1])),
+				.width = (int)lround(wlr_fx_spring_value(
+					&client->anim.springs[2])),
+				.height = (int)lround(wlr_fx_spring_value(
+					&client->anim.springs[3])),
+			};
+			if (box.width < 1) {
+				box.width = 1;
+			}
+			if (box.height < 1) {
+				box.height = 1;
+			}
+			animation_apply(client, box);
+			if (getenv("WET_SPRING_DEBUG") != NULL) {
+				fprintf(stderr, "spring: dt=%lld box=%d,%d %dx%d active=%d\n",
+					(long long)dt, box.x, box.y, box.width, box.height,
+					active);
+			}
+			if (!active) {
+				// Settled: the springs are on the box the layout gave, to
+				// the pixel, and there is no damage left behind
+				client_animation_stop(client);
+			} else {
+				running = true;
+			}
+			continue;
+		}
 		float progress = 1.0f;
 		if (client->anim.duration_ms > 0) {
 			progress = (float)(now - client->anim.start_ms)
@@ -473,7 +542,7 @@ bool client_animation_update(struct wm *wm) {
 		// the new one, fast at first and slow at the end
 		float remaining = 1.0f - progress;
 		float eased = 1.0f - remaining * remaining * remaining;
-		struct wlr_box box = {
+		box = (struct wlr_box){
 			.x = (int)(client->anim.from.x
 				+ (client->anim.to.x - client->anim.from.x) * eased),
 			.y = (int)(client->anim.from.y
