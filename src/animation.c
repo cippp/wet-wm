@@ -23,83 +23,6 @@ const char *animation_close_source =
 	"  return vec4(src.rgb * (1.0 - umbriel_clamped_progress), src.a);\n"
 	"}\n";
 
-/* A copy of a visible subtree, which is what a fade can run on once the original
- * is gone: the surface's nodes are destroyed with it, and a window that closes
- * therefore has nothing left to draw by the time the unmap arrives. Trees, rects
- * and buffers are copied — a rect keeps the hole cut out of it (the rounded
- * border is one rect with the window's shape taken out, and a copy without it
- * would be a plate over the window) and a buffer keeps its lock on the image,
- * which is what makes it outlive the client. A node that is not enabled is not
- * drawn and is not copied. */
-struct wlr_scene_node *snapshot_node(struct wlr_scene_node *node,
-		struct wlr_scene_tree *parent) {
-	if (!node->enabled) {
-		return NULL;
-	}
-
-	struct wlr_scene_node *copy = NULL;
-	switch (node->type) {
-	case WLR_SCENE_NODE_TREE: {
-		struct wlr_scene_tree *tree = wlr_scene_tree_create(parent);
-		if (tree == NULL) {
-			return NULL;
-		}
-		struct wlr_scene_node *child;
-		wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children,
-				link) {
-			snapshot_node(child, tree);
-		}
-		copy = &tree->node;
-		break;
-	}
-	case WLR_SCENE_NODE_RECT: {
-		struct wlr_scene_rect *source = wlr_scene_rect_from_node(node);
-		struct wlr_scene_rect *rect = wlr_scene_rect_create(parent,
-			source->width, source->height, source->color);
-		if (rect == NULL) {
-			return NULL;
-		}
-		wlr_scene_rect_set_corner_radii(rect, source->corners);
-		wlr_scene_rect_set_clipped_region(rect, source->clipped_region);
-		if (source->has_gradient) {
-			wlr_scene_rect_set_gradient(rect, &source->gradient);
-		}
-		copy = &rect->node;
-		break;
-	}
-	case WLR_SCENE_NODE_BUFFER: {
-		struct wlr_scene_buffer *source = wlr_scene_buffer_from_node(node);
-		struct wlr_scene_buffer *buffer = wlr_scene_buffer_create(parent,
-			NULL);
-		if (buffer == NULL) {
-			return NULL;
-		}
-		wlr_scene_buffer_set_dest_size(buffer, source->dst_width,
-			source->dst_height);
-		wlr_scene_buffer_set_opaque_region(buffer, &source->opaque_region);
-		wlr_scene_buffer_set_opacity(buffer, source->opacity);
-		wlr_scene_buffer_set_filter_mode(buffer, source->filter_mode);
-		wlr_scene_buffer_set_transfer_function(buffer,
-			source->transfer_function);
-		wlr_scene_buffer_set_primaries(buffer, source->primaries);
-		wlr_scene_buffer_set_color_encoding(buffer,
-			source->color_encoding);
-		wlr_scene_buffer_set_color_range(buffer, source->color_range);
-		wlr_scene_buffer_set_source_box(buffer, &source->src_box);
-		wlr_scene_buffer_set_transform(buffer, source->transform);
-		wlr_scene_buffer_set_corner_radii(buffer, source->corners);
-		wlr_scene_buffer_set_buffer(buffer, source->buffer);
-		copy = &buffer->node;
-		break;
-	}
-	default:
-		return NULL;
-	}
-
-	wlr_scene_node_set_position(copy, node->x, node->y);
-	return copy;
-}
-
 /* The close animation: the window is copied where it stands, in the tree it was
  * drawn in, and the copy fades out. The copy is above the window in the sibling
  * order (it was created last), so it is what is seen while the client's own
@@ -111,8 +34,8 @@ bool close_animation_start(struct wm *wm, struct client *client) {
 	if (wm->shutting_down || duration <= 0 || !wm->animation_supported) {
 		return false;
 	}
-	struct wlr_scene_node *node = snapshot_node(&client->group->node,
-		client->group->node.parent);
+	struct wlr_scene_node *node = wlr_scene_node_snapshot(
+		&client->group->node, client->group->node.parent, NULL);
 	if (node == NULL) {
 		return false;
 	}

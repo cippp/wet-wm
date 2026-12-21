@@ -3,8 +3,9 @@
 
 The open animation runs on the window's own node, and that node goes away with
 the surface: the frame after an unmap has no window in it to fade. The close
-half therefore copies the window at the moment it leaves (`snapshot_node()`, the
-buffers locked, the border's rects re-created) and fades the copy.
+half therefore copies the window at the moment it leaves
+(`wlr_scene_node_snapshot()`, the buffers locked, the border's rects re-created)
+and fades the copy.
 
 The clock is pinned, so the progress is not a matter of how long the last command
 took: the window maps and its open fade is ended by moving the clock past its

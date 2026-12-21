@@ -1576,8 +1576,9 @@ struct wm {
 
 /* A window that is closing, as a copy in the scene. The surface's nodes are
  * destroyed with it, so a fade-out has nothing to draw by the time the close
- * arrives: the window's subtree is copied (`snapshot_node()`), the buffers
- * locked, and the copy sits where the window was until the fade reaches 1. */
+ * arrives: the window's subtree is copied (`wlr_scene_node_snapshot()`), the
+ * buffers locked, and the copy sits where the window was until the fade reaches
+ * 1. */
 struct fading_window {
 	struct wm *wm;
 	struct wlr_scene_node *node;
@@ -1708,10 +1709,6 @@ bool focus_update(struct wm *wm);
 // over the unfocused ring, by how much of the focus the window is showing
 uint32_t client_focus_colour(struct client *client, uint32_t colour);
 void opacity_mode_set(struct wm *wm, enum opacity_mode mode);
-// A copy of a visible subtree, its buffers locked: what a fade can run on once
-// the original is gone. NULL for a node that is not drawn
-struct wlr_scene_node *snapshot_node(struct wlr_scene_node *node,
-		struct wlr_scene_tree *parent);
 // Starts the fade-out of a window that is leaving, false when there is nothing
 // to animate (no `animations`, no animation pass) or nothing to copy
 bool close_animation_start(struct wm *wm, struct client *client);
