@@ -211,6 +211,51 @@ def main():
         check(frame, FLOAT_X + WIN_W + 8, y, RED,
               "no residue where the overshoot would have reached")
 
+        # Retarget mid-arc: a second toggle while the arc is running is the
+        # same movement with the velocity it had, stepped from the frame it
+        # is on — not from the start of the arc, which would step the springs
+        # by the whole elapsed time in one frame and throw the window. The
+        # float goes back to the tile and is sent to the float again eight
+        # frames in; the step after the retarget must be no bigger than the
+        # steps before it. The clock is pinned, so the interval is exact.
+        compositor.ok("animation_clock %d" % 20000)
+        compositor.ok("settle")
+        compositor.ok("key f")
+        before = []
+        for k in range(1, 9):
+            compositor.ok("animation_clock %d" % (20000 + k * STEP))
+            compositor.dump("-")
+            frame = compositor.dump("-")
+            before.append(blue_left_edge(frame))
+        compositor.ok("key f")
+        compositor.ok("animation_clock %d" % (20000 + 9 * STEP))
+        compositor.dump("-")
+        frame = compositor.dump("-")
+        after = blue_left_edge(frame)
+        if after is None:
+            raise fx.ScenarioError("the retargeted window is not on screen")
+        step_before = abs(before[-1] - before[-2])
+        step_after = abs(after - before[-1])
+        if step_after > max(step_before * 2, step_before + 8):
+            raise fx.ScenarioError(
+                "the retarget steps the springs by more than a frame: "
+                "before %r, the step after %d is %d px (a %d px frame)"
+                % (before, before[-1], step_after, step_before))
+        for k in range(9, 60):
+            compositor.ok("animation_clock %d" % (20000 + k * STEP))
+            compositor.dump("-")
+            if not sliding(compositor):
+                break
+        if sliding(compositor):
+            raise fx.ScenarioError("the retargeted arc has not ended: %r"
+                                   % (sliding(compositor),))
+        frame = compositor.dump("-")
+        if blue_left_edge(frame) != final_left:
+            raise fx.ScenarioError("the retargeted arc does not end on the "
+                                   "float's box: left %d, the box's %d"
+                                   % (blue_left_edge(frame), final_left))
+
+
         # `tile_spring = 0`: the same toggle is the eased slide, whose half
         # way is where the eased curve puts the window. The master is on the
         # float's box after the arc, so it goes back to the tile first

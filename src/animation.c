@@ -152,26 +152,28 @@ static void animation_start(struct client *client, struct wlr_box from,
 		return;
 	}
 	// The tile's arc: four springs toward the new box, started where the
-	// window is drawn now. A slide that is already running retargets its
-	// springs — two arrangements in one frame are one movement, with the
-	// velocity the motion had
+	// window is drawn now. A slide that is already running on its springs
+	// retargets them — two arrangements in one frame are one movement, with
+	// the velocity the motion had. A slide that was running on the eased clock
+	// when the file turned the spring on gets fresh springs from the box it is
+	// drawn in, not the leftovers of an older arc. What the spring does not
+	// own is "already running": an eased slide that is switched to springs
+	// starts where it is drawn.
+	const bool spring_was = client->anim.running && client->anim.spring;
 	client->anim.spring = wm->tile_spring;
 	if (client->anim.spring) {
 		double values[4] = { from.x, from.y, from.width, from.height };
 		double targets[4] = { to.x, to.y, to.width, to.height };
 		for (size_t i = 0; i < 4; i++) {
-			if (!client->anim.running) {
+			if (!spring_was) {
 				wlr_fx_spring_init(&client->anim.springs[i], values[i]);
 			}
 			wlr_fx_spring_set_target(&client->anim.springs[i], targets[i]);
 		}
-		client->anim.spring_last_ms = client->anim.start_ms;
-		if (getenv("WET_SPRING_DEBUG") != NULL) {
-			fprintf(stderr, "spring: start from=%d,%d %dx%d to=%d,%d %dx%d "
-				"now=%lld running_was=%d\n", from.x, from.y, from.width,
-				from.height, to.x, to.y, to.width, to.height,
-				(long long)animation_now(wm), client->anim.running);
-		}
+		// The frame the springs are stepped from is now, not the start of a
+		// slide that may have been running for a while: the interval since
+		// the last frame was already integrated
+		client->anim.spring_last_ms = animation_now(wm);
 	}
 	client->anim.running = true;
 	animation_apply(client, from);
@@ -512,11 +514,6 @@ bool client_animation_update(struct wm *wm) {
 				box.height = 1;
 			}
 			animation_apply(client, box);
-			if (getenv("WET_SPRING_DEBUG") != NULL) {
-				fprintf(stderr, "spring: dt=%lld box=%d,%d %dx%d active=%d\n",
-					(long long)dt, box.x, box.y, box.width, box.height,
-					active);
-			}
 			if (!active) {
 				// Settled: the springs are on the box the layout gave, to
 				// the pixel, and there is no damage left behind

@@ -275,12 +275,12 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// whole file
 	wm->focus_transition = config->focus_transition;
 	wm->workspace_transition = config->workspace_transition;
+	wm->tile_spring = config->tile_spring;
 	bool animated = false;
 	for (int kind = 0; kind < ANIMATION_COUNT; kind++) {
 		wm->animation_ms[kind] = config->animation_set[kind]
 			? config->animation_ms[kind] : config->animations_ms;
 		animated = animated || wm->animation_ms[kind] > 0;
-	wm->tile_spring = config->tile_spring;
 	}
 	if (animated && !wm->animation_supported) {
 		wlr_log(WLR_INFO, "wet: animations = %d ignored, the renderer has "
