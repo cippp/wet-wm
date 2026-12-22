@@ -1900,6 +1900,10 @@ bool client_decorated(struct client *client);
 int client_border(struct client *client);
 /* ...and the bar above a floating window, 0 when it has none */
 int client_titlebar(struct client *client);
+// Which of the three the window asks for: the file's answer, or a rule's for
+// this window. `titlebar = float` is the one whose answer depends on where the
+// window is drawn, so a caller that is about to place a box asks this first
+enum titlebar client_titlebar_mode(struct client *client);
 
 /* titlebar.c */
 /* The buttons at the bar's right end, in the order they are drawn from it:

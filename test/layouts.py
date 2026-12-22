@@ -7,9 +7,13 @@ Three windows in three colours, so every assertion names the window it expects:
 * `layout monocle`: every window takes the whole area, so what is on screen is one
   colour — the focused window's, because focus is what raises it — and focusing
   another window changes the whole frame to that window's colour;
-* `layout float`: the same picture, pixel for pixel — dwl's floating layout keeps
-  the boxes the windows have, and the picture is the monocle one here, so a
-  layout that placed anything at all would show the column instead;
+* `layout float`: the arrangement is kept — dwl's floating layout places nothing,
+  so a layout that placed anything at all would show the monocle screen instead
+  of the column — and the one thing that moves is the bar: `titlebar = float`
+  gives a window on this layout the bar a tile does not have, the bar is a height
+  the tile never left, and the window gives it back so its frame stays where the
+  tile was. A second `layout float` leaves the same picture: the room is taken
+  once and not once per arrange;
 * `layout tile` again: the column is back.
 
 Then a compositor started from a file that says `layout = monocle`: one window
@@ -36,6 +40,9 @@ WIN_W, WIN_H = 300, 200
 RED = (255, 0, 0)
 GREEN = (0, 255, 0)
 BLUE = (0, 0, 255)
+# The focused border's colour, which is also the focused bar's: `effects.c`'s
+# BORDER_FOCUSED, and the one `titlebar.py` checks
+FOCUSED = (0, 84, 120)
 
 
 def write_config(directory, lines):
@@ -86,12 +93,24 @@ def main():
         monocle_frame = frame(compositor)
         whole(monocle_frame, GREEN, "monocle, with green focused")
 
-        # Float: nothing is placed, so the picture is the one above — a
-        # re-arrangement here would take the full-screen windows back to the
-        # column, which is the difference this comparison can see
+        # Float: nothing is placed, so the columns are the ones of the tiled
+        # screen and not the monocle one — and every window wears the bar a tile
+        # has none of, which is a height off its box: the window gives it back so
+        # its frame lands where the tile was, one bar lower
         compositor.ok("layout float")
-        check_equal(monocle_frame, frame(compositor),
-                    "the floating layout keeps the boxes it found")
+        floating_frame = frame(compositor)
+        whole(floating_frame, GREEN, "the float layout keeps the box it found")
+        # ...and the window wears the bar a tile has none of: the top of the
+        # screen is the bar's colour, not the window's, because the window gave
+        # the bar its height and moved down by it
+        check_pixel(floating_frame, 4, 4, "the bar a float gives a window",
+                    want=FOCUSED)
+        # The room is taken once: an arrange() that runs again — which is every
+        # window that maps, closes or switches workspace — must not take another
+        # bar off the same window
+        compositor.ok("layout float")
+        check_equal(floating_frame, frame(compositor),
+                    "a second float arrange keeps the box it gave")
 
         tiled_again = tiled(compositor)
         check_pixel(tiled_again, 100, 100, "the column after monocle",

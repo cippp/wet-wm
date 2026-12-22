@@ -2393,7 +2393,9 @@ void cmd_layout(struct control *control, int argc, char **argv,
 	// The workspace on screen: the others were left in the layout they were in
 	current_workspace(wm)->layout = layout;
 	// Float keeps the boxes the windows have, as dwl's floating layout does,
-	// until something places them again; the other two place them now
+	// until something places them again — less the height of the bar a window on
+	// that layout wears and a tile does not (see arrange()); the other two
+	// place them now
 	arrange(wm);
 	if (wm->arrange_pending > 0) {
 		// Answered by the last window's commit: a scenario that dumps after the

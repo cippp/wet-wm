@@ -3352,6 +3352,52 @@ void toggle_maximize(struct wm *wm) {
 			: WINDOW_MAXIMIZED);
 }
 
+/* A window the tile placed, on a workspace that is now laid out floating: the
+ * bar is the difference between the two, and it is a height the tile did not
+ * leave. `titlebar = float` gives a tile no bar and a float one, so the box has
+ * to give that height back — the surface moves down by it and shrinks by it, and
+ * the frame around them lands where the tile was instead of one bar higher, off
+ * the screen for a window at the top edge. The frame is rebuilt for the same
+ * reason: nothing else would, `effects_refresh_frames()` only walks the windows
+ * `smart_border` changed.
+ *
+ * A window that already wears its bar (`titlebar = all`), a float with a box of
+ * its own, one still waiting for the title its rules ask about, one in a cell of
+ * the bar, one on another workspace and one that is maximized or fullscreen are
+ * all left alone: their boxes are not a tile's, and `titlebar = float` says
+ * nothing about them. */
+static void float_bar_make_room(struct wm *wm, struct client *client) {
+	if (!client->mapped || client->floating || client->rules_wait
+			|| client->minimized || client->state != WINDOW_NORMAL
+			|| client->workspace != wm->workspace) {
+		return;
+	}
+	if (client_titlebar_mode(client) != TITLEBAR_FLOAT) {
+		return;
+	}
+	int bar = client_titlebar(client);
+	if (bar <= 0) {
+		return;
+	}
+	// The bar node is the room the box has already given: this window on the
+	// second arrange() of the same layout is a frame drawn with one, and taking
+	// a bar's height off it again on every window that maps or closes is what
+	// this answers. Nothing else clears the frame while the window is mapped
+	if (client->titlebar != NULL) {
+		return;
+	}
+	struct wlr_box box = drawn_box(client);
+	if (box.height - bar < 1) {
+		return;
+	}
+	client_set_position(client, box.x, box.y + bar);
+	client_set_size(client, box.width, box.height - bar);
+	// ...and the frame, which nothing else would rebuild: this branch used to
+	// leave it to `effects_refresh_frames()`, which walks a window only under
+	// `smart_border` and only when `client->decorated` changed
+	client_apply_effects(client);
+}
+
 void arrange(struct wm *wm) {
 	struct workspace *workspace = current_workspace(wm);
 	if (wm->shutting_down) {
@@ -3374,10 +3420,19 @@ void arrange(struct wm *wm) {
 			struct client *client;
 			wl_list_for_each(client, &wm->clients, link) {
 				client_set_tiled(client, false);
+				// ...and a window that a tile placed is drawn as a float, which
+				// is a bar it did not wear a frame ago: the frame is rebuilt
+				// around it and the box gives the bar its room
+				float_bar_make_room(wm, client);
 			}
 			// Every window is floating now, so a window that was undecorated as the
 			// only tiled one has a frame again
 			effects_refresh_frames(wm);
+			// ...and the state is written again, for the reason the tiled path
+			// below says: the one at the top of this function was written before a
+			// single box was handed out, and this branch hands out some — the bar's
+			// height off the top of every window that wears one now
+			runtime_state_changed(wm);
 			// A window raised itself while it was placed; the vignette goes over
 			// whatever the restack left on top
 			vignette_refresh(wm);

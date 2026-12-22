@@ -46,6 +46,16 @@ static bool client_drawn_floating(struct client *client) {
 		|| client->wm->workspaces[client->workspace - 1].layout == LAYOUT_FLOAT;
 }
 
+/* The mode the file asks for, and a rule's when it named this window: the answer
+ * `client_titlebar()` starts from, and a caller that has to make room for a bar
+ * it did not have asks the same question — `titlebar = float` is the mode whose
+ * answer moved when the layout did, so a window on it needs the room the tile
+ * never left (see arrange()). */
+enum titlebar client_titlebar_mode(struct client *client) {
+	return client->titlebar_rule >= 0 ? (enum titlebar)client->titlebar_rule
+		: client->wm->titlebar;
+}
+
 /* Whether this window gets a bar at all, and how tall it is: the answer every
  * piece of geometry in this file and in place_client() starts from. A fullscreen
  * window is the screen and has no bar; a maximized one keeps its bar, so the
@@ -63,8 +73,7 @@ int client_titlebar(struct client *client) {
 	if (client->reordering) {
 		return 0;
 	}
-	enum titlebar titlebar = client->titlebar_rule >= 0
-		? (enum titlebar)client->titlebar_rule : wm->titlebar;
+	enum titlebar titlebar = client_titlebar_mode(client);
 	if (titlebar == TITLEBAR_NONE
 			|| client->state == WINDOW_FULLSCREEN) {
 		return 0;
