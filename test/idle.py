@@ -209,14 +209,19 @@ def main():
         compositor.spawn_client("%s --size 200x150 --color ff0000 --app-id film "
                                 "--idle-inhibit" % CLIENT, control=True)
         compositor.ok("wait_mapped 1")
+        # Input starts the quiet period over: the timer was armed when the
+        # compositor started, which under load outlasts this short timeout
+        compositor.ok("pointer_press 400 500 left")
+        compositor.ok("pointer_release left")
 
         # The line names the window: "somebody asked for quiet" is not an answer
         wait_for_log(compositor, taken)
         wait_for_log(compositor, named)
 
         # ...and the screens stay on over it, per the timeout and one more
+        mark = len(log_text(compositor))
         time.sleep((DPMS / 1000.0) * 2.5)
-        if DARK in log_text(compositor):
+        if DARK in log_text(compositor)[mark:]:
             raise fx.ScenarioError("the screens went dark while a client held an "
                                    "idle inhibitor: %s"
                                    % compositor.log_tail())
@@ -227,7 +232,7 @@ def main():
         compositor.ok("workspace 2")
         wait_for_log(compositor,
                      "wet: idle: nothing holds the session awake any more")
-        wait_for_log(compositor, DARK, timeout=DPMS / 1000.0 * 6)
+        wait_for_log(compositor, DARK, timeout=10)
 
     # And the panels are every output there is: a second screen that stays lit
     # over a session the first one put out is the one an owner notices
@@ -243,14 +248,21 @@ def main():
         compositor.ok("add_output 640 480")
         compositor.ok("spawn_client %s --size 200x150 --color ff0000" % CLIENT)
         compositor.ok("wait_mapped 1")
+        # Input brings the screens back and restarts the clock: both are on
+        # before the timeout whatever the load made of the startup
+        compositor.ok("pointer_press 400 500 left")
+        compositor.ok("pointer_release left")
 
         before = states(compositor)
         if len(before) != 2 or set(before.values()) != {"enabled"}:
             raise fx.ScenarioError("the two outputs are not both on: %r"
                                    % (before,))
 
-        time.sleep((DPMS / 1000.0) * 2.5)
+        deadline = time.monotonic() + 10
         dark = states(compositor)
+        while time.monotonic() < deadline and set(dark.values()) != {"disabled"}:
+            time.sleep(0.05)
+            dark = states(compositor)
         if set(dark.values()) != {"disabled"}:
             raise fx.ScenarioError("one of the screens stayed on over the "
                                    "timeout: %r" % (dark,))

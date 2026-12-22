@@ -87,6 +87,15 @@ def wait_for(predicate, what, timeout=8):
     raise fx.ScenarioError("never saw %s" % what)
 
 
+def wake(compositor):
+    """A press on the empty background: input restarts every idle timer, so a
+    case's quiet period starts once its windows and rules are ready, not when
+    the compositor started — under load that startup is longer than these
+    short timeouts and the screens would already be dark."""
+    compositor.ok("pointer_press 400 500 left")
+    compositor.ok("pointer_release left")
+
+
 def dpms(compositor, name):
     for line in compositor.ok("output_dpms %s" % name):
         if line.startswith("output "):
@@ -133,6 +142,7 @@ def main():
         compositor.ok("spawn_client %s --size 200x150 --color ff0000"
                       " --idle-inhibit" % CLIENT)
         compositor.ok("wait_mapped 1")
+        wake(compositor)
         time.sleep(2 * DPMS_MS / 1000.0)
         if dpms(compositor, output) != "on":
             raise fx.ScenarioError("the screens went dark under an inhibitor")
@@ -171,6 +181,7 @@ def main():
         output = compositor.outputs()[0]
         compositor.ok("spawn_client %s --size 200x150 --color ff0000" % CLIENT)
         compositor.ok("wait_mapped 1")
+        wake(compositor)
         time.sleep(2 * DPMS_MS / 1000.0)
         if dpms(compositor, output) != "on":
             raise fx.ScenarioError("the screens went dark under a `visible`"
@@ -202,6 +213,7 @@ def main():
         compositor.ok("spawn_client %s --size 200x150 --color ff0000" % CLIENT)
         compositor.ok("wait_mapped 1")
         compositor.ok("workspace 2")
+        wake(compositor)
         time.sleep(2 * DPMS_MS / 1000.0)
         if dpms(compositor, output) != "on":
             raise fx.ScenarioError("the screens went dark under an `always`"
@@ -221,7 +233,10 @@ def main():
         compositor.ok("spawn_client %s --size 200x150 --color 00ff00 "
                       "--title second" % CLIENT)
         compositor.ok("wait_mapped 2")
-        # The new window has the focus, so the rule holds
+        # The new window has the focus, so the rule holds; the press on the
+        # background wakes the screens if startup already went dark and
+        # starts the quiet period over
+        wake(compositor)
         time.sleep(2 * DPMS_MS / 1000.0)
         if dpms(compositor, output) != "on":
             raise fx.ScenarioError("the screens went dark under a `focus` rule"
