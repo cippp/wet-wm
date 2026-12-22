@@ -83,6 +83,24 @@ def paste(compositor, directory, count):
     return text
 
 
+def copy(compositor, text):
+    """Asks the client to copy, once it has a serial from the key. The
+    compositor's commit wait can answer on an earlier commit the client had in
+    flight, so the control command can reach the client before the key event
+    does; the client's refusal names that and the command is asked again."""
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            compositor.client_command("copy %s" % text)
+            return
+        except fx.ScenarioError as error:
+            if "has had no input event to take a serial from" not in str(error):
+                raise
+            if time.monotonic() > deadline:
+                raise
+        time.sleep(0.01)
+
+
 def main():
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
@@ -103,7 +121,7 @@ def main():
         compositor.ok("focus 1")
 
         compositor.ok("key_send %d commit" % KEYCODE)
-        compositor.client_command("copy hello from the keyboard")
+        copy(compositor, "hello from the keyboard")
         first = paste(compositor, directory, 1)
         if first != "hello from the keyboard":
             raise fx.ScenarioError("the paste read %r, not the text the client "
@@ -111,7 +129,7 @@ def main():
 
         # A second key, and a second copy: the seat keeps one source
         compositor.ok("key_send %d commit" % KEYCODE)
-        compositor.client_command("copy second text")
+        copy(compositor, "second text")
         second = paste(compositor, directory, 2)
         if second != "second text":
             raise fx.ScenarioError("a second copy did not replace the first: "
