@@ -603,6 +603,12 @@ static const struct key keys[] = {
 			offsetof(struct config, filter_unfocused), 0, 0, 4, 0, 0,
 			"filter_unfocused = <saturation 0..4> <brightness 0..4> <contrast 0..4>",
 			false, true },
+	// Invert every window's colours (0 off, the default): the filter's contrast
+	// is reflected around the middle grey, so the wallpaper, bars and menus keep
+	// their colours and each window's own pixels are inverted. A rule's
+	// `invert 0|1` overrides this for one window.
+	{ "invert", KEY_BOOL, offsetof(struct config, invert), 0, 0, 1, 0, 0,
+			"invert = <0|1>", false, true },
 	// No gradient until the file asks for one; the stops under it are the two
 	// colours the border already has, so a file that only says `gradient = 45`
 	// gets the focus colour running into the resting one
@@ -688,7 +694,7 @@ static const struct key keys[] = {
 			"[workspace <n>] [titlebar <none|float|all>] [tiled_first] "
 			"[inhibit_idle <visible|focus|always>] [follow] [exact] "
 			"[size <WxH>] [pos <x> <y>|center] [blur <0|1>] "
-			"[shadow <0|1>] [opacity <0..100>] [sticky] "
+			"[shadow <0|1>] [opacity <0..100>] [invert <0|1>] [sticky] "
 			"[maximize|fullscreen]",
 			false, true },
 };
@@ -2576,6 +2582,7 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			.blur = -1,
 			.shadow = -1,
 			.opacity = -1,
+			.invert = -1,
 			.state = RULE_STATE_NONE,
 			.inhibit = RULE_INHIBIT_NONE,
 		};
@@ -2656,6 +2663,9 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			} else if (strcmp(tokens[i], "opacity") == 0
 					&& i + 1 < count) {
 				good = parse_int(tokens[++i], 0, 100, &rule.opacity);
+			} else if (strcmp(tokens[i], "invert") == 0
+					&& i + 1 < count) {
+				good = parse_int(tokens[++i], 0, 1, &rule.invert);
 			} else if (strcmp(tokens[i], "sticky") == 0) {
 				rule.sticky = true;
 			} else if (strcmp(tokens[i], "maximize") == 0) {
@@ -3433,6 +3443,9 @@ void config_dump(const struct config *config,
 				}
 				if (rule->opacity >= 0) {
 					fprintf(out, " opacity %d", rule->opacity);
+				}
+				if (rule->invert >= 0) {
+					fprintf(out, " invert %d", rule->invert);
 				}
 				if (rule->sticky) {
 					fprintf(out, " sticky");

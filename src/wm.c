@@ -1575,6 +1575,7 @@ void rules_apply(struct wm *wm, struct client *client) {
 	int blur = -1;
 	int shadow = -1;
 	int opacity = -1;
+	int invert = -1;
 	int width = 0;
 	int height = 0;
 	int pos_x = 0;
@@ -1620,6 +1621,9 @@ void rules_apply(struct wm *wm, struct client *client) {
 		}
 		if (rule->opacity >= 0) {
 			opacity = rule->opacity;
+		}
+		if (rule->invert >= 0) {
+			invert = rule->invert;
 		}
 		if (rule->width > 0 && rule->height > 0) {
 			width = rule->width;
@@ -1677,6 +1681,10 @@ void rules_apply(struct wm *wm, struct client *client) {
 		client->rule_opacity = opacity;
 		effects_changed = true;
 		opacity_changed = true;
+	}
+	if (invert >= 0 && invert != client->rule_invert) {
+		client->rule_invert = invert;
+		effects_changed = true;
 	}
 	if (width > 0 && height > 0) {
 		client->rule_float_width = width;

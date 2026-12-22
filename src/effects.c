@@ -111,6 +111,14 @@ void client_filter_apply(struct client *client) {
 	struct wm *wm = client->wm;
 	struct fx_color_filter filter = client->id == wm->focused
 		? FX_COLOR_FILTER_NONE : wm->filter_unfocused;
+	bool invert = client->rule_invert >= 0
+		? client->rule_invert != 0 : wm->invert;
+	if (invert) {
+		// The same filter with the contrast reflected around the middle grey:
+		// a contrast of -c maps `(rgb - 0.5) * c + 0.5` to `1 - colour`, after
+		// the filter's own contrast and before brightness and saturation
+		filter.contrast = -filter.contrast;
+	}
 	wlr_scene_node_for_each_buffer(&client->scene_tree->node, set_color_filter,
 		&filter);
 }

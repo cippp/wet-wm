@@ -458,6 +458,8 @@ struct rule {
 	int blur;
 	int shadow;
 	int opacity;
+	// 0/1 overrides the file's `invert`; -1 inherits it
+	int invert;
 	// `sticky` pins the window to the infobar like the bar's pin button
 	bool sticky;
 	enum rule_state state;
@@ -760,6 +762,9 @@ struct config {
 	// The colour of a window without the focus: saturation, brightness and
 	// contrast, all 1 (the default) for the window the scene draws anyway
 	struct fx_color_filter filter_unfocused;
+	// Invert every window's colours (0 off, the default) unless a rule says
+	// otherwise for one window
+	bool invert;
 	// How far a dragged window trails behind its box, in px: the amplitude of
 	// the warp. 0 (the default) is the effect off — no model is made and the
 	// window is drawn as the box it has always been

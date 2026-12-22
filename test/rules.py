@@ -861,6 +861,40 @@ rule = noblur * float blur 0
                "`blur 0` left the blurred average under the window: %r"
                % (sharp,))
 
+    # Per-window invert and the global `invert`: a red window becomes cyan,
+    # and an `invert 0` rule keeps a window red under the global switch
+    def invert_pixel(config):
+        os.environ["WET_CONFIG"] = write_config(directory, config)
+        with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+            compositor.ok("settle")
+            compositor.spawn_client(
+                "%s --size 300x200 --color ff0000 --app-id invapp --title I"
+                % CLIENT)
+            compositor.ok("wait_mapped 1")
+            compositor.ok("settle")
+            return pixel(compositor.dump(), 150, 100)
+
+    base_config = """\
+layout = float
+placement = center
+border = 0
+gaps = 0
+out_gaps = 0
+titlebar = none
+radius = 0
+background = #101010
+"""
+    got = invert_pixel(base_config + "rule = invapp * float invert 1\n")
+    expect(got == (0, 255, 255),
+           "`invert 1` did not turn red into cyan: %r" % (got,))
+    got = invert_pixel(base_config + "invert = 1\n")
+    expect(got == (0, 255, 255),
+           "global invert did not turn red into cyan: %r" % (got,))
+    got = invert_pixel(base_config +
+                       "invert = 1\nrule = invapp * float invert 0\n")
+    expect(got == (255, 0, 0),
+           "`invert 0` did not keep the window red: %r" % (got,))
+
     print("rules: one-shot and follow, exact, geometry, effects, sticky and "
           "state decide a window; the last matching rule wins and `tiled_first` "
           "floats the windows after the first")

@@ -384,6 +384,13 @@ radius = 6
 # black card behind it — and `1 0.7 1` is the same window dimmed.
 # filter_unfocused = 0 1 1
 
+# Invert every window's colours: 0 (the default) is off, 1 turns each window's
+# pixels into their negative (contrast -1 around the middle grey). The wallpaper,
+# the bars and the menus keep their colours; a rule's `invert 0|1` overrides this
+# for one window, so `invert = 1` plus `rule = xterm * invert 0` leaves the
+# terminal un-inverted.
+# invert = 0
+
 # The shadow's sigma, and 0 for none: with the border, what makes a floating
 # window look above the tiled ones.
 shadow = 12
@@ -1006,6 +1013,7 @@ shot_dir = ~/Pictures
 # rule = pavucontrol * float center size 480x320
 # rule = mpv * blur 0 shadow 0
 # rule = xterm * opacity 80
+# rule = xterm * invert 1
 
 ## Programs at startup
 

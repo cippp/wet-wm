@@ -353,6 +353,7 @@ struct client {
 	int rule_opacity;
 	int rule_blur;
 	int rule_shadow;
+	int rule_invert;
 	int rule_float_width;
 	int rule_float_height;
 	int rule_float_x;
@@ -1585,6 +1586,9 @@ struct wm {
 	// focused window is always given the identity — this is a filter for the
 	// ones the keys are not going into
 	struct fx_color_filter filter_unfocused;
+	// Invert every window's colours (0 off, the default) unless a rule says
+	// otherwise for one window
+	bool invert;
 
 	// The backdrop under everything: solid green unless a scenario asks for the
 	// checker, which is what gives a blur something to actually blur. Set to

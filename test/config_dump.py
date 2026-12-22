@@ -26,11 +26,11 @@ EXE = os.path.abspath(sys.argv[1])
 
 ENTRIES = ("gaps=8;WM[snap]=4;layout 2=monocle;workspace 3=web;mod=alt;"
            "bind[Super+Return]=spawn foot;blur=2 6;"
-           "background=contain ~/pictures/wall.jpg;exec=foot;"
+           "background=contain ~/pictures/wall.jpg;exec=foot;invert=1;"
            "rule=firefox \"Private Browsing\" float workspace 3;"
            "rule=firefox * titlebar none tiled_first;"
            "rule=mpv * float follow exact size 320x180 pos 10 20 blur 0 "
-           "shadow 0 opacity 80 sticky maximize;"
+           "shadow 0 opacity 80 invert 1 sticky maximize;"
            "rule=centerapp * center fullscreen")
 
 WANT = [
@@ -43,10 +43,11 @@ WANT = [
     "blur = 2 6",
     "background = contain ~/pictures/wall.jpg",
     "exec = foot",
+    "invert = 1",
     "rule = firefox \"Private Browsing\" float workspace 3",
     "rule = firefox \"*\" titlebar none tiled_first",
     "rule = mpv \"*\" float follow exact size 320x180 pos 10 20 blur 0 "
-    "shadow 0 opacity 80 sticky maximize",
+    "shadow 0 opacity 80 invert 1 sticky maximize",
     "rule = centerapp \"*\" center fullscreen",
 ]
 

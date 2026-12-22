@@ -268,6 +268,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->corner_radii = config->corner_radii;
 	wm->vignette = config->vignette;
 	wm->filter_unfocused = config->filter_unfocused;
+	wm->invert = config->invert;
 	// Each animation at its own duration: the line the file wrote for it, or the
 	// `animations` the others share. A renderer with no animation pass draws the
 	// built-in fades only on Vulkan; a config that asks for one where there is
