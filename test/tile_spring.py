@@ -11,6 +11,8 @@ it — one `animation_clock` step of 16 ms is one frame of the arc:
   the rest of the screen — the springs settle on the box they were given, to
   the pixel, with nothing drawn past it (no residue where the overshoot
   reached);
+* with `animations = 0` and `animations[slide] = 0` the arc still runs: the
+  spring's feel is its own, not the animation's duration;
 * with `tile_spring = 0` the same toggle is the eased slide of slide.py:
   half way the window is where the eased curve puts it, so the option is the
   only difference.
@@ -59,6 +61,8 @@ tile_spring = 1
 """
 
 CONFIG_EASED = CONFIG.replace("tile_spring = 1", "tile_spring = 0")
+CONFIG_NO_ANIM = CONFIG.replace("animations = 200",
+                                "animations = 0\nanimations[slide] = 0")
 
 CONFIG_BLUR = """\
 layout = tile
@@ -255,6 +259,51 @@ def main():
                                    "float's box: left %d, the box's %d"
                                    % (blue_left_edge(frame), final_left))
 
+
+        # `tile_spring = 1` with every animation off (`animations = 0` and
+        # `animations[slide] = 0`): the spring's feel is its own, so the arc
+        # still runs when the fades and the eased slide are off. The window
+        # is on the float box after the retarget; it goes back to the tile
+        # and out again, and the out arc has the overshoot the spring has
+        with open(path, "w") as file:
+            file.write(CONFIG_NO_ANIM)
+        compositor.ok("reload")
+        compositor.ok("animation_clock %d" % 25000)
+        compositor.ok("key f")
+        for k in range(1, 60):
+            compositor.ok("animation_clock %d" % (25000 + k * STEP))
+            compositor.dump("-")
+            if not sliding(compositor):
+                break
+        if sliding(compositor):
+            raise fx.ScenarioError("the arc back to the tile has not ended: "
+                                   "%r" % (sliding(compositor),))
+        base = 25000 + k * STEP
+        compositor.ok("key f")
+        lefts = []
+        for k in range(1, 60):
+            compositor.ok("animation_clock %d" % (base + k * STEP))
+            compositor.dump("-")
+            frame = compositor.dump("-")
+            lefts.append(blue_left_edge(frame))
+            if not sliding(compositor):
+                break
+        if not sliding(compositor) and len(lefts) < 2:
+            raise fx.ScenarioError(
+                "the arc does not run with animations = 0: no arc")
+        if sliding(compositor):
+            raise fx.ScenarioError("the arc with animations = 0 has not "
+                                   "ended: %r" % (sliding(compositor),))
+        if max(lefts) - final_left < 2:
+            raise fx.ScenarioError(
+                "the arc with animations = 0 does not overshoot: max left "
+                "%d, final %d" % (max(lefts), final_left))
+        frame = compositor.dump("-")
+        if blue_left_edge(frame) != final_left:
+            raise fx.ScenarioError(
+                "the arc with animations = 0 does not end on the float's "
+                "box: left %d, the box's %d"
+                % (blue_left_edge(frame), final_left))
 
         # `tile_spring = 0`: the same toggle is the eased slide, whose half
         # way is where the eased curve puts the window. The master is on the

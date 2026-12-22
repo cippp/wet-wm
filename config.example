@@ -530,7 +530,8 @@ workspace_transition = slide
 # The tile changes can move on a spring instead of the eased clock: an arc
 # with its own feel, a few pixels of overshoot, settled on the box it was
 # given to the pixel. The animation's duration does not enter it — the feel
-# is the spring's (wlr_fx_spring's defaults) — and 0, the default, is the
+# is the spring's (wlr_fx_spring's defaults), and it still runs when
+# `animations` or `animations[slide]` is 0 — and 0, the default, is the
 # slide of always.
 tile_spring = 0
 

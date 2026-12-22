@@ -132,7 +132,10 @@ static void animation_apply(struct client *client, struct wlr_box box) {
 static void animation_start(struct client *client, struct wlr_box from,
 		struct wlr_box to, int duration) {
 	struct wm *wm = client->wm;
-	if (duration <= 0 || !wm->animation_supported
+	// The spring does not take its length from `animations`: tile_spring = 1
+	// is the arc even when animations[slide] = 0 turned the eased slide off
+	const bool spring = wm->tile_spring;
+	if ((duration <= 0 && !spring) || !wm->animation_supported
 			|| client->group == NULL || !client->mapped) {
 		return;
 	}
@@ -160,7 +163,7 @@ static void animation_start(struct client *client, struct wlr_box from,
 	// own is "already running": an eased slide that is switched to springs
 	// starts where it is drawn.
 	const bool spring_was = client->anim.running && client->anim.spring;
-	client->anim.spring = wm->tile_spring;
+	client->anim.spring = spring;
 	if (client->anim.spring) {
 		double values[4] = { from.x, from.y, from.width, from.height };
 		double targets[4] = { to.x, to.y, to.width, to.height };
