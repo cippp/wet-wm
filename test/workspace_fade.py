@@ -80,7 +80,12 @@ def columns(compositor):
 
 def check_columns(compositor, want, what):
     got = sorted(columns(compositor))
-    if got != sorted(want):
+    want = sorted(want)
+    # The same 8-level tolerance `check_pixel()` has: half of 255 is 127 or
+    # 128 depending on the GPU's rounding (NV118 gives 127 on the MX130)
+    if len(got) != len(want) or any(
+            any(abs(a - b) > 8 for a, b in zip(g, w))
+            for g, w in zip(got, want)):
         raise fx.ScenarioError("%s: the two columns are %r, not %r"
                                % (what, got, want))
 
