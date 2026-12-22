@@ -756,6 +756,9 @@ struct config {
 	bool drag_opaque;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
+	// Windows that map in the first moments of the session do not fade in
+	// (`startup_inhibit = <ms>`); 0 is no inhibit, 400 the default
+	int startup_inhibit;
 	// The tile changes move on a spring (`tile_spring = 1`) instead of the
 	// eased clock; 0, the default, is the slide of always
 	bool tile_spring;

@@ -577,10 +577,19 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		client->wm->arranging_client = 0;
 	}
 	client_apply_effects(client);
-	// A new window fades in, if the compositor was asked to animate them
+	// A new window fades in, if the compositor was asked to animate them —
+	// unless the session is still in its first moments and `startup_inhibit`
+	// says the login batch appears at once. A pinned test clock can be behind
+	// the startup stamp, and that is not a session that has just started
 	int open_ms = client->wm->animation_ms[ANIMATION_OPEN];
 	if (open_ms > 0 && client->wm->animation_supported) {
-		client_start_animation(client->wm, client, false, open_ms);
+		const int64_t now = animation_now(client->wm);
+		const bool starting = client->wm->startup_inhibit > 0
+			&& now >= client->wm->startup_ms
+			&& now - client->wm->startup_ms < client->wm->startup_inhibit;
+		if (!starting) {
+			client_start_animation(client->wm, client, false, open_ms);
+		}
 	}
 	// A new window takes the focus, and a scenario says otherwise with `focus` —
 	// unless a rule put it on another workspace, where nothing of it is on screen

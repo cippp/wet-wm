@@ -662,6 +662,11 @@ static const struct key keys[] = {
 	{ "animations", KEY_ANIMATIONS, offsetof(struct config, animations_ms), 0, 0,
 			10000, 0, 0, "animations = <ms 0..10000>, or animations[<open|close|"
 			"slide|minimize|focus|bar>] = <ms>", true, true },
+	// The first moments of the session: the windows that map before this many
+	// milliseconds have passed appear at once, so the batch a session starts
+	// does not fade in each one over the whole screen; 0 is no inhibit
+	{ "startup_inhibit", KEY_INT, offsetof(struct config, startup_inhibit), 0, 0,
+			5000, 400, 0, "startup_inhibit = <ms 0..5000>", false, true },
 	{ "exec", KEY_EXEC, 0, 0, 0, 0, 0, 0,
 			"exec = <command of at most 127 characters>", false, true },
 	// The session's own clock: a command after N ms without a keystroke or a

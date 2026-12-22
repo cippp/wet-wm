@@ -552,6 +552,12 @@ tile_spring = 0
 # animations[bar] = 120
 # animations[snap] = 300
 
+# Windows that map in the first moments of the session appear at once instead
+# of fading in, so the batch a session starts does not animate the whole
+# screen at login. `startup_inhibit` is how many milliseconds that lasts; 0
+# turns it off, 400 is the default and 5000 the most it can be.
+startup_inhibit = 400
+
 ## The launcher bar
 
 # The launcher bar: a strip at one edge of the screen with an icon per name, and

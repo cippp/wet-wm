@@ -276,6 +276,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->focus_transition = config->focus_transition;
 	wm->workspace_transition = config->workspace_transition;
 	wm->tile_spring = config->tile_spring;
+	wm->startup_inhibit = config->startup_inhibit;
 	bool animated = false;
 	for (int kind = 0; kind < ANIMATION_COUNT; kind++) {
 		wm->animation_ms[kind] = config->animation_set[kind]

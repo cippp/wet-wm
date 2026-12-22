@@ -273,6 +273,9 @@ int main(int argc, char **argv) {
 	// of a jump to a workspace nobody has seen
 	wm.workspace = 1;
 	wm.previous_workspace = 1;
+	// The session's own start, in the animations' clock: `startup_inhibit`
+	// measures from here, and it is taken before anything pins the clock
+	wm.startup_ms = animation_now(&wm);
 
 	wm.display = wl_display_create();
 	if (wm.display == NULL) {

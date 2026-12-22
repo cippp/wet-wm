@@ -1294,6 +1294,11 @@ struct wm {
 	// The tile changes move on a spring (wlr_fx_spring) instead of the eased
 	// clock when this is on; 0, the default, is the slide of always
 	bool tile_spring;
+	// Windows that map while the session is younger than this many ms appear
+	// at once instead of fading in; `startup_ms` is the clock at startup (in
+	// `animation_now()`'s domain, which a pinned test clock can move)
+	int startup_inhibit;
+	int64_t startup_ms;
 	// The workspace switch fade, when `workspace_transition = fade`: one clock
 	// for the two halves, and whether the arriving half has been shown yet
 	bool workspace_fade_running;
