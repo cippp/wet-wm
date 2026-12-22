@@ -90,10 +90,18 @@ def main():
         check(frame, WIDTH // 2, HEIGHT // 2, RED,
               "a window mapped during the inhibit appears at once")
 
-        # Past the inhibit window: pin the clock beyond the startup stamp and
-        # the next window fades in on the pinned clock
+        # Past the inhibit window: pin the clock beyond the startup stamp.
+        # The first window closes on that clock (the close fade runs its
+        # duration), and the next window, alone on the screen, fades in on the
+        # pinned clock
         beyond = int(time.monotonic() * 1000) + INHIBIT * 2
         compositor.ok("animation_clock %d" % beyond)
+        compositor.ok("signal_client 1 TERM")
+        compositor.ok("settle")
+        compositor.ok("animation_clock %d" % (beyond + DURATION))
+        compositor.ok("settle")
+        start = beyond + DURATION * 2
+        compositor.ok("animation_clock %d" % start)
         compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
                       % (CLIENT, WIN_W, WIN_H))
         compositor.ok("wait_mapped 2")
@@ -101,11 +109,11 @@ def main():
         frame = compositor.dump("-")
         check(frame, MASTER_W // 2, HEIGHT // 2, GREEN,
               "after the inhibit the window fades in from nothing")
-        compositor.ok("animation_clock %d" % (beyond + DURATION // 2))
+        compositor.ok("animation_clock %d" % (start + DURATION // 2))
         frame = compositor.dump("-")
         check(frame, MASTER_W // 2, HEIGHT // 2, HALF_BLUE,
               "the open fade half way")
-        compositor.ok("animation_clock %d" % (beyond + DURATION))
+        compositor.ok("animation_clock %d" % (start + DURATION))
         frame = compositor.dump("-")
         check(frame, MASTER_W // 2, HEIGHT // 2, BLUE,
               "the open fade over")
