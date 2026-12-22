@@ -333,6 +333,10 @@ struct client {
 	// When that wait ends on its own, on the monotonic clock: a client that
 	// never says what it is called has to reach the layout anyway
 	int64_t rules_wait_until;
+	// When the one-shot rules still waiting for the other half of the name
+	// (an xdg client may send its title before its app_id) stop waiting and
+	// settle: the same clock as the title wait, 0 when settled
+	int64_t rules_pending_until;
 	// The size the client gave itself when it mapped, before the layout
 	// configured it: the tiled place takes it away, and a rule that only arrives
 	// with the title gives it back when it floats the window
@@ -341,6 +345,21 @@ struct client {
 	// decoration of the window, and a browser's own windows may want different
 	// answers from the one global setting
 	int titlebar_rule;
+	// The rules' per-window values: effects overrides (-1 inherits the file's
+	// opacity/blur/shadow), the initial float size and place (0/NONE is the
+	// file's `placement`), and the sticky state and window state a rule asks
+	// for. They stay on the window after the rule's one-shot decision; only a
+	// `follow` rule writes them again when the title changes.
+	int rule_opacity;
+	int rule_blur;
+	int rule_shadow;
+	int rule_float_width;
+	int rule_float_height;
+	int rule_float_x;
+	int rule_float_y;
+	enum rule_pos rule_float_pos;
+	bool rule_sticky;
+	enum window_state rule_state;
 	// Maximized or fullscreen, asked by the user (Super+Shift+m / +f) or by the
 	// client (xdg_toplevel.set_maximized / set_fullscreen). `restore` is the box
 	// that goes with `previous_state`: the geometry to put back on the way out
@@ -2304,9 +2323,13 @@ struct wlr_scene_tree *lock_tree(struct wm *wm);
 void lock_output_resized(struct wm *wm, struct output *output);
 void workspace_switch(struct wm *wm, int index);
 void workspace_move(struct wm *wm, struct client *client, int index);
-// The config's rules, applied to a window: at map, and once more if the title
-// that makes a rule match arrives after it
+// The config's rules, applied to a window: at map, and again on title/app_id
+// changes. Before the one-shot decision settles all matching rules apply; after
+// that only the rules marked `follow` do.
 void rules_apply(struct wm *wm, struct client *client);
+// Whether a window's app_id/title match a rule, honouring `exact` and `*`
+bool rule_matches(const struct rule *rule, const char *app_id,
+		const char *title);
 // Whether a rule that names this window's app_id is waiting for a title it has
 // not given: such a window is placed as a float and kept out of the layout
 bool rules_await_title(struct wm *wm, struct client *client);
@@ -2314,6 +2337,9 @@ bool rules_await_title(struct wm *wm, struct client *client);
 // title, by the timer, or by nothing arriving at all (rules_wait_end())
 void rules_wait_start(struct wm *wm, struct client *client);
 void rules_wait_end(struct wm *wm, struct client *client);
+// Arms the 500 ms settle deadline for the one-shot rules of a window that has
+// not given both its app_id and its title yet
+void rules_settle_start(struct wm *wm, struct client *client);
 /* The settings of the workspace on screen, which are the ones the layout and the
  * layout keys read; `wm->workspace` is 1-based */
 struct workspace *current_workspace(struct wm *wm);

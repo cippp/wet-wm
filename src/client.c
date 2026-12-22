@@ -387,16 +387,14 @@ void handle_client_unmap(struct wl_listener *listener, void *data) {
 
 /* The window's name, which may arrive after it is on screen: a rule that matches
  * on a title cannot be applied to a window that has not said what it is called
- * yet. `rules_apply()` is asked again only while `rules_pending` is set, and it
- * is the app_id and the title together that clear it, so the rename a browser
- * does on every page is not a reason to move a window the person moved. */
+ * yet. `rules_apply()` applies all rules while `rules_pending` is set and only
+ * the `follow` rules once the one-shot decision is settled, so the rename a
+ * browser does on every page only reaches a rule that asked to follow it. */
 static void handle_client_set_title(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, set_title);
-	if (client->rules_pending) {
-		// The title that clears the wait ends it inside rules_apply(), once the
-		// rules have said what it means
-		rules_apply(client->wm, client);
-	}
+	// The title that clears the wait ends it inside rules_apply(), once the
+	// rules have said what it means
+	rules_apply(client->wm, client);
 	// A bar's entry says the window's name, on every page the browser goes to
 	foreign_toplevel_update(client);
 	// ...and so does the infobar's cell, for a window waiting to be let in
@@ -410,9 +408,7 @@ static void handle_client_set_title(struct wl_listener *listener, void *data) {
 
 static void handle_client_set_app_id(struct wl_listener *listener, void *data) {
 	struct client *client = wl_container_of(listener, client, set_app_id);
-	if (client->rules_pending) {
-		rules_apply(client->wm, client);
-	}
+	rules_apply(client->wm, client);
 	foreign_toplevel_update(client);
 	client_titlebar_update(client);
 }
@@ -514,12 +510,25 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		.height = mapped_surface->current.height,
 	};
 	client->mapped = true;
+	if (client->rules_pending
+			&& client_app_id(client)[0] != '\0'
+			&& client_title(client)[0] != '\0') {
+		// Both halves of the name were there when the window mapped: the
+		// one-shot decision is made here, after the workspace it maps on is
+		// known, and later renames only reach the `follow` rules
+		client->rules_pending = false;
+		client->rules_pending_until = 0;
+	}
+	if (client->rule_sticky && !client->sticky) {
+		client_set_sticky(client->wm, client, true);
+	}
 	// A window whose rules ask about a title it has not given yet is not in the
 	// layout: it is drawn where a float would be, and the layout takes it when
 	// the rules can answer. Taking it in here and out again when the title names
 	// the rule is the flick — two boxes a frame apart, with the wallpaper
 	// showing between them (see rules_await_title())
-	if (!client->floating && rules_await_title(client->wm, client)) {
+	bool await_title = rules_await_title(client->wm, client);
+	if (!client->floating && await_title) {
 		client->rules_wait = true;
 		rules_wait_start(client->wm, client);
 		float_box_apply(client->wm, client);
@@ -530,6 +539,11 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		// later leaves it there instead of placing the frame again around a
 		// titlebar that has appeared in the meantime
 		float_box_remember(client);
+	}
+	if (client->rules_pending) {
+		// A client may send its title before its app_id; the rules settle once
+		// both halves are here, or at this deadline when one never arrives
+		rules_settle_start(client->wm, client);
 	}
 	// A window a bar can see, from the moment it is on screen
 	foreign_toplevel_add(client);
@@ -556,7 +570,11 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		// leaves a window a state owns alone)
 		if (client->state != WINDOW_NORMAL) {
 			client_apply_state(client->wm, client);
-		} else if (client->wm->wm_mode
+		} else if (client->rule_state != WINDOW_NORMAL) {
+			client_set_state(client->wm, client, client->rule_state);
+		} else if ((client->wm->wm_mode
+				|| client->rule_float_pos != RULE_POS_NONE
+				|| client->rule_float_width > 0)
 				&& (client->floating
 				|| current_workspace(client->wm)->layout == LAYOUT_FLOAT)) {
 			// Only a float is given a box here: a tiled window's is the
@@ -771,6 +789,10 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 		// without changing the box: the first buffer arrives, a subsurface
 		// appears, the client moves its window inside its surface
 		client_apply_corner_radii(client);
+		// The scene surface writes its own opacity on every commit (1.0 for a
+		// surface that did not ask for less); the window's strength has to be
+		// written again or a rule's opacity would vanish on the next frame
+		client_opacity_apply(client);
 	}
 	// A carded window that draws again has a new picture, so the card follows
 	// it: an overview shows what the window draws, not the frame it had when
@@ -1117,6 +1139,10 @@ void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	client->titlebar_hover = -1;
 	// The file's `titlebar`, until a rule says otherwise for this window
 	client->titlebar_rule = -1;
+	// The file's opacity/blur/shadow, until a rule says otherwise: -1 inherits
+	client->rule_opacity = -1;
+	client->rule_blur = -1;
+	client->rule_shadow = -1;
 	// Opaque, or quiet at once when the session is already in the theater mode
 	client->opacity = client_opacity_target(client);
 	if (toplevel->base->surface->resource != NULL) {
@@ -1434,6 +1460,9 @@ static void x11_client_create(struct wm *wm, struct wlr_xwayland_surface *xs) {
 	client->x11 = xs;
 	client->titlebar_hover = -1;
 	client->titlebar_rule = -1;
+	client->rule_opacity = -1;
+	client->rule_blur = -1;
+	client->rule_shadow = -1;
 	client->opacity = client_opacity_target(client);
 	// The window's own process, from _NET_WM_PID: the Wayland client behind an
 	// X11 surface is Xwayland, so the surface's credentials name one process for

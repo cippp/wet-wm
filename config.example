@@ -926,19 +926,40 @@ shot_dir = ~/Pictures
 
 # What a window gets, by what it says about itself: `rule = <app_id> "<title>"`
 # and then the actions, `float` or `tile`, `workspace <1..9>`, `titlebar
-# <none|float|all>` and `tiled_first`. Both halves of the match are substrings,
-# and `*` is "anything" in either place — the title is what tells Firefox's
-# windows apart, since all of them say `firefox` as their app_id. A substring is
-# the whole of the match: `/wlroots|feh|gimp/` is one app_id that no window has,
-# and a line written as a pattern says so in the log and matches nothing (one
-# line per program instead: `rule = wlroots * float`). A rule that
-# says nothing about floating or the workspace leaves that alone, the rules
-# apply in this order, and the last one that speaks wins (a window is on exactly
-# one workspace here, so there is nothing to add up). `float` keeps the size the
-# client gave itself, out of the layout; a window with no matching rule is tiled
-# on the workspace it was started on.
+# <none|float|all>`, `tiled_first`, `inhibit_idle <visible|focus|always>`,
+# `follow`, `exact`, `size <WxH>`, `pos <x> <y>` or `center`, `blur <0|1>`,
+# `shadow <0|1>`, `opacity <0..100>`, `sticky`, `maximize` or `fullscreen`.
+# Both halves of the match are substrings, and `*` is "anything" in either
+# place — the title is what tells Firefox's windows apart, since all of them
+# say `firefox` as their app_id. A substring is the whole of the match:
+# `/wlroots|feh|gimp/` is one app_id that no window has, and a line written as
+# a pattern says so in the log and matches nothing (one line per program
+# instead: `rule = wlroots * float`). `exact` changes the non-`*` halves to a
+# whole-string comparison: `rule = firefox * exact` does not match
+# `firefox-esr`.
 #
-
+# A rule is one-shot by default: the whole line is decided when the window maps
+# and its app_id/title are known (a title rule waits for the first title, up to
+# half a second), and a later rename does not apply it again. That way an
+# app_id-only `float` stays tiled after the person tiles it, and a browser
+# changing its title on every page does not drag the window back. `follow`
+# asks for one rule to run again on every title/app_id change; it applies when
+# it matches and does not undo its value when the title stops matching.
+# `rule = firefox "Picture-in-Picture" float follow` is the case it is for.
+#
+# A rule that says nothing about a field leaves that field alone, the rules
+# apply in the order of the file, and the last one that speaks wins (a window is
+# on exactly one workspace here, so there is nothing to add up). `float` keeps
+# the size the client gave itself, out of the layout; a window with no matching
+# rule is tiled on the workspace it was started on.
+#
+# `size` and `pos`/`center` are the float's first box: `size <WxH>` asks for
+# that size, `pos <x> <y>` places it from the usable area's top-left corner,
+# and `center` puts it in the middle. `pos` and `center` are exclusive. The
+# box is clamped inside the output, like the file's `placement`; a tiled window
+# that a rule sizes gets that box the first time it leaves the layout. Without
+# one of them the file's `placement` is the answer.
+#
 # `titlebar` is this window's answer instead of the file's: `none` takes the
 # bar away, `all` gives one to a tiled window too, `float` is a bar only on a
 # window that is out of the layout.
@@ -948,6 +969,18 @@ shot_dir = ~/Pictures
 # window that matches takes the layout and every later one floats, and the place
 # comes free again when that window closes. It is a float answer of its own, so
 # it cannot share a line with `float` or `tile`.
+#
+# `blur <0|1>`, `shadow <0|1>` and `opacity <0..100>` override the file's
+# effects for this window: `0` turns the effect off, `1` keeps it where the file
+# already enables it (a blur with `blur = 0 0` has nothing to draw, and a shadow
+# needs a nonzero `shadow`), and `opacity` is the window's own strength in
+# percent, independent of the global `opacity`. `follow` can apply an opacity
+# change on a rename; the other effects follow the same one-shot rule.
+#
+# `sticky` pins the window to the infobar like the bar's pin button (needs an
+# infobar). `maximize` and `fullscreen` start the window in that state; they
+# are exclusive like the window's own states. `fullscreen` fills the output,
+# `maximize` fills its usable area.
 #
 # `inhibit_idle <visible|focus|always>` is the app's answer to the session's
 # clock, for the client that asks for nothing: mpv under another window, a game,
@@ -968,6 +1001,11 @@ shot_dir = ~/Pictures
 # rule = mpv * float
 # rule = mpv * inhibit_idle visible
 # rule = spotify * inhibit_idle always
+# rule = firefox "Picture-in-Picture" float follow
+# rule = mpv * float size 640x360 pos 20 20
+# rule = pavucontrol * float center size 480x320
+# rule = mpv * blur 0 shadow 0
+# rule = xterm * opacity 80
 
 ## Programs at startup
 

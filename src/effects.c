@@ -38,6 +38,26 @@ static void set_opacity(struct wlr_scene_buffer *buffer, int sx, int sy,
 	wlr_scene_buffer_set_opacity(buffer, *(const float *)data);
 }
 
+/* Whether the window itself asks for blur or shadow: a rule's `blur 0` or
+ * `shadow 0` turns the effect off for this window even when the file has it on,
+ * and `1` can only keep what the file already enabled (the renderer has no blur
+ * data when `blur = 0 0`, and a shadow needs a sigma). */
+static bool client_blur_wanted(const struct client *client) {
+	const struct wm *wm = client->wm;
+	if (client->rule_blur == 0) {
+		return false;
+	}
+	return wm->blur_passes > 0 && wm->blur_radius > 0;
+}
+
+static bool client_shadow_wanted(const struct client *client) {
+	const struct wm *wm = client->wm;
+	if (client->rule_shadow == 0) {
+		return false;
+	}
+	return wm->shadow_sigma > 0.0f;
+}
+
 /* Whether this window is one of the quiet ones: a mode is on and it is not the
  * window in use. The two modes differ only in what is drawn under it — see
  * `client_opacity_target()` and the black card `client_apply_effects()` puts
@@ -64,6 +84,9 @@ float client_opacity_target(struct client *client) {
 			return (float)wm->theater_focus / 100.0f;
 		}
 		return (float)wm->opacity_unfocused / 100.0f;
+	}
+	if (client->rule_opacity >= 0) {
+			return (float)client->rule_opacity / 100.0f;
 	}
 	return (float)wm->opacity / 100.0f;
 }
@@ -827,7 +850,7 @@ void client_apply_effects(struct client *client) {
 
 	bool shadowed = wm->shadow_tiled || client_float_drawn(client);
 	if (client->state == WINDOW_NORMAL && decorated && shadowed
-			&& wm->shadow_sigma > 0.0f) {
+			&& client_shadow_wanted(client)) {
 		// The node is the window grown by one sigma on each side and moved in by
 		// one: the blur ramps down inside that ring, so the shadow is strongest
 		// at the window and gone at the node's edge. dwl places its shadow the
@@ -884,8 +907,7 @@ void client_apply_effects(struct client *client) {
 		}
 	}
 
-	if (client->state != WINDOW_FULLSCREEN && wm->blur_passes > 0
-			&& wm->blur_radius > 0) {
+	if (client->state != WINDOW_FULLSCREEN && client_blur_wanted(client)) {
 		// ext-background-effect-v1 is wlroots' job now: a surface with an effect
 		// object gets its blur node from the scene, the size and place of the
 		// region the client committed, and this compositor draws nothing for it
@@ -1048,13 +1070,13 @@ static struct frame_shape frame_shape_of(struct client *client) {
 		.title = client_titlebar(client),
 		.ring = border > 0 && !fx_corner_radii_is_empty(&radii),
 		.shadow = client->state == WINDOW_NORMAL && decorated && shadowed
-			&& wm->shadow_sigma > 0.0f,
+			&& client_shadow_wanted(client),
 		.glow = client->state == WINDOW_NORMAL && decorated && shadowed
 			&& client_glow_active(wm) && client_glow_range(wm) > 0,
 		// A surface with an effect object of its own gets its blur from the
 		// scene, and this compositor draws nothing for it (F3)
-		.blur = client->state != WINDOW_FULLSCREEN && wm->blur_passes > 0
-			&& wm->blur_radius > 0
+		.blur = client->state != WINDOW_FULLSCREEN
+			&& client_blur_wanted(client)
 			&& wlr_ext_background_effect_v1_get_surface_state(surface) == NULL,
 		.sigma = wm->shadow_sigma,
 		.glow_range = wm->glow_range,

@@ -686,7 +686,10 @@ static const struct key keys[] = {
 	{ "rule", KEY_RULE, 0, 0, 0, 0, 0, 0,
 			"rule = <app_id|*> \"<title|*>\" [float|tile] "
 			"[workspace <n>] [titlebar <none|float|all>] [tiled_first] "
-			"[inhibit_idle <visible|focus|always>]",
+			"[inhibit_idle <visible|focus|always>] [follow] [exact] "
+			"[size <WxH>] [pos <x> <y>|center] [blur <0|1>] "
+			"[shadow <0|1>] [opacity <0..100>] [sticky] "
+			"[maximize|fullscreen]",
 			false, true },
 };
 
@@ -2556,8 +2559,8 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		// one word (an app_id has no spaces), the title is quoted because a page
 		// title is a sentence, and `*` is "anything" in either place. The
 		// actions are words too, in the order a window goes through them
-		char *tokens[10];
-		int count = rule_split((char *)value, tokens, 10);
+		char *tokens[32];
+		int count = rule_split((char *)value, tokens, 32);
 		if (count < 2) {
 			break;
 		}
@@ -2569,6 +2572,11 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			.floating = -1,
 			.workspace = 0,
 			.titlebar = -1,
+			.pos = RULE_POS_NONE,
+			.blur = -1,
+			.shadow = -1,
+			.opacity = -1,
+			.state = RULE_STATE_NONE,
 			.inhibit = RULE_INHIBIT_NONE,
 		};
 		// A rule matches a substring, not a pattern: `/a|b/` is one app_id
@@ -2592,6 +2600,8 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			snprintf(rule.title, RULE_TITLE, "%s", tokens[1]);
 		}
 		bool good = true;
+		bool pos_given = false;
+		bool center_given = false;
 		for (int i = 2; good && i < count; i++) {
 			if (strcmp(tokens[i], "float") == 0) {
 				rule.floating = 1;
@@ -2608,6 +2618,56 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 				rule.titlebar = titlebar;
 			} else if (strcmp(tokens[i], "tiled_first") == 0) {
 				rule.tiled_first = true;
+			} else if (strcmp(tokens[i], "follow") == 0) {
+				rule.follow = true;
+			} else if (strcmp(tokens[i], "exact") == 0) {
+				rule.exact = true;
+			} else if (strcmp(tokens[i], "size") == 0
+					&& i + 1 < count) {
+				char *arg = tokens[++i];
+				char *x = strchr(arg, 'x');
+				int w, h;
+				if (x == NULL) {
+					good = false;
+					break;
+				}
+				*x = '\0';
+				good = parse_int(arg, 1, 16384, &w)
+					&& parse_int(x + 1, 1, 16384, &h);
+				if (good) {
+					rule.width = w;
+					rule.height = h;
+				}
+			} else if (strcmp(tokens[i], "pos") == 0
+					&& i + 2 < count) {
+				pos_given = true;
+				rule.pos = RULE_POS_ABSOLUTE;
+				good = parse_int(tokens[++i], 0, 100000, &rule.x)
+					&& parse_int(tokens[++i], 0, 100000, &rule.y);
+			} else if (strcmp(tokens[i], "center") == 0) {
+				center_given = true;
+				rule.pos = RULE_POS_CENTER;
+			} else if (strcmp(tokens[i], "blur") == 0
+					&& i + 1 < count) {
+				good = parse_int(tokens[++i], 0, 1, &rule.blur);
+			} else if (strcmp(tokens[i], "shadow") == 0
+					&& i + 1 < count) {
+				good = parse_int(tokens[++i], 0, 1, &rule.shadow);
+			} else if (strcmp(tokens[i], "opacity") == 0
+					&& i + 1 < count) {
+				good = parse_int(tokens[++i], 0, 100, &rule.opacity);
+			} else if (strcmp(tokens[i], "sticky") == 0) {
+				rule.sticky = true;
+			} else if (strcmp(tokens[i], "maximize") == 0) {
+				if (rule.state == RULE_STATE_FULLSCREEN) {
+					good = false;
+				}
+				rule.state = RULE_STATE_MAXIMIZE;
+			} else if (strcmp(tokens[i], "fullscreen") == 0) {
+				if (rule.state == RULE_STATE_MAXIMIZE) {
+					good = false;
+				}
+				rule.state = RULE_STATE_FULLSCREEN;
 			} else if (strcmp(tokens[i], "inhibit_idle") == 0
 					&& i + 1 < count) {
 				good = rule_inhibit_from_name(tokens[++i],
@@ -2619,6 +2679,9 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		// Two answers to the same question, and no order that would make one
 		// of them the sensible one: the file is refused and says so
 		if (good && rule.tiled_first && rule.floating >= 0) {
+			good = false;
+		}
+		if (good && pos_given && center_given) {
 			good = false;
 		}
 		if (!good) {
@@ -3346,6 +3409,38 @@ void config_dump(const struct config *config,
 				}
 				if (rule->tiled_first) {
 					fprintf(out, " tiled_first");
+				}
+				if (rule->follow) {
+					fprintf(out, " follow");
+				}
+				if (rule->exact) {
+					fprintf(out, " exact");
+				}
+				if (rule->width > 0 && rule->height > 0) {
+					fprintf(out, " size %dx%d", rule->width,
+							rule->height);
+				}
+				if (rule->pos == RULE_POS_ABSOLUTE) {
+					fprintf(out, " pos %d %d", rule->x, rule->y);
+				} else if (rule->pos == RULE_POS_CENTER) {
+					fprintf(out, " center");
+				}
+				if (rule->blur >= 0) {
+					fprintf(out, " blur %d", rule->blur);
+				}
+				if (rule->shadow >= 0) {
+					fprintf(out, " shadow %d", rule->shadow);
+				}
+				if (rule->opacity >= 0) {
+					fprintf(out, " opacity %d", rule->opacity);
+				}
+				if (rule->sticky) {
+					fprintf(out, " sticky");
+				}
+				if (rule->state == RULE_STATE_MAXIMIZE) {
+					fprintf(out, " maximize");
+				} else if (rule->state == RULE_STATE_FULLSCREEN) {
+					fprintf(out, " fullscreen");
 				}
 				if (rule->inhibit != RULE_INHIBIT_NONE) {
 					fprintf(out, " inhibit_idle %s",

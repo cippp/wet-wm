@@ -204,7 +204,7 @@ static void state_write(struct wm *wm) {
 		// or the window kept its own
 		struct wlr_box box = drawn_box(client);
 		text_add(&text, "client %d workspace %d output %s %s %s %s "
-			"geom %d,%d %dx%d wanted %dx%d app_id %s title %s\n",
+			"geom %d,%d %dx%d wanted %dx%d app_id %s title %s%s\n",
 			client->id, client->workspace, output,
 			// A window waiting for the title its rules ask about is drawn where
 			// a float goes, so it is a float in the state as well
@@ -214,7 +214,8 @@ static void state_write(struct wm *wm) {
 			box.x, box.y, box.width, box.height,
 			client->wanted.width, client->wanted.height,
 			app_id[0] != '\0' ? app_id : "-",
-			title[0] != '\0' ? title : "-");
+			title[0] != '\0' ? title : "-",
+			client->sticky ? " sticky" : "");
 	}
 
 	file_write(wm->state_path, &text);

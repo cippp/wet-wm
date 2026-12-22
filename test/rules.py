@@ -40,7 +40,16 @@ What this scenario asserts, one property each:
   new title would have asked for;
 * a `rule` line that does not say what to do or what to match is refused, and the
   refusal names the shape the line should have, because a rule that is silently
-  ignored is a window in the wrong place.
+  ignored is a window in the wrong place;
+* rules are one-shot by default: an app_id-only `float` is not re-applied when
+  the title changes, while `follow` asks for that rule to run again on every
+  title/app_id change and never undoes its value when the title stops matching;
+* `exact` makes the match the whole string instead of a substring;
+* `size`, `pos` and `center` place a float where the rule asks, including the
+  first time a tiled window leaves the layout;
+* `blur`, `shadow` and `opacity` override the file's effects for one window,
+  and `follow` can apply an opacity change on a rename;
+* `sticky`, `fullscreen` and `maximize` ask for the window state a rule names.
 
 The floating windows keep the box the client asked for, which in this compositor
 is the top-left corner: `--test` has no pointer and no cascade, and a scenario
@@ -476,9 +485,385 @@ rule = devtools "Tools" float
             raise fx.ScenarioError("a malformed rule line was not named: %r"
                                    % text[-600:])
 
-    print("rules: app_id and title decide the workspace, the float and the "
-          "bar, the last matching rule wins, a late title gets one chance, and "
-          "`tiled_first` floats the windows after the first")
+    # One-shot: an app_id-only float rule is decided once, at map (and its
+    # first title/app_id), so a rename after the person tiled the window does
+    # not float it again. `follow` asks for the opposite for that rule.
+    once_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+rule = onceapp * float
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, once_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size %dx%d --color ffff00 --app-id onceapp --title One"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 1")
+        expect(layout(compositor, 1) == "float",
+               "an app_id float rule did not float the window: %r"
+               % (layout(compositor, 1),))
+        compositor.ok("focus 1")
+        compositor.ok("key f")
+        compositor.ok("settle")
+        expect(layout(compositor, 1) == "tile",
+               "the float key did not tile the window: %r"
+               % (layout(compositor, 1),))
+        compositor.client_channel_open()
+        compositor.client_command("title Two")
+        compositor.ok("settle")
+        expect(layout(compositor, 1) == "tile",
+               "a rename re-applied a one-shot float rule: %r"
+               % (state_of(compositor, 1),))
+
+    # `follow`: the same app_id-only float rule, but the rename comes back to
+    # it — the person tiled the window, the next title floats it again.
+    follow_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+rule = followapp * float follow
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, follow_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size %dx%d --color ffff00 --app-id followapp --title One"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 1")
+        expect(layout(compositor, 1) == "float",
+               "a follow float rule did not float at map: %r"
+               % (layout(compositor, 1),))
+        compositor.ok("focus 1")
+        compositor.ok("key f")
+        compositor.ok("settle")
+        expect(layout(compositor, 1) == "tile",
+               "the float key did not tile the follow window: %r"
+               % (layout(compositor, 1),))
+        compositor.client_channel_open()
+        compositor.client_command("title Two")
+        compositor.ok("settle")
+        expect(layout(compositor, 1) == "float",
+               "a follow rule did not re-apply on a rename: %r"
+               % (layout(compositor, 1),))
+
+    # A title rule with follow, and the no-undo half: it floats when the title
+    # starts matching, and a title that stops matching leaves the window where
+    # it is.
+    pop_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+rule = popapp "Pop" float follow
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, pop_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size %dx%d --color ffff00 --app-id popapp --title One"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 1")
+        expect(layout(compositor, 1) == "tile",
+               "a non-matching title floated the window: %r"
+               % (layout(compositor, 1),))
+        compositor.client_channel_open()
+        compositor.client_command("title Pop")
+        compositor.ok("settle")
+        expect(layout(compositor, 1) == "float",
+               "a follow title rule did not float the window: %r"
+               % (layout(compositor, 1),))
+        compositor.client_command("title Other")
+        compositor.ok("settle")
+        expect(layout(compositor, 1) == "float",
+               "a follow rule undid its value when the title stopped "
+               "matching: %r" % (layout(compositor, 1),))
+
+    # `exact`: the whole string has to match, not a substring; `*` stays any.
+    exact_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+rule = fire * float exact
+rule = * "Pop" float exact
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, exact_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        cases = [
+            ("firefox", "Other", "tile",
+             "an exact app_id matched a longer app_id"),
+            ("fire", "Other", "float",
+             "an exact app_id did not match the same app_id"),
+            ("other", "Pop-up", "tile",
+             "an exact title matched a longer title"),
+            ("other", "Pop", "float",
+             "an exact title did not match the same title"),
+        ]
+        for index, (app_id, title, want, what) in enumerate(cases, 1):
+            compositor.spawn_client(
+                "%s --size %dx%d --color ffff00 --app-id %s --title '%s'"
+                % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1], app_id, title))
+            compositor.ok("wait_mapped %d" % index)
+            compositor.ok("settle")
+            expect(layout(compositor, index) == want,
+                   "%s: %r" % (what, layout(compositor, index)))
+            compositor.ok("signal_client %d TERM" % index)
+            compositor.ok("settle")
+
+    # Initial float geometry: `size`, `pos` and `center`, and the same size and
+    # place when a tiled window is floated for the first time.
+    geom_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+titlebar = none
+rule = geomapp * float size 200x150 pos 40 30
+rule = centerapp * float size 300x200 center
+rule = geomtile * tile size 180x120 pos 60 50
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, geom_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size 300x200 --color ffff00 --app-id geomapp --title G"
+            % CLIENT)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("settle")
+        expect(geom(compositor, 1) == "40,30 200x150",
+               "size/pos float: %r" % (geom(compositor, 1),))
+        compositor.ok("signal_client 1 TERM")
+        compositor.spawn_client(
+            "%s --size 300x200 --color ffff00 --app-id centerapp --title C"
+            % CLIENT)
+        compositor.ok("wait_mapped 2")
+        compositor.ok("settle")
+        expect(geom(compositor, 2) == "250,200 300x200",
+               "center float: %r" % (geom(compositor, 2),))
+        compositor.ok("signal_client 2 TERM")
+        compositor.spawn_client(
+            "%s --size 300x200 --color ffff00 --app-id geomtile --title T"
+            % CLIENT)
+        compositor.ok("wait_mapped 3")
+        compositor.ok("settle")
+        expect(layout(compositor, 3) == "tile",
+               "geomtile did not start tiled: %r"
+               % (layout(compositor, 3),))
+        compositor.ok("focus 3")
+        compositor.ok("key f")
+        compositor.ok("settle")
+        expect(geom(compositor, 3) == "60,50 180x120",
+               "the tiled window's first float ignored the rule geometry: %r"
+               % (geom(compositor, 3),))
+
+    # A rule can pin the window: the sticky state shows in `state` and the
+    # infobar carries its cell from map.
+    sticky_config = """\
+layout = float
+border = 0
+gaps = 0
+out_gaps = 0
+titlebar = none
+infobar = top
+rule = stickapp * float sticky
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, sticky_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size 300x200 --color ff0000 --app-id stickapp --title S"
+            % CLIENT)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("settle")
+        expect("sticky" in state_of(compositor, 1),
+               "the sticky rule did not pin the window: %r"
+               % (state_of(compositor, 1),))
+        compositor.spawn_client(
+            "%s --size 300x200 --color ff0000 --app-id plainapp --title P"
+            % CLIENT)
+        compositor.ok("wait_mapped 2")
+        expect("sticky" not in state_of(compositor, 2),
+               "a plain window became sticky: %r"
+               % (state_of(compositor, 2),))
+
+    # Maximize and fullscreen from a rule, at map.
+    state_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+rule = fullapp * fullscreen
+rule = maxapp * maximize
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, state_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size 300x200 --color ff0000 --app-id fullapp --title F"
+            % CLIENT)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("settle")
+        expect("fullscreen" in state_of(compositor, 1),
+               "the fullscreen rule did not fullscreen the window: %r"
+               % (state_of(compositor, 1),))
+        expect(geom(compositor, 1) == "0,0 %dx%d" % (WIDTH, HEIGHT),
+               "the fullscreen rule's box: %r" % (geom(compositor, 1),))
+        compositor.ok("signal_client 1 TERM")
+        compositor.spawn_client(
+            "%s --size 300x200 --color ff0000 --app-id maxapp --title M"
+            % CLIENT)
+        compositor.ok("wait_mapped 2")
+        compositor.ok("settle")
+        expect("maximized" in state_of(compositor, 2),
+               "the maximize rule did not maximize the window: %r"
+               % (state_of(compositor, 2),))
+        expect(geom(compositor, 2) == "0,0 %dx%d" % (WIDTH, HEIGHT),
+               "the maximize rule's box: %r" % (geom(compositor, 2),))
+
+    # Per-window opacity: half of red over green is (127, 127, 0) and the
+    # window with no rule stays opaque; follow re-applies opacity on a rename.
+    opacity_config = """\
+layout = float
+placement = center
+border = 0
+gaps = 0
+out_gaps = 0
+titlebar = none
+shadow = 0
+blur = 0 0
+background = #00ff00
+rule = dimapp * float opacity 50
+rule = fadeapp "Dim" opacity 50 follow
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, opacity_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size 300x200 --color ff0000 --app-id dimapp --title D"
+            % CLIENT)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("settle")
+        time.sleep(0.2)
+        compositor.ok("settle")
+        expect(near(pixel(compositor.dump(), 150, 100), (127, 127, 0), 1),
+               "a rule opacity of 50 over green: %r"
+               % (pixel(compositor.dump(), 150, 100),))
+        compositor.ok("signal_client 1 TERM")
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size 300x200 --color ff0000 --app-id fadeapp --title One"
+            % CLIENT, control=True)
+        compositor.ok("wait_mapped 2")
+        compositor.ok("focus 2")
+        compositor.ok("settle")
+        # The opaque window is on top of the dimmed one at the centre; the
+        # focus is on it and its pixels are full red
+        check(compositor.dump(), 150, 100, (255, 0, 0),
+              "a window with no opacity rule")
+        compositor.client_channel_open()
+        compositor.client_command("title Dim")
+        compositor.ok("settle")
+        expect(near(pixel(compositor.dump(), 150, 100), (127, 127, 0), 1),
+               "follow opacity after a matching rename: %r"
+               % (pixel(compositor.dump(), 150, 100),))
+        compositor.client_command("title Other")
+        compositor.ok("settle")
+        expect(near(pixel(compositor.dump(), 150, 100), (127, 127, 0), 1),
+               "follow opacity after the title stopped matching: %r"
+               % (pixel(compositor.dump(), 150, 100),))
+
+    # Per-window shadow: `shadow 0` drops the shadow of a window the file
+    # normally draws one for (the ring is red at 2 px left of the window).
+    shadow_config = """\
+layout = float
+placement = center
+border = 0
+gaps = 0
+out_gaps = 0
+titlebar = none
+radius = 0
+shadow = 12
+shadow_color = #ff0000
+shadow_focus_color = #ff0000
+background = #101010
+rule = plainapp * float
+rule = noshadow * float shadow 0
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, shadow_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size 300x200 --color 0000ff --app-id plainapp --title P"
+            % CLIENT)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("move 1 250 200")
+        compositor.ok("settle")
+        frame = compositor.dump()
+        got = pixel(frame, 248, 300)
+        expect(got[0] > 70 and got[1] < 40,
+               "the shadowed window has no red ring at 248,300: %r" % (got,))
+        compositor.ok("signal_client 1 TERM")
+        compositor.spawn_client(
+            "%s --size 300x200 --color 0000ff --app-id noshadow --title N"
+            % CLIENT)
+        compositor.ok("wait_mapped 2")
+        compositor.ok("move 2 250 200")
+        compositor.ok("settle")
+        frame = compositor.dump()
+        got = pixel(frame, 248, 300)
+        expect(all(abs(channel - 16) < 8
+                   for channel in got),
+               "`shadow 0` left a shadow at 248,300: %r" % (got,))
+
+    # Per-window blur: `blur 0` leaves the sharp checker under a translucent
+    # window where the default blur averages the two checks.
+    blur_config = """\
+layout = float
+placement = center
+border = 0
+gaps = 0
+out_gaps = 0
+titlebar = none
+radius = 0
+smart_border = 0
+blur = 3 5
+blur_cache = 0
+blur_round_tile = 0
+rule = noblur * float blur 0
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, blur_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("set_wallpaper checker 4 #00ff00 #ffffff")
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size 300x200 --color 10101080 --app-id plainblur --title B"
+            % CLIENT)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("settle")
+        blurred = pixel(compositor.dump(), 154, 102)
+        expect(40 <= blurred[0] <= 105,
+               "the blurred checker under the window is not an average: %r"
+               % (blurred,))
+        compositor.ok("signal_client 1 TERM")
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size 300x200 --color 10101080 --app-id noblur --title N"
+            % CLIENT)
+        compositor.ok("wait_mapped 2")
+        compositor.ok("settle")
+        sharp = pixel(compositor.dump(), 154, 102)
+        expect(sharp[0] < 25 or sharp[0] > 115,
+               "`blur 0` left the blurred average under the window: %r"
+               % (sharp,))
+
+    print("rules: one-shot and follow, exact, geometry, effects, sticky and "
+          "state decide a window; the last matching rule wins and `tiled_first` "
+          "floats the windows after the first")
     return 0
 
 

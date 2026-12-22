@@ -404,18 +404,36 @@ struct config_origin {
 
 /* A config file, parsed: everything the file can set, and nothing else. It is
  * built from the defaults first, so a file only says what it changes. */
+/* Where a rule puts a floating window: nowhere special, at `x`/`y` from the
+ * usable area's top-left corner, or centred. */
+enum rule_pos {
+	RULE_POS_NONE,
+	RULE_POS_ABSOLUTE,
+	RULE_POS_CENTER,
+};
+
+/* The window state a rule asks for: none (the default), maximized or
+ * fullscreen. The two are exclusive, like the window's own states. */
+enum rule_state {
+	RULE_STATE_NONE,
+	RULE_STATE_MAXIMIZE,
+	RULE_STATE_FULLSCREEN,
+};
+
 /* A rule from the config file: what a window has to say about itself to match,
  * and what to do with it when it does. An empty `app_id` or `title` matches
- * anything (the file writes `*`), `floating` -1 and `workspace` 0 mean the rule
- * says nothing about that; the rules are applied in the order the file gives
- * them and the last one that speaks wins, which for a window on exactly one
- * workspace is the only thing "the last one" can mean.
+ * anything (the file writes `*`), `floating` -1, `workspace` 0, `titlebar` -1,
+ * `width`/`height` 0, `pos` NONE, `state` NONE, `blur`/`shadow` -1 and
+ * `opacity` -1 mean the rule says nothing about that; the rules are applied in
+ * the order the file gives them and the last one that speaks wins, which for a
+ * window on exactly one workspace is the only thing "the last one" can mean.
  *
- * `tiled_first` is the one answer that is about the windows of an app and not
- * about the one in front of it: the first window that matches takes the layout
- * and every later one floats, which is the question a browser with one app_id
- * for all its windows asks. It sets the float answer itself, so a line that says
- * both it and `float`/`tile` is refused. */
+ * By default a rule is **one-shot**: the whole rule is decided when the window
+ * maps and its first title arrives (the wait for a title rule), and a later
+ * rename does not re-apply it. `follow` makes that rule run again on every
+ * title/app_id change; it applies when it matches and never undoes a value
+ * when the title stops matching. `exact` makes the non-`*` halves compare the
+ * whole string instead of finding a substring. */
 struct rule {
 	char app_id[RULE_APP_ID];
 	char title[RULE_TITLE];
@@ -425,6 +443,24 @@ struct rule {
 	// gets; the rest are the enum's values
 	int titlebar;
 	bool tiled_first;
+	bool follow;
+	bool exact;
+	// Initial float geometry (`size WxH`, `pos X Y`, `center`); 0/NONE is
+	// "the placement the file's `placement` asks for"
+	int width;
+	int height;
+	enum rule_pos pos;
+	int x;
+	int y;
+	// Per-window effects overrides: -1 inherits the file's value, 0 turns the
+	// effect off, 1 turns it on (where the file has the effect enabled) and
+	// `opacity` is a percentage 0..100
+	int blur;
+	int shadow;
+	int opacity;
+	// `sticky` pins the window to the infobar like the bar's pin button
+	bool sticky;
+	enum rule_state state;
 	// `inhibit_idle <visible|focus|always>`, or NONE for a rule that says
 	// nothing about the clock
 	enum rule_inhibit inhibit;

@@ -1520,13 +1520,36 @@ void workspace_move(struct wm *wm, struct client *client, int index) {
 	arrange(wm);
 }
 
+/* Whether a text matches one half of a rule: `*` (an empty string here) is
+ * anything, `exact` compares the whole string, and without it the pattern is a
+ * substring in the app's own case — dwl's choice, and the one that lets
+ * `firefox "Private Browsing"` catch "Private Browsing — Mozilla Firefox". */
+static bool rule_text_matches(const char *text, const char *want, bool exact) {
+	if (want[0] == '\0') {
+		return true;
+	}
+	return exact ? strcmp(text, want) == 0 : strstr(text, want) != NULL;
+}
+
+bool rule_matches(const struct rule *rule, const char *app_id,
+		const char *title) {
+	return rule_text_matches(app_id, rule->app_id, rule->exact)
+		&& rule_text_matches(title, rule->title, rule->exact);
+}
+
 /* The config's rules, applied in the order the file gave them: a rule that says
- * nothing about floating or the workspace leaves that alone, so the last rule
- * that speaks wins — dwl's tags OR together because a window can be on several
- * at once, and here a window is on exactly one workspace, so the last one is the
- * only answer that means anything. Matching is a substring of the app_id and of
- * the title, in the app's own case, which is dwl's choice and the one that lets
- * `firefox "Private Browsing"` catch "Private Browsing — Mozilla Firefox".
+ * nothing about a field leaves that field alone, so the last rule that speaks
+ * wins — dwl's tags OR together because a window can be on several at once, and
+ * here a window is on exactly one workspace, so the last one is the only answer
+ * that means anything.
+ *
+ * A rule is one-shot by default: the whole rule is decided when the window maps
+ * and, when a title rule could match, its first title arrives (the wait in
+ * `rules_await_title()`). Once `rules_pending` is cleared, only rules marked
+ * `follow` are looked at again on a title/app_id change; they apply when they
+ * match and do not undo their values when the title stops matching. That is
+ * what keeps an app_id-only `float` from re-floating a window the person tiled
+ * every time a browser changes its title.
  *
  * `tiled_first` asks about the windows of an app and not about the one in front
  * of it: the first one to match takes the layout and the later ones float, which
@@ -1535,32 +1558,37 @@ void workspace_move(struct wm *wm, struct client *client, int index) {
  * title changes. The tiled place is a client id in the WM (rule_first), so it
  * comes free again when that window dies.
  *
- * Called at map and, while the title is still missing, on the title's arrival:
- * a rule that matched on a title has nothing left to wait for, and a window that
- * merely changed its title afterwards is left where the person put it. A rule
- * that arrives that late still has to be carried out on a window that is already
+ * Called at map and on every title/app_id change; before the one-shot decision
+ * applies all matching rules, after it only `follow` rules. A rule that arrives
+ * with a late title still has to be carried out on a window that is already
  * drawn: a float that only flips the flag leaves the window in its tile until
  * something else arranges, which is a window that floats "after you switch
  * workspace" and not when its title arrives. */
 void rules_apply(struct wm *wm, struct client *client) {
 	const char *app_id = client_app_id(client);
 	const char *title = client_title(client);
+	bool follow_only = client->mapped && !client->rules_pending;
 	int floating = -1;
 	int workspace = 0;
 	int titlebar = -1;
-	bool title_matched = false;
+	bool sticky = false;
+	int blur = -1;
+	int shadow = -1;
+	int opacity = -1;
+	int width = 0;
+	int height = 0;
+	int pos_x = 0;
+	int pos_y = 0;
+	enum rule_pos pos = RULE_POS_NONE;
+	enum rule_state rule_state = RULE_STATE_NONE;
 
 	for (int i = 0; i < wm->rules_count; i++) {
 		const struct rule *rule = &wm->rules[i];
-		if (rule->app_id[0] != '\0'
-				&& strstr(app_id, rule->app_id) == NULL) {
+		if (follow_only && !rule->follow) {
 			continue;
 		}
-		if (rule->title[0] != '\0') {
-			if (strstr(title, rule->title) == NULL) {
-				continue;
-			}
-			title_matched = true;
+		if (!rule_matches(rule, app_id, title)) {
+			continue;
 		}
 		if (rule->floating >= 0) {
 			floating = rule->floating;
@@ -1581,13 +1609,44 @@ void rules_apply(struct wm *wm, struct client *client) {
 		if (rule->workspace > 0) {
 			workspace = rule->workspace;
 		}
+		if (rule->sticky) {
+			sticky = true;
+		}
+		if (rule->blur >= 0) {
+			blur = rule->blur;
+		}
+		if (rule->shadow >= 0) {
+			shadow = rule->shadow;
+		}
+		if (rule->opacity >= 0) {
+			opacity = rule->opacity;
+		}
+		if (rule->width > 0 && rule->height > 0) {
+			width = rule->width;
+			height = rule->height;
+		}
+		if (rule->pos != RULE_POS_NONE) {
+			pos = rule->pos;
+			pos_x = rule->x;
+			pos_y = rule->y;
+		}
+		if (rule->state != RULE_STATE_NONE) {
+			rule_state = rule->state;
+		}
 	}
 
-	if (title_matched) {
+	// Both halves of the name are here: the one-shot decision is made and a
+	// later rename only reaches the `follow` rules. A client may send its title
+	// before its app_id, so either half alone is not enough; rules_settle_start()
+	// puts a deadline on a window that never sends the other half.
+	if (client->mapped && app_id[0] != '\0' && title[0] != '\0') {
 		client->rules_pending = false;
+		client->rules_pending_until = 0;
 	}
 	bool floating_changed = false;
 	bool titlebar_changed = false;
+	bool effects_changed = false;
+	bool opacity_changed = false;
 	if (floating >= 0 && (bool)floating != client->floating) {
 		client->floating = floating != 0;
 		floating_changed = true;
@@ -1604,21 +1663,70 @@ void rules_apply(struct wm *wm, struct client *client) {
 		titlebar_changed = true;
 	}
 	if (workspace > 0 && workspace != client->workspace) {
-		workspace_move(wm, client, workspace);
+			workspace_move(wm, client, workspace);
 	}
-	// A window that is already on screen and is changed by a title that arrived
-	// late: the flag alone leaves it where it was drawn, so the layout and the
-	// decorations get the news now and not at the next switch of workspace. A
-	// window a rule takes out of the layout gets the same box the key gives it
-	// (float_box_apply()): its own size the first time, the box it kept after
-	// that, because a rule says a window is a float, not where a float was left
-	if (client->mapped && (floating_changed || titlebar_changed)) {
+	if (blur >= 0 && blur != client->rule_blur) {
+		client->rule_blur = blur;
+		effects_changed = true;
+	}
+	if (shadow >= 0 && shadow != client->rule_shadow) {
+		client->rule_shadow = shadow;
+		effects_changed = true;
+	}
+	if (opacity >= 0 && opacity != client->rule_opacity) {
+		client->rule_opacity = opacity;
+		effects_changed = true;
+		opacity_changed = true;
+	}
+	if (width > 0 && height > 0) {
+		client->rule_float_width = width;
+		client->rule_float_height = height;
+	}
+	if (pos != RULE_POS_NONE) {
+		client->rule_float_pos = pos;
+		client->rule_float_x = pos_x;
+		client->rule_float_y = pos_y;
+	}
+	if (sticky) {
+		client->rule_sticky = true;
+		if (client->mapped && !client->sticky) {
+			client_set_sticky(wm, client, true);
+		}
+	}
+	if (rule_state != RULE_STATE_NONE) {
+		enum window_state want = rule_state == RULE_STATE_FULLSCREEN
+			? WINDOW_FULLSCREEN : WINDOW_MAXIMIZED;
+		if (!client->mapped) {
+			client->rule_state = want;
+		} else if (client->state != want) {
+			client_set_state(wm, client, want);
+		}
+	}
+	if (opacity_changed && !client->mapped) {
+		client->opacity = client_opacity_target(client);
+		client->opacity_to = client->opacity;
+	}
+	// A window that is already on screen and is changed by a late title (or a
+	// follow rule): the flag alone leaves it where it was drawn, so the layout
+	// and the decorations get the news now and not at the next switch of
+	// workspace. A window a rule takes out of the layout gets the same box the
+	// key gives it (float_box_apply()): its own size the first time, the box it
+	// kept after that, because a rule says a window is a float, not where a
+	// float was left
+	if (client->mapped) {
 		if (floating_changed && client->floating) {
 			float_box_apply(wm, client);
 		}
-		arrange(wm);
-		client_apply_effects(client);
-		effects_refresh_frames(wm);
+		if (floating_changed || titlebar_changed) {
+			arrange(wm);
+		}
+		if (floating_changed || titlebar_changed || effects_changed) {
+			client_apply_effects(client);
+			effects_refresh_frames(wm);
+		}
+		if (opacity_changed) {
+			client_opacity_focus(client);
+		}
 	}
 	// The name the window was holding the layout off for has arrived: the rules
 	// have just answered about it, so the layout may take the window now
@@ -1666,8 +1774,7 @@ bool rules_await_title(struct wm *wm, struct client *client) {
 		if (rule->title[0] == '\0') {
 			continue;
 		}
-		if (rule->app_id[0] != '\0'
-				&& strstr(app_id, rule->app_id) == NULL) {
+		if (!rule_text_matches(app_id, rule->app_id, rule->exact)) {
 			continue;
 		}
 		return true;
@@ -1684,11 +1791,13 @@ static void rules_wait_rearm(struct wm *wm) {
 	struct client *client;
 
 	wl_list_for_each(client, &wm->clients, link) {
-		if (!client->rules_wait) {
-			continue;
-		}
-		if (next < 0 || client->rules_wait_until < next) {
+		if (client->rules_wait
+				&& (next < 0 || client->rules_wait_until < next)) {
 			next = client->rules_wait_until;
+		}
+		if (client->rules_pending && client->rules_pending_until > 0
+				&& (next < 0 || client->rules_pending_until < next)) {
+			next = client->rules_pending_until;
 		}
 	}
 	if (wm->rules_timer == NULL) {
@@ -1712,9 +1821,33 @@ static int rules_wait_tick(void *data) {
 		if (client->rules_wait && now >= client->rules_wait_until) {
 			rules_wait_end(wm, client);
 		}
+		if (client->rules_pending && client->rules_pending_until > 0
+				&& now >= client->rules_pending_until) {
+			// The other half of the name never arrived: the rules stay as
+			// they were applied at map, and a later name change is a rename
+			client->rules_pending = false;
+			client->rules_pending_until = 0;
+		}
 	}
 	rules_wait_rearm(wm);
 	return 0;
+}
+
+/* Arms the settle deadline of a window whose app_id and title are not both
+ * here yet; the timer lives with the title wait and ends it the same way. */
+void rules_settle_start(struct wm *wm, struct client *client) {
+	if (!client->rules_pending || client->rules_pending_until > 0) {
+		return;
+	}
+	client->rules_pending_until = monotonic_ms() + RULES_TITLE_WAIT_MS;
+	if (wm->rules_timer == NULL) {
+		struct wl_event_loop *loop = wl_display_get_event_loop(wm->display);
+		wm->rules_timer = wl_event_loop_add_timer(loop, rules_wait_tick, wm);
+		if (wm->rules_timer == NULL) {
+			return;
+		}
+	}
+	rules_wait_rearm(wm);
 }
 
 void rules_wait_start(struct wm *wm, struct client *client) {
@@ -1748,6 +1881,7 @@ void rules_wait_end(struct wm *wm, struct client *client) {
 	// the title it gives later is a rename, and a rename does not move a window
 	// (which is what rules_pending keeps after the first match)
 	client->rules_pending = false;
+	client->rules_pending_until = 0;
 	if (!client->floating) {
 		arrange(wm);
 	}
@@ -2478,7 +2612,16 @@ static void place_box(struct wm *wm, struct client *client, int width,
 
 	const int step = 40;
 	int x, y;
-	if (client_is_dialog(client)) {
+	if (client->rule_float_pos == RULE_POS_ABSOLUTE) {
+		// The rule's position is from the usable area's top-left corner, like
+		// the placement the file's `placement` asks for; the fit below keeps
+		// the frame inside the output
+		x = area.x + client->rule_float_x;
+		y = area.y + client->rule_float_y;
+	} else if (client->rule_float_pos == RULE_POS_CENTER) {
+		x = area.x + (area.width - width) / 2;
+		y = area.y + (area.height - height) / 2;
+	} else if (client_is_dialog(client)) {
 		// The middle, plus a step for each dialog already on the screen: two
 		// prompts are two prompts, not the same one twice
 		int offset = floating_on(wm, output->wlr_output, client) * step;
@@ -2552,10 +2695,18 @@ struct wlr_box drawn_box(struct client *client) {
 	};
 }
 
-/* A window the layout is not filling: its own size, placed by the rule above. */
+/* A window the layout is not filling: its own size, placed by the rule above.
+ * A `size` rule asks for that size instead, in the configure and in the box. */
 void place_client(struct wm *wm, struct client *client) {
 	struct wlr_surface *surface = client_surface(client);
-	place_box(wm, client, surface->current.width, surface->current.height);
+	int width = client->rule_float_width > 0 ? client->rule_float_width
+		: surface->current.width;
+	int height = client->rule_float_height > 0 ? client->rule_float_height
+		: surface->current.height;
+	if (client->rule_float_width > 0 && client->rule_float_height > 0) {
+		client_set_size(client, width, height);
+	}
+	place_box(wm, client, width, height);
 }
 
 /* The box a window has the first time it leaves the layout, and the box it has
@@ -2577,8 +2728,10 @@ void float_box_apply(struct wm *wm, struct client *client) {
 		client_animation_start(client, from, drawn_box(client));
 		return;
 	}
-	int width = client->wanted.width;
-	int height = client->wanted.height;
+	int width = client->rule_float_width > 0 ? client->rule_float_width
+		: client->wanted.width;
+	int height = client->rule_float_height > 0 ? client->rule_float_height
+		: client->wanted.height;
 	if (width < 1 || height < 1) {
 		struct wlr_surface *surface = client_surface(client);
 		width = surface->current.width;

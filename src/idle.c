@@ -218,12 +218,7 @@ static bool rule_inhibits(struct wm *wm, struct client *client) {
 		if (rule->inhibit == RULE_INHIBIT_NONE) {
 			continue;
 		}
-		if (rule->app_id[0] != '\0'
-				&& strstr(app_id, rule->app_id) == NULL) {
-			continue;
-		}
-		if (rule->title[0] != '\0'
-				&& strstr(title, rule->title) == NULL) {
+		if (!rule_matches(rule, app_id, title)) {
 			continue;
 		}
 		switch (rule->inhibit) {
