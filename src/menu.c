@@ -87,11 +87,14 @@ static int menu_row_height(const struct wm *wm) {
 
 /* The ink of a row's second line: the plate showing through the ink, so the line
  * is read after the name and not beside it. Mixed here rather than drawn with an
- * alpha, because a scene buffer's colour is the whole line's */
+ * alpha, because a scene buffer's colour is the whole line's. The result is
+ * opaque: an alpha of 0 left in the high byte is not a dimmer line, it is a
+ * foreground the Vulkan pass does not draw at all and the GLES2 one adds
+ * unblended on top of the plate */
 static uint32_t menu_dim_ink(const struct wm *wm) {
 	uint32_t ink = wm->config.notify_text_color;
 	uint32_t plate = wm->config.bar_color;
-	uint32_t out = 0;
+	uint32_t out = 0xff000000;
 	for (int shift = 0; shift <= 16; shift += 8) {
 		uint32_t a = ink >> shift & 0xff;
 		uint32_t b = plate >> shift & 0xff;

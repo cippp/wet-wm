@@ -32,7 +32,9 @@ that read the wallpaper as ink.
 Mutations caught: the second line put back under the name (the plate is a line per
 row too tall, and the kind is not on the name's line); the kind drawn in the name's
 ink (no dim run); the kind not drawn at all (no ink to the right of the name inside
-the plate); the pointer not read at all (the band stays on the first row).
+the plate); the kind's alpha byte left at 0 (Vulkan draws nothing; GLES2 draws the
+plate plus the raw ink, failing the ink's colour check); the pointer not read at
+all (the band stays on the first row).
 
 """
 
@@ -223,6 +225,15 @@ def main():
             raise fx.ScenarioError("the dim ink after the name is %d px wide: "
                                    "a fringe, not a kind"
                                    % (after[-1] - after[0]))
+        # The kind's ink is the mixed one: its full-coverage pixels have
+        # red > green > blue. An ink whose alpha byte was left at 0 is not a
+        # dimmer colour — on GLES2 it came out as the plate plus the raw ink
+        # (blue > green > red), and on Vulkan it was not drawn at all
+        best = max((pixel(image, x, name_y) for x in after), key=brightness)
+        if not (best[0] > best[1] > best[2]):
+            raise fx.ScenarioError(
+                "the kind's ink is %r, not the dim mixed ink (the plate plus "
+                "the raw ink)" % (best,))
 
         # A press runs the row the pointer is on, which is the second one now
         compositor.ok("pointer_press %d %d left" % (PLATE_X + 100, row_line(1)))
