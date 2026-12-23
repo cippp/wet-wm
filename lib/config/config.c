@@ -651,10 +651,15 @@ static const struct key keys[] = {
 	{ "blur_cache", KEY_BOOL, offsetof(struct config, blur_cache), 0, 0, 1,
 			0, 0, "blur_cache = <0|1>", false, true },
 	// The tile's arc is a spring with its own feel, not a longer or a shorter
-	// slide: the animation's duration does not enter it, and 0 is the slide
-	// of always
-	{ "tile_spring", KEY_BOOL, offsetof(struct config, tile_spring), 0, 0, 1,
-			0, 0, "tile_spring = <0|1>", false, true },
+	// slide: the animation's duration does not enter it. 0 is the slide of
+	// always, 1 the arc of always, and 2..8 bounce that many times with each
+	// bounce smaller than the last. `tile_spring_speed` scales the feel without
+	// changing the number of bounces.
+	{ "tile_spring", KEY_INT, offsetof(struct config, tile_spring), 0, 0, 8,
+			0, 0, "tile_spring = <0..8>", false, true },
+	{ "tile_spring_speed", KEY_FLOAT,
+			offsetof(struct config, tile_spring_speed), 0, 0.1, 4, 1.0, 0,
+			"tile_spring_speed = <0.1..4>", false, true },
 	// A scene with nothing under the windows is black, and a shadow cannot be
 	// measured on black: the default is the colour this compositor has always
 	// had, and a file that names another colour, a checker, a gradient or a

@@ -535,12 +535,15 @@ focus_transition = mix
 workspace_transition = slide
 
 # The tile changes can move on a spring instead of the eased clock: an arc
-# with its own feel, a few pixels of overshoot, settled on the box it was
-# given to the pixel. The animation's duration does not enter it — the feel
-# is the spring's (wlr_fx_spring's defaults), and it still runs when
-# `animations` or `animations[slide]` is 0 — and 0, the default, is the
-# slide of always.
+# with its own feel, settled on the box it was given to the pixel. The
+# animation's duration does not enter it, and it still runs when `animations`
+# or `animations[slide]` is 0. 0, the default, is the slide of always; 1 is
+# the arc with a few pixels of overshoot; 2..8 bounce that many times, each
+# bounce smaller than the last. More bounces mean a larger first overshoot.
+# `tile_spring_speed` scales the feel (1.0 is the default, 0.5 is half speed,
+# 2.0 is twice as fast) without changing the number of bounces.
 tile_spring = 0
+tile_spring_speed = 1.0
 
 # The same duration is every animation the WM starts: `open` (the fade in),
 # `close` (the fade out), `slide` (a window the layout gives a new box, and a

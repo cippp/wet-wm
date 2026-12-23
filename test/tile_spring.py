@@ -136,6 +136,56 @@ def checker_contrast(frame, x, y):
     return abs(a[1] - b[1])
 
 
+def measure_arc(compositor, start_ms):
+    """Toggle the single tiled window to its float and return the left edge of
+    every frame of the arc, plus the number of frames it took."""
+    compositor.ok("key f")
+    lefts = []
+    for k in range(1, 400):
+        compositor.ok("animation_clock %d" % (start_ms + k * STEP))
+        compositor.dump("-")
+        frame = compositor.dump("-")
+        left = blue_left_edge(frame)
+        if left is None:
+            raise fx.ScenarioError("the window is not on screen at step %d"
+                                   % (k,))
+        lefts.append(left)
+        if not sliding(compositor):
+            break
+    if sliding(compositor):
+        raise fx.ScenarioError("the arc has not ended after %d frames: %r"
+                               % (len(lefts), sliding(compositor)))
+    return lefts, len(lefts)
+
+
+def bounce_heights(lefts, final_left):
+    """How far each trip past the float's left edge went, in order. A trip is
+    one run of frames with the left edge past the final one; the gap between
+    two trips is the window coming back to the target's other side."""
+    heights = []
+    peak = None
+    for left in lefts:
+        if left > final_left:
+            if peak is None or left > peak:
+                peak = left
+        elif peak is not None:
+            heights.append(peak - final_left)
+            peak = None
+    if peak is not None:
+        heights.append(peak - final_left)
+    return heights
+
+
+def check_bounces(heights, want, what):
+    if len(heights) != want:
+        raise fx.ScenarioError("%s: %d bounces, not %d (heights %r)"
+                               % (what, len(heights), want, heights))
+    for previous, current in zip(heights, heights[1:]):
+        if current >= previous:
+            raise fx.ScenarioError(
+                "%s: bounces do not get smaller: %r" % (what, heights))
+
+
 def main():
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
@@ -452,8 +502,76 @@ def main():
         check(frame, WIDTH // 2, HEIGHT // 2, RED,
               "the remaining window over the whole screen after the close")
 
-    print("tile_spring: the arc runs, settles on the box it was given, and "
-          "the blur follows the animated box")
+    # More bounces and speed: a single window toggles from its full-screen
+    # tile to its centered float. `tile_spring = 2` and `3` make that many
+    # trips past the target, each smaller than the one before; `tile_spring_speed`
+    # gives the same number of bounces in less time, not fewer bounces.
+    def one_arc(compositor, config, base):
+        with open(path, "w") as file:
+            file.write(config)
+        compositor.ok("reload")
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        rest_left = blue_left_edge(frame)
+        if rest_left is None:
+            raise fx.ScenarioError("the window is not on screen at rest")
+        final_left = FLOAT_X + rest_left
+        lefts, frames = measure_arc(compositor, base)
+        frame = compositor.dump("-")
+        if blue_left_edge(frame) != final_left:
+            raise fx.ScenarioError(
+                "the arc does not end on the float's left edge: %d, want %d"
+                % (blue_left_edge(frame), final_left))
+        return bounce_heights(lefts, final_left), frames
+
+    def back_to_tile(compositor, base):
+        compositor.ok("key f")
+        compositor.ok("animation_clock %d" % (base + 10000))
+        compositor.ok("settle")
+        if sliding(compositor):
+            raise fx.ScenarioError("the way back to the tile did not end: %r"
+                                   % (sliding(compositor),))
+
+    with open(path, "w") as file:
+        file.write(CONFIG.replace("tile_spring = 1", "tile_spring = 2"))
+    os.environ["WET_CONFIG"] = path
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("animation_clock 0")
+        compositor.ok("settle")
+        compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
+                      % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("wait_mapped 1")
+        compositor.ok("animation_clock 10000")
+        compositor.ok("settle")
+
+        heights, _ = one_arc(compositor, CONFIG.replace(
+            "tile_spring = 1", "tile_spring = 2"), 10000)
+        check_bounces(heights, 2, "tile_spring = 2")
+        back_to_tile(compositor, 20000)
+
+        heights, _ = one_arc(compositor, CONFIG.replace(
+            "tile_spring = 1", "tile_spring = 3"), 30000)
+        check_bounces(heights, 3, "tile_spring = 3")
+        back_to_tile(compositor, 40000)
+
+        slow_heights, slow_frames = one_arc(compositor, CONFIG.replace(
+            "tile_spring = 1",
+            "tile_spring = 2\ntile_spring_speed = 0.5"), 50000)
+        check_bounces(slow_heights, 2, "tile_spring_speed = 0.5")
+        back_to_tile(compositor, 60000)
+
+        fast_heights, fast_frames = one_arc(compositor, CONFIG.replace(
+            "tile_spring = 1",
+            "tile_spring = 2\ntile_spring_speed = 2.0"), 70000)
+        check_bounces(fast_heights, 2, "tile_spring_speed = 2.0")
+        if fast_frames * 2 >= slow_frames:
+            raise fx.ScenarioError(
+                "tile_spring_speed does not change the duration: 0.5 took "
+                "%d frames, 2.0 took %d" % (slow_frames, fast_frames))
+
+    print("tile_spring: the arc runs, settles on the box it was given, "
+          "bounces get smaller, speed changes the clock and the blur "
+          "follows the animated box")
     return 0
 
 

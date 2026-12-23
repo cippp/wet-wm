@@ -802,9 +802,12 @@ struct config {
 	// Windows that map in the first moments of the session do not fade in
 	// (`startup_inhibit = <ms>`); 0 is no inhibit, 400 the default
 	int startup_inhibit;
-	// The tile changes move on a spring (`tile_spring = 1`) instead of the
-	// eased clock; 0, the default, is the slide of always
-	bool tile_spring;
+	// The tile changes move on a spring instead of the eased clock: the number
+	// of bounces (0, the default, is the slide of always; 1 is the arc of
+	// always, 2..8 more, smaller bounces) and the speed multiplier (1.0 is the
+	// default feel)
+	int tile_spring;
+	float tile_spring_speed;
 	// The backdrop, as the file writes it: one key, and the kind it names —
 	// `#RRGGBB`, `checker <cell> <a> <b>`, `gradient <angle> <a> <b>`, or a path
 	// to a picture. One key, so there is no precedence between two settings that

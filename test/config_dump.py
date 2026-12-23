@@ -31,7 +31,8 @@ ENTRIES = ("gaps=8;WM[snap]=4;layout 2=monocle;workspace 3=web;mod=alt;"
            "rule=firefox * titlebar none tiled_first;"
            "rule=mpv * float follow exact size 320x180 pos 10 20 blur 0 "
            "shadow 0 opacity 80 invert 1 sticky maximize;"
-           "rule=centerapp * center fullscreen")
+           "rule=centerapp * center fullscreen;tile_spring=2;"
+           "tile_spring_speed=1.5")
 
 WANT = [
     "gaps = 8",
@@ -49,6 +50,8 @@ WANT = [
     "rule = mpv \"*\" float follow exact size 320x180 pos 10 20 blur 0 "
     "shadow 0 opacity 80 invert 1 sticky maximize",
     "rule = centerapp \"*\" center fullscreen",
+    "tile_spring = 2",
+    "tile_spring_speed = 1.5",
 ]
 
 

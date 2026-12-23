@@ -116,6 +116,49 @@ static void animation_apply(struct client *client, struct wlr_box box) {
 	damage_box(client, box);
 }
 
+/* The springs of the tile's arc for this movement. `tile_spring = 1` keeps
+ * wlr_fx_spring's own constants. More bounces lower the damping ratio so the
+ * window passes its target again and again, each bounce smaller; the ratio is
+ * chosen so the last requested bounce is about two pixels for the distance
+ * the window is actually moving (the largest edge travel), and the next one is
+ * under the settle threshold. Small moves therefore may settle before all
+ * the bounces are seen, which is the eye's answer as well as the pixel's.
+ * `tile_spring_speed` is applied to the interval the springs are stepped by,
+ * not to their constants: the virtual time runs faster or slower, so the shape
+ * and the bounce count stay exactly the same and only the clock changes. */
+static void tile_spring_constants(const struct wm *wm, struct wlr_box from,
+		struct wlr_box to, double *stiffness, double *damping) {
+	const double pi = 3.14159265358979323846;
+	const double bounce = 2.0;
+	*stiffness = WLR_FX_SPRING_STIFFNESS_DEFAULT;
+	*damping = WLR_FX_SPRING_DAMPING_DEFAULT;
+	if (wm->tile_spring > 1) {
+		// The four edges move by these amounts: x and y alone are not the
+		// whole story when the box also changes size.
+		double travel = fabs((double)to.x - from.x);
+		double other = fabs((double)to.y - from.y);
+		if (other > travel) {
+			travel = other;
+		}
+		other = fabs((double)(to.x + to.width) - (from.x + from.width));
+		if (other > travel) {
+			travel = other;
+		}
+		other = fabs((double)(to.y + to.height) - (from.y + from.height));
+		if (other > travel) {
+			travel = other;
+		}
+		// D * r^(2*n - 1) is the nth overshoot past the target, with r the
+		// decay per half cycle: r = exp(-pi*zeta/sqrt(1 - zeta^2)).
+		double distance = travel > bounce * 2.0 ? travel : bounce * 2.0;
+		double r = pow(bounce / distance,
+			1.0 / (2.0 * wm->tile_spring - 1.0));
+		double log_r = log(r);
+		double zeta = -log_r / sqrt(pi * pi + log_r * log_r);
+		*damping = 2.0 * zeta * sqrt(*stiffness);
+	}
+}
+
 /* A window the layout (or a rule, or a toggle) has given a new box: it slides
  * there instead of jumping, when the animations are on. `from` is the box it is
  * drawn in now — the setters have already moved it to `to`, because the client is
@@ -132,9 +175,9 @@ static void animation_apply(struct client *client, struct wlr_box box) {
 static void animation_start(struct client *client, struct wlr_box from,
 		struct wlr_box to, int duration) {
 	struct wm *wm = client->wm;
-	// The spring does not take its length from `animations`: tile_spring = 1
+	// The spring does not take its length from `animations`: tile_spring > 0
 	// is the arc even when animations[slide] = 0 turned the eased slide off
-	const bool spring = wm->tile_spring;
+	const bool spring = wm->tile_spring > 0;
 	if ((duration <= 0 && !spring) || !wm->animation_supported
 			|| client->group == NULL || !client->mapped) {
 		return;
@@ -167,10 +210,16 @@ static void animation_start(struct client *client, struct wlr_box from,
 	if (client->anim.spring) {
 		double values[4] = { from.x, from.y, from.width, from.height };
 		double targets[4] = { to.x, to.y, to.width, to.height };
-		for (size_t i = 0; i < 4; i++) {
-			if (!spring_was) {
+		if (!spring_was) {
+			double stiffness, damping;
+			tile_spring_constants(wm, from, to, &stiffness, &damping);
+			for (size_t i = 0; i < 4; i++) {
 				wlr_fx_spring_init(&client->anim.springs[i], values[i]);
+				wlr_fx_spring_set_constants(&client->anim.springs[i],
+					stiffness, damping);
 			}
+		}
+		for (size_t i = 0; i < 4; i++) {
 			wlr_fx_spring_set_target(&client->anim.springs[i], targets[i]);
 		}
 		// The frame the springs are stepped from is now, not the start of a
@@ -495,9 +544,12 @@ bool client_animation_update(struct wm *wm) {
 			if (dt < 0) {
 				dt = 0;
 			}
+			double speed = wm->tile_spring_speed > 0.0f
+				? (double)wm->tile_spring_speed : 1.0;
 			bool active = false;
 			for (size_t i = 0; i < 4; i++) {
-				wlr_fx_spring_step(&client->anim.springs[i], (double)dt);
+				wlr_fx_spring_step(&client->anim.springs[i],
+					(double)dt * speed);
 				active |= wlr_fx_spring_active(&client->anim.springs[i]);
 			}
 			box = (struct wlr_box){

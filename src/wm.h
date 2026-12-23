@@ -1321,8 +1321,11 @@ struct wm {
 	struct wlr_fx_effect_shader *animation_close_shader;
 	bool animation_supported;
 	// The tile changes move on a spring (wlr_fx_spring) instead of the eased
-	// clock when this is on; 0, the default, is the slide of always
-	bool tile_spring;
+	// clock: the number of bounces (0, the default, is the slide of always;
+	// 1 is the arc of always, 2..8 more, smaller bounces) and the speed
+	// multiplier (1.0 is the default feel)
+	int tile_spring;
+	float tile_spring_speed;
 	// Windows that map while the session is younger than this many ms appear
 	// at once instead of fading in; `startup_ms` is the clock at startup (in
 	// `animation_now()`'s domain, which a pinned test clock can move)
