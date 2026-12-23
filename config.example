@@ -945,14 +945,17 @@ shot_dir = ~/Pictures
 # whole-string comparison: `rule = firefox * exact` does not match
 # `firefox-esr`.
 #
-# A rule is one-shot by default: the whole line is decided when the window maps
-# and its app_id/title are known (a title rule waits for the first title, up to
-# half a second), and a later rename does not apply it again. That way an
-# app_id-only `float` stays tiled after the person tiles it, and a browser
-# changing its title on every page does not drag the window back. `follow`
-# asks for one rule to run again on every title/app_id change; it applies when
-# it matches and does not undo its value when the title stops matching.
-# `rule = firefox "Picture-in-Picture" float follow` is the case it is for.
+# A rule is one-shot by default: once it has matched, a later rename does not
+# apply it again. A rule with a title that has not matched yet still gets its
+# chance when the title changes — a browser maps with a placeholder name and
+# says "Private Browsing" a moment later — while the whole line is decided once
+# the window's app_id and title are known (a title rule waits for the first
+# title, up to half a second). That way an app_id-only `float` stays tiled
+# after the person tiles it, and a browser changing its title on every page
+# does not drag the window back. `follow` asks for one rule to run again on
+# every title/app_id change; it applies when it matches and does not undo its
+# value when the title stops matching. `rule = firefox "Picture-in-Picture"
+# float follow` is the case it is for.
 #
 # A rule that says nothing about a field leaves that field alone, the rules
 # apply in the order of the file, and the last one that speaks wins (a window is

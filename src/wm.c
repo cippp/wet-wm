@@ -1558,12 +1558,15 @@ bool rule_matches(const struct rule *rule, const char *app_id,
  * title changes. The tiled place is a client id in the WM (rule_first), so it
  * comes free again when that window dies.
  *
- * Called at map and on every title/app_id change; before the one-shot decision
- * applies all matching rules, after it only `follow` rules. A rule that arrives
- * with a late title still has to be carried out on a window that is already
- * drawn: a float that only flips the flag leaves the window in its tile until
- * something else arranges, which is a window that floats "after you switch
- * workspace" and not when its title arrives. */
+ * Called at map and on every title/app_id change. Before the one-shot decision
+ * every matching rule applies; after it only `follow` rules and the title rules
+ * that have not matched yet — a browser maps with a placeholder title and says
+ * which window it is a moment later. A rule that has matched once is spent, so
+ * a later rename does not apply it again. A rule that arrives with a late title
+ * still has to be carried out on a window that is already drawn: a float that
+ * only flips the flag leaves the window in its tile until something else
+ * arranges, which is a window that floats "after you switch workspace" and not
+ * when its title arrives. */
 void rules_apply(struct wm *wm, struct client *client) {
 	const char *app_id = client_app_id(client);
 	const char *title = client_title(client);
@@ -1585,12 +1588,18 @@ void rules_apply(struct wm *wm, struct client *client) {
 
 	for (int i = 0; i < wm->rules_count; i++) {
 		const struct rule *rule = &wm->rules[i];
+		const bool matched = (client->rules_matched & (1u << i)) != 0;
 		if (follow_only && !rule->follow) {
-			continue;
+			// After the one-shot decision, only a title rule that has
+			// never matched gets another chance; one that has is spent
+			if (rule->title[0] == '\0' || matched) {
+				continue;
+			}
 		}
 		if (!rule_matches(rule, app_id, title)) {
 			continue;
 		}
+		client->rules_matched |= 1u << i;
 		if (rule->floating >= 0) {
 			floating = rule->floating;
 		}

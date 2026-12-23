@@ -35,9 +35,10 @@ What this scenario asserts, one property each:
 * `tiled_first` is about the windows of an app and not about one of them: the
   first window to match takes the layout and the next one floats, and the place
   comes free when the tiled one dies;
-* the same chance is spent once: a window renamed afterwards — a browser renames
-  itself on every page — is not dragged back to the workspace or the float its
-  new title would have asked for;
+* a title rule that did not match the first title still gets its chance on a
+  later rename — a browser maps with a placeholder name and says which window
+  it is a moment later — while a rule that has matched is spent and is not
+  applied again by a later rename;
 * a `rule` line that does not say what to do or what to match is refused, and the
   refusal names the shape the line should have, because a rule that is silently
   ignored is a window in the wrong place;
@@ -270,15 +271,24 @@ def main():
         pump(compositor, 100, HEIGHT // 2, MAGENTA,
              "the window on 4 once the title that matches its rule arrived")
 
-        # The chance is spent: a rename that a fresh rule would act on leaves the
-        # window where it is — on 4, where its first matching title put it, and
-        # not on 2, where `* "Splash"` would have sent it
+        # A title rule that did not match the first title gets a later chance:
+        # the rename to "Splash" moves the window to 2, where `* "Splash"` sends
+        # it — the rule had never matched before
         compositor.client_command("title Splash")
+        compositor.ok("settle")
+        compositor.ok("workspace 2")
         frame = pump(compositor, 100, HEIGHT // 2, MAGENTA,
-                     "the renamed window, still in the master column on 4")
+                     "the renamed window, in the master column on 2")
         check(frame, FLOAT_BOX[0] - 50, FLOAT_BOX[1] // 2, MAGENTA,
-              "the renamed window, still filling the master column")
+              "the renamed window, filling the master column on 2")
 
+        # ...and the rule that has matched once is spent: the title still
+        # matches `firefox "Private Browsing"`, but it does not send the window
+        # back to 4
+        compositor.client_command("title Private Browsing — again")
+        compositor.ok("settle")
+        frame = pump(compositor, 100, HEIGHT // 2, MAGENTA,
+                     "the renamed window, still in the master column on 2")
         compositor.ok("workspace 1")
         pump(compositor, WIDTH // 2, HEIGHT // 2, BACKGROUND,
              "the workspace the renamed window was not dragged back to")
@@ -581,6 +591,51 @@ rule = popapp "Pop" float follow
         expect(layout(compositor, 1) == "float",
                "a follow rule undid its value when the title stopped "
                "matching: %r" % (layout(compositor, 1),))
+
+    # A title rule is not limited to the title a window maps with: a browser
+    # maps with a placeholder name and says "Private Browsing" a moment later.
+    # The app_id rule floats the window at map and the title rule, which did not
+    # match then, runs on the rename and tiles it on 4 — without `follow`. Once
+    # it has matched it is spent: the window is floated by hand, and a rename
+    # that still matches does not tile it again.
+    late_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+rule = lateapp * float
+rule = lateapp "Private" tile workspace 4
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, late_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size %dx%d --color ff00ff --app-id lateapp --title Placeholder"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 1")
+        expect(layout(compositor, 1) == "float",
+               "the placeholder title did not take the app_id float rule: "
+               "%r" % (state_of(compositor, 1),))
+        compositor.client_channel_open()
+        compositor.client_command("title Private Browsing")
+        compositor.ok("settle")
+        compositor.ok("workspace 4")
+        pump(compositor, 100, HEIGHT // 2, MAGENTA,
+             "the window on 4 once the later title matched its rule")
+        expect(layout(compositor, 1) == "tile",
+               "the later title did not tile the window: %r"
+               % (state_of(compositor, 1),))
+        compositor.ok("focus 1")
+        compositor.ok("key f")
+        compositor.ok("settle")
+        expect(layout(compositor, 1) == "float",
+               "the float key did not float the window: %r"
+               % (layout(compositor, 1),))
+        compositor.client_command("title Private Browsing — again")
+        compositor.ok("settle")
+        expect(layout(compositor, 1) == "float",
+               "a rename re-applied a spent title rule: %r"
+               % (state_of(compositor, 1),))
 
     # `exact`: the whole string has to match, not a substring; `*` stays any.
     exact_config = """\

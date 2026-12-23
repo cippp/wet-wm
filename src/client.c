@@ -515,7 +515,8 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 			&& client_title(client)[0] != '\0') {
 		// Both halves of the name were there when the window mapped: the
 		// one-shot decision is made here, after the workspace it maps on is
-		// known, and later renames only reach the `follow` rules
+		// known; later renames reach the `follow` rules and the title rules
+		// that have not matched yet
 		client->rules_pending = false;
 		client->rules_pending_until = 0;
 	}

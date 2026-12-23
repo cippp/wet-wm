@@ -337,6 +337,11 @@ struct client {
 	// (an xdg client may send its title before its app_id) stop waiting and
 	// settle: the same clock as the title wait, 0 when settled
 	int64_t rules_pending_until;
+	// The rules that have matched this window once, one bit per rule: a
+	// non-`follow` rule with a title that has not matched yet may still catch
+	// the window when its title changes (a browser names itself in two steps),
+	// and one that has matched is spent — a later rename does not apply it again
+	uint32_t rules_matched;
 	// The size the client gave itself when it mapped, before the layout
 	// configured it: the tiled place takes it away, and a rule that only arrives
 	// with the title gives it back when it floats the window

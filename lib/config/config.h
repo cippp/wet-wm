@@ -428,12 +428,14 @@ enum rule_state {
  * the order the file gives them and the last one that speaks wins, which for a
  * window on exactly one workspace is the only thing "the last one" can mean.
  *
- * By default a rule is **one-shot**: the whole rule is decided when the window
- * maps and its first title arrives (the wait for a title rule), and a later
- * rename does not re-apply it. `follow` makes that rule run again on every
- * title/app_id change; it applies when it matches and never undoes a value
- * when the title stops matching. `exact` makes the non-`*` halves compare the
- * whole string instead of finding a substring. */
+ * By default a rule is **one-shot**: it applies once and a later rename does
+ * not re-apply it. A rule with a title that has not matched yet still gets a
+ * chance on a later title change — a browser maps with a placeholder name and
+ * names its window a moment later — while the whole line is decided once both
+ * halves are known (the wait for a title rule). `follow` makes that rule run
+ * again on every title/app_id change; it applies when it matches and never
+ * undoes a value when the title stops matching. `exact` makes the non-`*`
+ * halves compare the whole string instead of finding a substring. */
 struct rule {
 	char app_id[RULE_APP_ID];
 	char title[RULE_TITLE];
