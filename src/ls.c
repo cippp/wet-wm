@@ -149,21 +149,32 @@ static bool parse_workspace(const char *line, struct workspace_record *workspace
 static bool parse_client(const char *line, struct client_record *client) {
 	char floating[8];
 	char focus[16];
+	int app_end = 0;
 	int offset = 0;
 
 	client->has_box = false;
 	int fields = sscanf(line, "client %d workspace %d output %63s %7s %15s %15s"
-		" geom %d,%d %dx%d wanted %dx%d app_id %127s title %n",
+		" geom %d,%d %dx%d wanted %dx%d app_id %127s%n",
 		&client->id, &client->workspace, client->output, floating, focus,
 		client->state, &client->x, &client->y, &client->width,
 		&client->height, &client->wanted_width, &client->wanted_height,
-		client->app_id, &offset);
-	if (fields == 13 && offset > 0) {
+		client->app_id, &app_end);
+	if (fields == 13 && app_end > 0) {
+		// The optional `sticky` flag comes before the title, which is the
+		// rest of the line; a file from before the flag moved there had it
+		// after the title, and that remains part of the title it prints
+		const char *rest = line + app_end;
+		if (strncmp(rest, " sticky", 7) == 0 && rest[7] == ' ') {
+			rest += 7;
+		}
+		if (strncmp(rest, " title ", 7) != 0) {
+			return false;
+		}
+		client->title = rest + 7;
 		client->has_box = true;
 	} else {
 		// A state file a session of an older build wrote: it has no box, and
 		// the tree is still the tree its windows make
-		offset = 0;
 		fields = sscanf(line, "client %d workspace %d output %63s %7s %15s"
 			" %15s app_id %127s title %n", &client->id,
 			&client->workspace, client->output, floating, focus,
@@ -171,9 +182,8 @@ static bool parse_client(const char *line, struct client_record *client) {
 		if (fields != 7 || offset == 0) {
 			return false;
 		}
+		client->title = line + offset;
 	}
-	// The title is the free text and the reason it is last: it is never parsed
-	client->title = line + offset;
 	client->floating = strcmp(floating, "float") == 0 ? "float" : "tile";
 	client->focus = strcmp(focus, "focused") == 0 ? "focused" : "unfocused";
 	return true;

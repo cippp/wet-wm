@@ -34,6 +34,7 @@
 
 #include "wm.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -85,6 +86,44 @@ static void text_add(struct text *text, const char *format, ...) {
 	vsnprintf(text->data + text->length, (size_t)needed + 1, format, args);
 	va_end(args);
 	text->length += (size_t)needed;
+}
+
+/* One byte at a time, for text that has to be cleaned as it is added */
+static void text_add_char(struct text *text, char c) {
+	if (text->failed) {
+		return;
+	}
+	if (text->length + 2 > text->capacity) {
+		size_t capacity = text->capacity > 0 ? text->capacity : 1024;
+		while (capacity < text->length + 2) {
+			capacity *= 2;
+		}
+		char *data = realloc(text->data, capacity);
+		if (data == NULL) {
+			text->failed = true;
+			return;
+		}
+		text->data = data;
+		text->capacity = capacity;
+	}
+	text->data[text->length++] = c;
+	text->data[text->length] = '\0';
+}
+
+/* Free text in a line of `state`: one record per line means a newline or another
+ * control character would split it, so those become spaces (and an app_id, which
+ * is one token, has every whitespace turned into `_`). Ordinary spaces stay, so
+ * a title reads as the title and a workspace name keeps its words */
+static void text_add_clean(struct text *text, const char *value, bool token) {
+	for (const char *p = value; *p != '\0'; p++) {
+		unsigned char c = (unsigned char)*p;
+		if (c < 0x20 || c == 0x7f) {
+			c = token ? '_' : ' ';
+		} else if (token && isspace(c)) {
+			c = '_';
+		}
+		text_add_char(text, (char)c);
+	}
 }
 
 /* The whole file or nothing: the new text goes next to the old one and is
@@ -157,7 +196,12 @@ static const char *window_state_name(enum window_state state) {
  * instead of searching them: the outputs in layout order, the workspaces the
  * session has by number, then the windows in the order the layout walks them — the master
  * column first, because that is the head of the client list. A field that has
- * nothing to say is `-`, so a line never loses its shape. */
+ * nothing to say is `-`, so a line never loses its shape.
+ *
+ * The line is the contract (docs/wet-wm.md, `test/state_format.py`): the keys
+ * are stable words, `app_id` is one token, the optional `sticky` flag comes
+ * before `title`, and `title` is the rest of the line — spaces, quotes and all,
+ * with control characters made spaces so one window is always one line. */
 static void state_write(struct wm *wm) {
 	struct text text = {0};
 
@@ -169,9 +213,11 @@ static void state_write(struct wm *wm) {
 		struct wlr_box box;
 		wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
 			&box);
-		text_add(&text, "output %s %dx%d at %d,%d %s\n",
-			output->wlr_output->name, output->wlr_output->width,
-			output->wlr_output->height, box.x, box.y,
+		text_add(&text, "output ");
+		text_add_clean(&text, output->wlr_output->name, true);
+		text_add(&text, " %dx%d at %d,%d %s\n",
+			output->wlr_output->width, output->wlr_output->height,
+			box.x, box.y,
 			output->off || !output->wlr_output->enabled
 				? "disabled" : "enabled");
 	}
@@ -183,8 +229,10 @@ static void state_write(struct wm *wm) {
 		// mfact is a fraction of the width; a percent is what `setmfact`
 		// speaks and what a person reads
 		int mfact = (int)(workspace->mfact * 100.0f + 0.5f);
-		text_add(&text, "workspace %d %s %s mfact %d nmaster %d windows %d\n",
-			i + 1, name, layout_to_name(workspace->layout), mfact,
+		text_add(&text, "workspace %d ", i + 1);
+		text_add_clean(&text, name, false);
+		text_add(&text, " %s mfact %d nmaster %d windows %d\n",
+			layout_to_name(workspace->layout), mfact,
 			workspace->nmaster, workspace_windows(wm, i + 1));
 	}
 
@@ -207,19 +255,24 @@ static void state_write(struct wm *wm) {
 		// numbers a person needs to see whether the layout stretched a window
 		// or the window kept its own
 		struct wlr_box box = drawn_box(client);
-		text_add(&text, "client %d workspace %d output %s %s %s %s "
-			"geom %d,%d %dx%d wanted %dx%d app_id %s title %s%s\n",
-			client->id, client->workspace, output,
+		text_add(&text, "client %d workspace %d output ", client->id,
+			client->workspace);
+		text_add_clean(&text, output, true);
+		text_add(&text, " %s %s %s geom %d,%d %dx%d wanted %dx%d app_id ",
 			// A window waiting for the title its rules ask about is drawn where
 			// a float goes, so it is a float in the state as well
 			client->floating || client->rules_wait ? "float" : "tile",
 			wm->focused == client->id ? "focused" : "unfocused",
 			window_state_name(client->state),
 			box.x, box.y, box.width, box.height,
-			client->wanted.width, client->wanted.height,
-			app_id[0] != '\0' ? app_id : "-",
-			title[0] != '\0' ? title : "-",
-			client->sticky ? " sticky" : "");
+			client->wanted.width, client->wanted.height);
+		text_add_clean(&text, app_id[0] != '\0' ? app_id : "-", true);
+		if (client->sticky) {
+			text_add(&text, " sticky");
+		}
+		text_add(&text, " title ");
+		text_add_clean(&text, title[0] != '\0' ? title : "-", false);
+		text_add(&text, "\n");
 	}
 
 	file_write(wm->state_path, &text);

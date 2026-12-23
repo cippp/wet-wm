@@ -92,7 +92,8 @@ STATE = re.compile(
     r"|output \S+ \d+x\d+ at -?\d+,-?\d+ (enabled|disabled)"
     r"|workspace -?\d+ \S+ \S+ mfact -?\d+ nmaster -?\d+ windows -?\d+"
     r"|client -?\d+ workspace -?\d+ output \S+ (float|tile) (focused|unfocused)"
-    r" \S+ geom -?\d+,-?\d+ \d+x\d+ wanted \d+x\d+ app_id \S+ title .*)$")
+    r" \S+ geom -?\d+,-?\d+ \d+x\d+ wanted \d+x\d+ app_id \S+"
+    r"( sticky)? title .*)$")
 
 
 def raw(compositor, payload):
