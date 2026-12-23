@@ -1056,6 +1056,7 @@ static void client_destroy(struct client *client) {
 	// Out of the list, so out of `state` — including in the float layout, where
 	// nothing above arranges and the line would stay for a window that is gone
 	runtime_changed(wm);
+	runtime_session_changed(wm);
 	free(client);
 }
 

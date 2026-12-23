@@ -963,10 +963,15 @@ struct wm {
 	// the live way into a running session
 	char state_path[PATH_MAX];
 	char settings_path[PATH_MAX];
-	// The settings file as this compositor last wrote it, and the tick that
-	// reads it again when somebody else changed it (see runtime_start()): a
-	// write of our own is not an edit, and the stamp is how the tick knows
+	// `.../session` is the workspaces and windows in a form that is both read
+	// and written, like `settings`; `state` is the output-only view
+	char session_path[PATH_MAX];
+	// The settings and session files as this compositor last wrote them, and
+	// the tick that reads them again when somebody else changed them (see
+	// runtime_start()): a write of our own is not an edit, and the stamp is how
+	// the tick knows
 	struct config_stamp settings_stamp;
+	struct config_stamp session_stamp;
 	struct wl_event_source *settings_watch;
 	// The panel that is waiting for the grace before it is brought back: a
 	// cable that blips is not a screen that is gone (see outputs_revive_soon())
@@ -2431,6 +2436,11 @@ void cmd_out_gaps(struct control *control, int argc, char **argv, void *data);
 
 /* wm.c */
 void toggle_floating(struct wm *wm);
+/* Whether a window floats: the session file sets it without needing the focus */
+void client_set_floating(struct wm *wm, struct client *client, bool floating);
+/* Moves a window to an output by name: a tile gets that output's layout, a
+ * float is centered in its usable area. False for an unknown or disabled screen */
+bool client_move_output(struct wm *wm, struct client *client, const char *name);
 
 /* A window no layout can hold: one another window opened, or one that asked for
  * a size it cannot be given. Both float, and both are placed over their parent
@@ -2513,6 +2523,7 @@ void runtime_start(struct wm *wm);
  * happens rather than in a frame */
 void runtime_changed(struct wm *wm);
 void runtime_state_changed(struct wm *wm);
+void runtime_session_changed(struct wm *wm);
 /* Where the state file is: the same name the compositor writes, for a reader that
  * is not a compositor */
 bool runtime_state_path(char *buffer, size_t size);

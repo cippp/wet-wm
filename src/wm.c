@@ -3027,12 +3027,11 @@ void client_place_tile(struct wm *wm, struct client *client,
  * tile's corner) and forgets what the person did with it. The box a float has is
  * the float's, so it is kept here instead; see
  * docs/design-decisions/float-box-as-state.md in the project root. */
-void toggle_floating(struct wm *wm) {
-	struct client *client = find_client(wm, wm->focused);
-	if (client == NULL) {
+void client_set_floating(struct wm *wm, struct client *client, bool floating) {
+	if (client == NULL || client->floating == floating) {
 		return;
 	}
-	client->floating = !client->floating;
+	client->floating = floating;
 	if (!client->floating) {
 		// Back in the layout: the layout gives the geometry, not the snap
 		client->snapped = false;
@@ -3071,6 +3070,67 @@ void toggle_floating(struct wm *wm) {
 	// that just became floating gets the bar `titlebar = float` gives it, and a
 	// tiled one loses it, without waiting for a resize
 	client_apply_effects(client);
+}
+
+void toggle_floating(struct wm *wm) {
+	struct client *client = find_client(wm, wm->focused);
+	if (client == NULL) {
+		return;
+	}
+	client_set_floating(wm, client, !client->floating);
+}
+
+bool client_move_output(struct wm *wm, struct client *client, const char *name) {
+	if (client == NULL || !client->mapped || name == NULL || name[0] == '\0') {
+		return false;
+	}
+	struct output *target = NULL;
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (strcmp(output->wlr_output->name, name) == 0) {
+			target = output;
+			break;
+		}
+	}
+	if (target == NULL || target->off || !target->wlr_output->enabled) {
+		return false;
+	}
+	if (output_of_client(wm, client) == target) {
+		return true;
+	}
+	struct wlr_box area = place_area(wm, target);
+	if (area.width <= 0 || area.height <= 0) {
+		return false;
+	}
+	if (client->floating
+			|| wm->workspaces[client->workspace - 1].layout == LAYOUT_FLOAT) {
+		struct wlr_box from = drawn_box(client);
+		int width = from.width > 0 ? from.width : 1;
+		int height = from.height > 0 ? from.height : 1;
+		int x = area.x + (area.width - width) / 2;
+		int y = area.y + (area.height - height) / 2;
+		if (x + width > area.x + area.width) {
+			x = area.x + area.width - width;
+		}
+		if (y + height > area.y + area.height) {
+			y = area.y + area.height - height;
+		}
+		if (x < area.x) {
+			x = area.x;
+		}
+		if (y < area.y) {
+			y = area.y;
+		}
+		client_set_position(client, x, y);
+	} else {
+		struct wlr_box tile = layout_box(wm, target);
+		if (tile.width <= 0 || tile.height <= 0) {
+			tile = area;
+		}
+		client_set_position(client, tile.x, tile.y);
+	}
+	arrange(wm);
+	return true;
 }
 
 /* dwl's setmfact(): the master column as a fraction of the width, moved by a
@@ -3422,6 +3482,9 @@ void arrange(struct wm *wm) {
 	// window: `state` is written here because this is where a layout change, a
 	// new window and a workspace switch all arrive
 	runtime_changed(wm);
+	// `session` carries the workspaces' layout, mfact and nmaster and each
+	// window's workspace, output and float flag: the same events change it
+	runtime_session_changed(wm);
 	// A workspace switch, a window that maps or is minimized: every one of them
 	// can change which app a rule keeps the session awake for, and this is where
 	// they all arrive (see rule_inhibits())

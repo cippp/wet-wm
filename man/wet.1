@@ -121,6 +121,13 @@ same syntax and read back a second after it is saved.  Only one of this file
 and the configuration file is watched, so there is never a question of which
 one won.
 .TP
+.I $XDG_RUNTIME_DIR/wet/session
+The working session in editable lines: each workspace's layout, mfact and
+nmaster, and each window's workspace, output and float flag.  The session
+reads it back a second after a line is changed; adding
+.B close
+to a client line asks that window to close.
+.TP
 .I $XDG_RUNTIME_DIR/wet/state
 The state of the session, flat, every line saying what it is: the screens, the
 workspaces, the windows.  Written by the session and read by

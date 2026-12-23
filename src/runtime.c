@@ -1,24 +1,28 @@
 /*
- * The two files the compositor leaves in $XDG_RUNTIME_DIR/wet.
+ * The three files the compositor leaves in $XDG_RUNTIME_DIR/wet.
  *
  * `state` says what is happening now — the outputs, the workspaces and the
  * windows — one record per line, with the first word saying what the line is and
  * the free text (a title) last, so `grep` and `awk '{print $1}'` can read it
  * without a parser. `settings` is the config in effect, written in the config
  * file's own syntax: the channel can move a number or switch an effect, and the
- * file that describes the session has to say so. It parses back into the same
- * struct, so it is a config and not a log.
+ * file that describes the session has to say so. `session` is the working side
+ * of the same session — the workspaces and the windows, in lines that are read
+ * back as well as written: a `sed` on a workspace's `layout`, `mfact` or
+ * `nmaster`, or on a client's `workspace`, `output` or `layout`, is the shell's
+ * way into the session without a socket or a helper. `session` parses back into
+ * the same fields, so it is a description and not a log.
  *
  * `state` is output only: nothing reads it back, so there is no precedence to
  * decide and a damaged file is thrown away and written again at the next change.
- * `settings` is both — what the compositor is set to, and the live way to change
- * what it is set to: the file is watched here, and an edit applies in a second,
- * like a `reload` that came from another file. The config file is still read at
- * startup and on `reload`, which is where "put it back the way the file says"
- * comes from; nothing else reads it, so there is one watcher and one answer to
- * what is in effect. That is also why these are in /run and not in ~/.config — a
- * session's state is not a setting, and bringing it back after a restart is a
- * different feature (session restore) with a switch of its own.
+ * `settings` and `session` are both — what the compositor is set to, and the
+ * live way to change it: both are watched here, and an edit applies in a second.
+ * The config file is still read at startup and on `reload`, which is where "put
+ * it back the way the file says" comes from; nothing else reads it, so there is
+ * one watcher and one answer to what is in effect. That is also why these are
+ * in /run and not in ~/.config — a session's state is not a setting, and
+ * bringing it back after a restart is a different feature (session restore) with
+ * a switch of its own.
  *
  * Written atomically — a `.new` file and a `rename` — because a reader that
  * opens one while it is being written (a bar, a script, `watch cat`) must not see
@@ -322,6 +326,431 @@ static void settings_write(struct wm *wm) {
 	config_stamp_get(wm->settings_path, &wm->settings_stamp);
 }
 
+/* Whether the file already has exactly these bytes: `session` is rewritten
+ * after an arrangement, and a focus or a workspace switch that left it the same
+ * must not change its mtime under a reader. */
+static bool text_same_file(const char *path, const struct text *text) {
+	if (text->failed) {
+		return false;
+	}
+	const char *data = text->data != NULL ? text->data : "";
+	size_t length = text->length;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) {
+		return false;
+	}
+	char buffer[4096];
+	size_t offset = 0;
+	bool same = true;
+	ssize_t n;
+	while ((n = read(fd, buffer, sizeof(buffer))) > 0) {
+		if (offset > length || (size_t)n > length - offset
+				|| memcmp(data + offset, buffer, (size_t)n) != 0) {
+			same = false;
+			break;
+		}
+		offset += (size_t)n;
+	}
+	if (n < 0) {
+		same = false;
+	}
+	close(fd);
+	return same && offset == length;
+}
+
+/* The session as it stands: the workspaces' layout, mfact and nmaster, and
+ * every window's workspace, output and float flag. It is the file a person
+ * edits with `sed`, so it has its own small syntax and its header says what
+ * the lines mean; it is rewritten only when the text changed. */
+static void session_write(struct wm *wm) {
+	if (wm->session_path[0] == '\0' || wm->shutting_down) {
+		return;
+	}
+	struct text text = {0};
+	text_add(&text,
+		"# wet session: the workspaces and windows, written by the compositor\n"
+		"# and read back. Edit a line and it applies on the next tick (about a\n"
+		"# second):\n"
+		"#   workspace <n> layout <name> mfact <percent> nmaster <n>\n"
+		"#   client <id> workspace <n> output <name> layout <tile|float>\n"
+		"# Add `close` to a client line to ask that window to close. The count\n"
+		"# of windows is in `state`.\n");
+	for (int i = 0; i < wm->workspace_count; i++) {
+		struct workspace *workspace = &wm->workspaces[i];
+		int mfact = (int)(workspace->mfact * 100.0f + 0.5f);
+		text_add(&text,
+			"workspace %d layout %s mfact %d nmaster %d\n",
+			i + 1, layout_to_name(workspace->layout), mfact,
+			workspace->nmaster);
+	}
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		struct output *screen = output_of_client(wm, client);
+		const char *output = screen != NULL
+			? screen->wlr_output->name : "-";
+		text_add(&text, "client %d workspace %d output %s layout %s\n",
+			client->id, client->workspace, output,
+			client->floating ? "float" : "tile");
+	}
+	if (!text_same_file(wm->session_path, &text)) {
+		file_write(wm->session_path, &text);
+	}
+	free(text.data);
+	// What was just written, so the watcher does not read the compositor's
+	// own write back as somebody's edit
+	config_stamp_get(wm->session_path, &wm->session_stamp);
+}
+
+struct session_workspace {
+	bool seen;
+	int index;
+	bool has_layout;
+	enum layout layout;
+	bool has_mfact;
+	int mfact;
+	bool has_nmaster;
+	int nmaster;
+};
+
+struct session_client {
+	int id;
+	bool has_workspace;
+	int workspace;
+	bool has_output;
+	char output[128];
+	bool has_layout;
+	bool floating;
+	bool close;
+};
+
+static bool session_error(char *err, size_t errlen, const char *format, ...) {
+	va_list args;
+	va_start(args, format);
+	vsnprintf(err, errlen, format, args);
+	va_end(args);
+	return false;
+}
+
+static bool session_int(const char *text, int min, int max, int *out) {
+	char *end = NULL;
+	errno = 0;
+	long value = strtol(text, &end, 10);
+	if (errno != 0 || end == text || *end != '\0'
+			|| value < min || value > max) {
+		return false;
+	}
+	*out = (int)value;
+	return true;
+}
+
+static struct output *session_output(struct wm *wm, const char *name) {
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (strcmp(output->wlr_output->name, name) == 0) {
+			return output;
+		}
+	}
+	return NULL;
+}
+
+/* Parses the whole file before anything moves: a line that does not read is the
+ * file not being a request, and the session stays as it is until it does. */
+static bool session_apply(struct wm *wm, const char *path, char *err,
+		size_t errlen) {
+	struct session_workspace workspaces[WORKSPACES] = {0};
+	struct session_client *clients = NULL;
+	size_t client_count = 0;
+	size_t client_cap = 0;
+	FILE *file = fopen(path, "r");
+	if (file == NULL) {
+		return session_error(err, errlen, "%s: %s", path, strerror(errno));
+	}
+	char *line = NULL;
+	size_t capacity = 0;
+	ssize_t length;
+	int lineno = 0;
+	bool ok = true;
+	while (ok && (length = getline(&line, &capacity, file)) >= 0) {
+		lineno++;
+		if (length > 0 && line[length - 1] == '\n') {
+			line[length - 1] = '\0';
+		}
+		char *tokens[64];
+		int ntok = 0;
+		char *save = NULL;
+		for (char *token = strtok_r(line, " \t\r", &save);
+				token != NULL;
+				token = strtok_r(NULL, " \t\r", &save)) {
+			if (ntok >= (int)(sizeof(tokens) / sizeof(tokens[0]))) {
+				ok = session_error(err, errlen, "line %d: too many fields",
+					lineno);
+				break;
+			}
+			tokens[ntok++] = token;
+		}
+		if (!ok || ntok == 0 || tokens[0][0] == '#') {
+			continue;
+		}
+		if (strcmp(tokens[0], "workspace") == 0) {
+			int index = 0;
+			if (ntok < 2 || !session_int(tokens[1], 1,
+					wm->workspace_count < WORKSPACES
+						? wm->workspace_count : WORKSPACES, &index)) {
+				ok = session_error(err, errlen,
+					"line %d: workspace needs a number 1..%d", lineno,
+					wm->workspace_count);
+				break;
+			}
+			struct session_workspace *update = &workspaces[index - 1];
+			update->seen = true;
+			update->index = index;
+			for (int i = 2; ok && i < ntok; ) {
+				if (strcmp(tokens[i], "layout") == 0) {
+					enum layout layout;
+					if (i + 1 >= ntok
+							|| !layout_from_name(tokens[i + 1], &layout)) {
+						ok = session_error(err, errlen,
+							"line %d: unknown layout after workspace %d",
+							lineno, index);
+						break;
+					}
+					update->has_layout = true;
+					update->layout = layout;
+					i += 2;
+				} else if (strcmp(tokens[i], "mfact") == 0) {
+					int mfact;
+					if (i + 1 >= ntok
+							|| !session_int(tokens[i + 1], 10, 90, &mfact)) {
+						ok = session_error(err, errlen,
+							"line %d: mfact needs a percent 10..90",
+							lineno);
+						break;
+					}
+					update->has_mfact = true;
+					update->mfact = mfact;
+					i += 2;
+				} else if (strcmp(tokens[i], "nmaster") == 0) {
+					int nmaster;
+					if (i + 1 >= ntok
+							|| !session_int(tokens[i + 1], 0, 64,
+								&nmaster)) {
+						ok = session_error(err, errlen,
+							"line %d: nmaster needs a number 0..64",
+							lineno);
+						break;
+					}
+					update->has_nmaster = true;
+					update->nmaster = nmaster;
+					i += 2;
+				} else {
+					ok = session_error(err, errlen,
+						"line %d: unknown workspace field `%s`",
+						lineno, tokens[i]);
+				}
+			}
+		} else if (strcmp(tokens[0], "client") == 0) {
+			int id = 0;
+			if (ntok < 2 || !session_int(tokens[1], 1, INT32_MAX, &id)) {
+				ok = session_error(err, errlen,
+					"line %d: client needs an id", lineno);
+				break;
+			}
+			if (find_client(wm, id) == NULL) {
+				ok = session_error(err, errlen,
+					"line %d: no client %d", lineno, id);
+				break;
+			}
+			struct session_client update = { .id = id };
+			bool any = false;
+			for (int i = 2; ok && i < ntok; ) {
+				if (strcmp(tokens[i], "workspace") == 0) {
+					int workspace;
+					if (i + 1 >= ntok
+							|| !session_int(tokens[i + 1], 1,
+								wm->workspace_count, &workspace)) {
+						ok = session_error(err, errlen,
+							"line %d: client %d needs a workspace "
+							"1..%d", lineno, id,
+							wm->workspace_count);
+						break;
+					}
+					update.has_workspace = true;
+					update.workspace = workspace;
+					any = true;
+					i += 2;
+				} else if (strcmp(tokens[i], "output") == 0) {
+					if (i + 1 >= ntok) {
+						ok = session_error(err, errlen,
+							"line %d: client %d needs an output",
+							lineno, id);
+						break;
+					}
+					struct output *output = session_output(wm,
+						tokens[i + 1]);
+					if (output == NULL || output->off
+							|| !output->wlr_output->enabled) {
+						ok = session_error(err, errlen,
+							"line %d: no enabled output `%s`",
+							lineno, tokens[i + 1]);
+						break;
+					}
+					update.has_output = true;
+					snprintf(update.output, sizeof(update.output), "%s",
+						tokens[i + 1]);
+					any = true;
+					i += 2;
+				} else if (strcmp(tokens[i], "layout") == 0) {
+					if (i + 1 >= ntok
+							|| (strcmp(tokens[i + 1], "tile") != 0
+								&& strcmp(tokens[i + 1], "float") != 0)) {
+						ok = session_error(err, errlen,
+							"line %d: client %d layout must be "
+							"tile or float", lineno, id);
+						break;
+					}
+					update.has_layout = true;
+					update.floating = strcmp(tokens[i + 1], "float") == 0;
+					any = true;
+					i += 2;
+				} else if (strcmp(tokens[i], "close") == 0) {
+					update.close = true;
+					any = true;
+					i += 1;
+				} else {
+					ok = session_error(err, errlen,
+						"line %d: unknown client field `%s`",
+						lineno, tokens[i]);
+				}
+			}
+			if (!ok) {
+				break;
+			}
+			if (!any) {
+				ok = session_error(err, errlen,
+					"line %d: client %d has nothing to change",
+					lineno, id);
+				break;
+			}
+			if (client_count == client_cap) {
+				size_t new_cap = client_cap == 0 ? 16 : client_cap * 2;
+				struct session_client *grown = realloc(clients,
+					new_cap * sizeof(*clients));
+				if (grown == NULL) {
+					ok = session_error(err, errlen, "out of memory");
+					break;
+				}
+				clients = grown;
+				client_cap = new_cap;
+			}
+			clients[client_count++] = update;
+		} else {
+			ok = session_error(err, errlen, "line %d: unknown line `%s`",
+				lineno, tokens[0]);
+		}
+	}
+	free(line);
+	fclose(file);
+	if (!ok) {
+		free(clients);
+		return false;
+	}
+
+	bool relayout = false;
+	bool workspace_changed = false;
+	for (int i = 0; i < wm->workspace_count && i < WORKSPACES; i++) {
+		struct session_workspace *update = &workspaces[i];
+		if (!update->seen) {
+			continue;
+		}
+		struct workspace *workspace = &wm->workspaces[i];
+		bool changed = false;
+		if (update->has_layout && workspace->layout != update->layout) {
+			workspace->layout = update->layout;
+			changed = true;
+		}
+		if (update->has_mfact) {
+			int current = (int)(workspace->mfact * 100.0f + 0.5f);
+			if (current != update->mfact) {
+				workspace->mfact = update->mfact / 100.0f;
+				changed = true;
+			}
+		}
+		if (update->has_nmaster
+				&& workspace->nmaster != update->nmaster) {
+			workspace->nmaster = update->nmaster;
+			changed = true;
+		}
+		if (changed) {
+			workspace_changed = true;
+			if (i + 1 == wm->workspace) {
+				relayout = true;
+			}
+		}
+	}
+	for (size_t i = 0; i < client_count; i++) {
+		struct session_client *update = &clients[i];
+		struct client *client = find_client(wm, update->id);
+		if (client == NULL) {
+			continue;
+		}
+		if (update->has_workspace
+				&& client->workspace != update->workspace) {
+			workspace_move(wm, client, update->workspace);
+		}
+		if (update->has_layout && client->floating != update->floating) {
+			client_set_floating(wm, client, update->floating);
+		}
+		if (update->has_output) {
+			client_move_output(wm, client, update->output);
+		}
+		if (update->close) {
+			client_send_close(client);
+		}
+	}
+	free(clients);
+	if (relayout) {
+		arrange(wm);
+	} else if (workspace_changed) {
+		runtime_state_changed(wm);
+	}
+	runtime_session_changed(wm);
+	return true;
+}
+
+/* The session file once a second, on the same tick as `settings`: a stat and
+ * a stamp compare, so the file is only read when somebody else wrote it. */
+static void session_watch_check(struct wm *wm) {
+	if (wm->session_path[0] == '\0') {
+		return;
+	}
+	struct config_stamp now;
+	config_stamp_get(wm->session_path, &now);
+	if (config_stamp_same(&now, &wm->session_stamp)) {
+		return;
+	}
+	// Taken before the read, so a file caught half-written is reported once and
+	// not once per tick until the next save
+	wm->session_stamp = now;
+	if (!now.present) {
+		wlr_log(WLR_INFO, "wet: session file is gone, writing it again");
+		session_write(wm);
+		return;
+	}
+	if (now.size == 0) {
+		wlr_log(WLR_INFO, "wet: session is empty, keeping what is on "
+			"screen");
+		return;
+	}
+	char err[256] = "";
+	if (!session_apply(wm, wm->session_path, err, sizeof(err))) {
+		wlr_log(WLR_ERROR, "wet: session changed, keeping what is on "
+			"screen: %s", err);
+	} else {
+		wlr_log(WLR_INFO, "wet: session applied from %s",
+			wm->session_path);
+	}
+}
+
 /* The state file's name, with or without a session behind it: `--ls` reads what
  * a running compositor wrote, so it needs the path and not the compositor. False
  * when there is no runtime directory to have a file in. */
@@ -344,16 +773,12 @@ bool runtime_state_path(char *buffer, size_t size) {
  * until it does. */
 #define SETTINGS_WATCH_MS 1000
 
-static int settings_watch_tick(void *data) {
-	struct wm *wm = data;
+static void settings_watch_check(struct wm *wm) {
 	struct config_stamp now;
 
-	// A wayland timer is one shot: the next tick is armed here, and not at the
-	// end, so that a changed file and an unchanged one both keep the watch
-	wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
 	config_stamp_get(wm->settings_path, &now);
 	if (config_stamp_same(&now, &wm->settings_stamp)) {
-		return 0;
+		return;
 	}
 	// Taken before the read, so a file caught half-written is reported once and
 	// not once per tick until the next save
@@ -365,7 +790,7 @@ static int settings_watch_tick(void *data) {
 	if (now.size == 0) {
 		wlr_log(WLR_INFO, "wet: settings is empty, keeping what is on "
 			"screen");
-		return 0;
+		return;
 	}
 	char err[256] = "";
 	if (!config_apply_settings(wm, wm->settings_path, err, sizeof(err))) {
@@ -377,6 +802,16 @@ static int settings_watch_tick(void *data) {
 		wlr_log(WLR_INFO, "wet: settings applied from %s",
 			wm->settings_path);
 	}
+}
+
+static int settings_watch_tick(void *data) {
+	struct wm *wm = data;
+
+	// A wayland timer is one shot: the next tick is armed here, and not at the
+	// end, so that a changed file and an unchanged one both keep the watch
+	wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
+	settings_watch_check(wm);
+	session_watch_check(wm);
 	return 0;
 }
 
@@ -387,6 +822,9 @@ static void settings_watch_start(struct wm *wm) {
 	struct wl_event_loop *loop = wl_display_get_event_loop(wm->display);
 
 	config_stamp_get(wm->settings_path, &wm->settings_stamp);
+	if (wm->session_path[0] != '\0') {
+		config_stamp_get(wm->session_path, &wm->session_stamp);
+	}
 	wm->settings_watch = wl_event_loop_add_timer(loop, settings_watch_tick,
 		wm);
 	if (wm->settings_watch == NULL) {
@@ -435,8 +873,8 @@ void runtime_start(struct wm *wm) {
 	// a state file. A compositor that got this far has one — the socket is in it
 	// — so this is the odd case, said once and not retried
 	if (runtime == NULL || runtime[0] != '/') {
-		wlr_log(WLR_INFO, "wet: no $XDG_RUNTIME_DIR, no state or settings "
-			"file");
+		wlr_log(WLR_INFO, "wet: no $XDG_RUNTIME_DIR, no state, settings or "
+			"session file");
 		return;
 	}
 	snprintf(directory, sizeof(directory), "%s/wet", runtime);
@@ -446,7 +884,8 @@ void runtime_start(struct wm *wm) {
 	}
 	if (!runtime_owner_claim(directory)) {
 		wlr_log(WLR_INFO, "wet: another session owns %s: this one runs on "
-			"its config file and writes no state or settings", directory);
+			"its config file and writes no state, settings or session",
+			directory);
 		return;
 	}
 	// Only now: an empty path is what says there is no file to write, so a
@@ -454,7 +893,10 @@ void runtime_start(struct wm *wm) {
 	runtime_state_path(wm->state_path, sizeof(wm->state_path));
 	snprintf(wm->settings_path, sizeof(wm->settings_path), "%s/wet/settings",
 		runtime);
+	snprintf(wm->session_path, sizeof(wm->session_path), "%s/wet/session",
+		runtime);
 	runtime_changed(wm);
+	session_write(wm);
 	settings_watch_start(wm);
 }
 
@@ -481,4 +923,10 @@ void runtime_state_changed(struct wm *wm) {
 		return;
 	}
 	state_write(wm);
+}
+
+/* Only the session file: the same windows and workspaces, without rewriting
+ * `state` or `settings` for an edit that moved only a layout or a window. */
+void runtime_session_changed(struct wm *wm) {
+	session_write(wm);
 }

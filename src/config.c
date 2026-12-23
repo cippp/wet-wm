@@ -465,6 +465,9 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// The names, the bindings, the rules and the effects: `settings` says all of
 	// it, and a reload is exactly when a person looks
 	runtime_changed(wm);
+	// The workspace count and the workspace layouts may have moved: `session`
+	// is the file that lists them
+	runtime_session_changed(wm);
 }
 
 /* Startup: the source from the environment or the XDG directories, the defaults,
