@@ -2524,6 +2524,7 @@ void runtime_start(struct wm *wm);
 void runtime_changed(struct wm *wm);
 void runtime_state_changed(struct wm *wm);
 void runtime_session_changed(struct wm *wm);
+bool runtime_watch_now(struct wm *wm);
 /* Where the state file is: the same name the compositor writes, for a reader that
  * is not a compositor */
 bool runtime_state_path(char *buffer, size_t size);
@@ -2557,6 +2558,7 @@ const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,
 /* control.c */
 void cmd_animations(struct control *control, int argc, char **argv,
 		void *data);
+void cmd_tick(struct control *control, int argc, char **argv, void *data);
 void cmd_reload(struct control *control, int argc, char **argv, void *data);
 void cmd_layout(struct control *control, int argc, char **argv,
 		void *data);

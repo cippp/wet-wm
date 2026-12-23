@@ -772,14 +772,14 @@ static bool session_apply(struct wm *wm, const char *path, char *err,
 
 /* The session file once a second, on the same tick as `settings`: a stat and
  * a stamp compare, so the file is only read when somebody else wrote it. */
-static void session_watch_check(struct wm *wm) {
+static bool session_watch_check(struct wm *wm) {
 	if (wm->session_path[0] == '\0') {
-		return;
+		return true;
 	}
 	struct config_stamp now;
 	config_stamp_get(wm->session_path, &now);
 	if (config_stamp_same(&now, &wm->session_stamp)) {
-		return;
+		return true;
 	}
 	// Taken before the read, so a file caught half-written is reported once and
 	// not once per tick until the next save
@@ -787,21 +787,21 @@ static void session_watch_check(struct wm *wm) {
 	if (!now.present) {
 		wlr_log(WLR_INFO, "wet: session file is gone, writing it again");
 		session_write(wm);
-		return;
+		return true;
 	}
 	if (now.size == 0) {
 		wlr_log(WLR_INFO, "wet: session is empty, keeping what is on "
 			"screen");
-		return;
+		return true;
 	}
 	char err[256] = "";
 	if (!session_apply(wm, wm->session_path, err, sizeof(err))) {
 		wlr_log(WLR_ERROR, "wet: session changed, keeping what is on "
 			"screen: %s", err);
-	} else {
-		wlr_log(WLR_INFO, "wet: session applied from %s",
-			wm->session_path);
+		return false;
 	}
+	wlr_log(WLR_INFO, "wet: session applied from %s", wm->session_path);
+	return true;
 }
 
 /* The state file's name, with or without a session behind it: `--ls` reads what
@@ -826,12 +826,12 @@ bool runtime_state_path(char *buffer, size_t size) {
  * until it does. */
 #define SETTINGS_WATCH_MS 1000
 
-static void settings_watch_check(struct wm *wm) {
+static bool settings_watch_check(struct wm *wm) {
 	struct config_stamp now;
 
 	config_stamp_get(wm->settings_path, &now);
 	if (config_stamp_same(&now, &wm->settings_stamp)) {
-		return;
+		return true;
 	}
 	// Taken before the read, so a file caught half-written is reported once and
 	// not once per tick until the next save
@@ -843,28 +843,35 @@ static void settings_watch_check(struct wm *wm) {
 	if (now.size == 0) {
 		wlr_log(WLR_INFO, "wet: settings is empty, keeping what is on "
 			"screen");
-		return;
+		return true;
 	}
 	char err[256] = "";
 	if (!config_apply_settings(wm, wm->settings_path, err, sizeof(err))) {
 		wlr_log(WLR_ERROR, "wet: settings changed, keeping what is on "
 			"screen: %s", err);
-	} else {
-		// Said at INFO because it is the only sign a person gets that their
-		// save was the one that moved the session, and it names the file
-		wlr_log(WLR_INFO, "wet: settings applied from %s",
-			wm->settings_path);
+		return false;
 	}
+	// Said at INFO because it is the only sign a person gets that their
+	// save was the one that moved the session, and it names the file
+	wlr_log(WLR_INFO, "wet: settings applied from %s",
+		wm->settings_path);
+	return true;
+}
+
+/* One pass of the watcher, for the timer and for `wet --tick`: both files are
+ * compared with the stamps of the last write, so an unchanged file is one stat
+ * and an edit applies even when the timer has not reached its second yet */
+bool runtime_watch_now(struct wm *wm) {
+	bool settings = settings_watch_check(wm);
+	bool session = session_watch_check(wm);
+	if (wm->settings_watch != NULL) {
+		wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
+	}
+	return settings && session;
 }
 
 static int settings_watch_tick(void *data) {
-	struct wm *wm = data;
-
-	// A wayland timer is one shot: the next tick is armed here, and not at the
-	// end, so that a changed file and an unchanged one both keep the watch
-	wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
-	settings_watch_check(wm);
-	session_watch_check(wm);
+	runtime_watch_now(data);
 	return 0;
 }
 

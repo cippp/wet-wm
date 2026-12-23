@@ -356,7 +356,7 @@ if test_client != ''
 		'buttons_arc',
 		'background_gradient', 'background_fit', 'config_dump',
 		'runtime_files', 'ls', 'settings_watch', 'session_watch',
-		'runtime_owner',
+		'state_format', 'tick', 'runtime_owner',
 		'border_unfocused',
 		'frame_geometry', 'shoot', 'peek', 'background_effect_partial', 'monitor_mode', 'popup_unconstrain', 'popup_submenu',
 		'layer_input', 'popup_panel', 'popup_corner', 'text_input_focus',

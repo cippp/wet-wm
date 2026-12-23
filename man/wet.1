@@ -10,6 +10,7 @@ wet \- a tiling Wayland compositor, with the effects in its configuration
 .RI [ \-s " command" ]
 .RI [ \-\-test ]
 .RI [ \-l | \-\-ls ]
+.RI [ \-\-tick ]
 .RI [ \-\-dump\-config ]
 .RI [ \-h | \-\-help ]
 .SH DESCRIPTION
@@ -62,6 +63,16 @@ windows on them, taken from
 .I $XDG_RUNTIME_DIR/wet/state\.
 It is printed and the run exits, and it needs no connection to the
 compositor.  It is the same file a status bar can read.
+.TP
+.B \-\-tick
+Runs one pass of the runtime watcher now instead of waiting for its second:
+applies
+.I settings
+and
+.I session
+if they changed, waits for the windows of a changed layout to commit, and
+exits.  A file that does not apply, or a session whose control channel is
+not listening, is an error.
 .TP
 .B \-\-dump\-config
 The configuration that would be read, in the file's own syntax, then exit.
@@ -163,7 +174,7 @@ when the default the backend picks is not the one wanted.  The effects are the
 same on both; the scenarios run on both.
 .TP
 .B XDG_RUNTIME_DIR
-Where the socket, the state file and the live configuration are.
+Where the socket and the runtime files (state, settings, session) are.
 .TP
 .B WAYLAND_DISPLAY
 Set for every client the compositor starts, so a program it spawns connects
