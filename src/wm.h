@@ -401,6 +401,10 @@ struct client {
 	// "Never floated" and "floated, and its corner is where a person put it" are
 	// two different things, and 0,0 is a place a window can be
 	bool float_box_set;
+	// Whether the window has been drawn in a box yet: the first box the layout
+	// gives it is where it appears, not a slide from the corner its buffer had
+	// before (`client_ask_box()` in wm.c, `handle_client_map()` in client.c)
+	bool has_box;
 	// The box the window is being drawn in on its way to the one the layout gave
 	// it: `to` is where it is going, `from` where it set off, `shown` what the
 	// last frame drew (see client_animation_start() in animation.c). Nothing here

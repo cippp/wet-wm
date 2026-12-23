@@ -29,6 +29,7 @@ is the pure checker again: no smear left where the arc was.
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", "umbrella", "test"))
@@ -75,6 +76,11 @@ tile_spring = 1
 blur = 2 4
 background = checker 4 cc8844 224477
 """
+
+# Open and close with the fades off: the spring's half is the box moving, so the
+# window that maps is whole on its first frame and the only movement is the one
+# the layout gives the windows already on screen
+CONFIG_OPEN = CONFIG + "animations[open] = 0\n"
 
 
 def sliding(compositor):
@@ -375,6 +381,76 @@ def main():
                 raise fx.ScenarioError("the checker is not back %s: (%d, %d) "
                                        "is %r" % (what, x, y2,
                                                   pixel(frame, x, y2)))
+
+    # Open and close of a tiled window: the new window is in its tile on the
+    # frame it maps — it does not fly there from (0, 0) with its own buffer
+    # size — while the window already on screen springs to the box the layout
+    # gives it. Closing the new window gives the remaining one the whole screen
+    # on the same spring.
+    with open(path, "w") as file:
+        file.write(CONFIG_OPEN)
+    os.environ["WET_CONFIG"] = path
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("animation_clock 0")
+        compositor.ok("settle")
+        compositor.ok("spawn_client %s --size %dx%d --color ff0000"
+                      % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("wait_mapped 1")
+        if sliding(compositor):
+            raise fx.ScenarioError("the first window slid into its tile: %r"
+                                   % (sliding(compositor),))
+        check(compositor.dump("-"), WIDTH // 2, HEIGHT // 2, RED,
+              "the first window in its tile at once")
+
+        compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
+                      % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("wait_mapped 2")
+        running = sliding(compositor)
+        if len(running) != 1 or not running[0].startswith("sliding 1 "):
+            raise fx.ScenarioError(
+                "the new tiled window slid from the corner, or the existing "
+                "one did not spring: %r" % (running,))
+        # The client answers the configure with a buffer of the tile's size:
+        # wait for it without moving the pinned clock, so the window already on
+        # screen is still at the box it is leaving
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            frame = compositor.dump("-")
+            if (abs(pixel(frame, MASTER_W - 40, HEIGHT // 2)[2] - 255) <= 8
+                    and abs(pixel(frame, MASTER_W - 40, HEIGHT // 2)[0]) <= 8):
+                break
+            time.sleep(0.01)
+        else:
+            raise fx.ScenarioError("the new window is not in its tile: (%d, "
+                                   "%d) is %r" % (MASTER_W - 40, HEIGHT // 2,
+                                       pixel(compositor.dump("-"),
+                                             MASTER_W - 40, HEIGHT // 2)))
+        check(frame, MASTER_W - 40, HEIGHT // 2, BLUE,
+              "the new window in its tile on the frame it maps")
+        if blue_left_edge(frame) != 0:
+            raise fx.ScenarioError("the new window's left edge is %d, not "
+                                   "the master column's 0"
+                                   % (blue_left_edge(frame),))
+        compositor.ok("animation_clock 10000")
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        check(frame, MASTER_W + 20, HEIGHT // 2, RED,
+              "the existing window in the stack after its spring")
+        check(frame, MASTER_W // 2, HEIGHT // 2, BLUE,
+              "the new window still in the master column")
+
+        compositor.ok("signal_client 2 TERM")
+        compositor.ok("settle")
+        running = sliding(compositor)
+        if len(running) != 1 or not running[0].startswith("sliding 1 "):
+            raise fx.ScenarioError(
+                "closing the new window did not spring the remaining one to "
+                "the whole screen: %r" % (running,))
+        compositor.ok("animation_clock 20000")
+        compositor.ok("settle")
+        frame = compositor.dump("-")
+        check(frame, WIDTH // 2, HEIGHT // 2, RED,
+              "the remaining window over the whole screen after the close")
 
     print("tile_spring: the arc runs, settles on the box it was given, and "
           "the blur follows the animated box")

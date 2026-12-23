@@ -2972,10 +2972,16 @@ static void client_ask_box(struct client *client, struct wlr_box box) {
 	// Where it is drawn before the setters move it: the slide starts there and
 	// not at the box the client is being configured to
 	struct wlr_box from = drawn_box(client);
+	const bool had_box = client->has_box;
 	client_set_position(client, box.x, box.y);
 	client_set_size(client, box.width, box.height);
 	client->asked = box;
-	client_animation_start(client, from, box);
+	// The first box is where the window appears: a window that maps in a tile
+	// must not fly there from (0, 0) with the size its buffer had before the
+	// layout placed it. From the next box on, the layout's move is animated.
+	if (had_box) {
+		client_animation_start(client, from, box);
+	}
 }
 
 /* One window, given a tile: the size it is configured to and where its group

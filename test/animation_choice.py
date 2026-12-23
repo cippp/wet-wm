@@ -18,9 +18,10 @@ Two runs, one per direction:
   the black backdrop at clock 0 and the window at clock 200), and Super+f puts the
   window at the float's box at once, with nothing in `animate`;
 * `animations[open] = 0`, `animations = 200`, `animations[slide] = 50`: the
-  slides still run (both windows are in `animate` at clock 0), and 60 ms later
-  the window is in its tile at full strength, where a fade of `animations` would
-  still have it a third drawn.
+  slide still runs (the window already on screen is in `animate` at clock 0,
+  while the new one is already in its tile and does not slide there from the
+  corner), and 60 ms later the window is in its tile at full strength, where a
+  fade of `animations` would still have it a third drawn.
 
 What it catches: any of the four ramps still reading `animations_ms` instead of
 its own duration — the direction above says which one it was.
@@ -142,11 +143,14 @@ def open_off(compositor):
     spawn(compositor, "0000ff")
     compositor.ok("wait_mapped 2")
 
-    # Both map slides are running, which is the half this run is not about
-    if len(sliding(compositor)) != 2:
-        raise fx.ScenarioError("the map slides are not running with "
-                               "`animations[open] = 0`: %r"
-                               % (sliding(compositor),))
+    # The window already on screen slides to make room for the new one, which
+    # does not slide: a new window's first box is where it appears, not a slide
+    # from the corner its buffer had before the layout placed it
+    running = sliding(compositor)
+    if len(running) != 1 or not running[0].startswith("sliding 1 "):
+        raise fx.ScenarioError("the map slide with `animations[open] = 0` is "
+                               "not the existing window's alone: %r"
+                               % (running,))
 
     # The slide is 50 ms and a fade would be the 200 of `animations`: at 80 ms
     # the window is in its tile, and it is the window and not two fifths of one

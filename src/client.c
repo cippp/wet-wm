@@ -596,6 +596,10 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		client->wm->arranging_client = 0;
 	}
 	client_apply_effects(client);
+	// The first box is where the window appears (the layout's tile, its float
+	// placement or its state): the next box a rule or a toggle gives it moves
+	// on a spring or a slide, this one does not (`client_ask_box()`)
+	client->has_box = true;
 	// A new window fades in, if the compositor was asked to animate them —
 	// unless the session is still in its first moments and `startup_inhibit`
 	// says the login batch appears at once. A pinned test clock can be behind
