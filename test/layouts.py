@@ -40,6 +40,7 @@ WIN_W, WIN_H = 300, 200
 RED = (255, 0, 0)
 GREEN = (0, 255, 0)
 BLUE = (0, 0, 255)
+YELLOW = (255, 255, 0)
 # The focused border's colour, which is also the focused bar's: `effects.c`'s
 # BORDER_FOCUSED, and the one `titlebar.py` checks
 FOCUSED = (0, 84, 120)
@@ -125,6 +126,24 @@ def main():
                 raise
         else:
             raise fx.ScenarioError("`layout nosuch` was accepted")
+
+    # A window that maps on a float-layout workspace wears the bar too: the
+    # layout draws it, and the map runs the float branch of arrange() so the
+    # box gives the bar its height on the frame the window appears (the tile
+    # never left anything for it to take back)
+    os.environ["WET_CONFIG"] = write_config(directory,
+                                               ["layout = float", "border = 0"])
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client("%s --size %dx%d --color ffff00"
+                                % (CLIENT, WIN_W, WIN_H))
+        compositor.ok("wait_mapped 1")
+        mapped_frame = frame(compositor)
+        check_pixel(mapped_frame, 4, 4,
+                    "the bar of a window mapped on a float layout",
+                    want=FOCUSED)
+        check_pixel(mapped_frame, 100, 100, "the window under its bar",
+                    want=YELLOW)
 
     # The file's layout is the one the compositor starts in
     os.environ["WET_CONFIG"] = write_config(directory,

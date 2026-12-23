@@ -586,15 +586,16 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 			place_client(client->wm, client);
 		}
 	}
-	// A tiled window takes its place in the layout, and the others make room:
-	// the cascade is only where an unplaced window would land
-	if (current_workspace(client->wm)->layout != LAYOUT_FLOAT) {
-		// This handler runs inside the commit that maps the surface, so the
-		// configure the arrange sends belongs before it (see place())
-		client->wm->arranging_client = client->id;
-		arrange(client->wm);
-		client->wm->arranging_client = 0;
-	}
+	// A window takes its place in the layout, and the others make room: the
+	// cascade is only where an unplaced window would land. On a float layout
+	// the arrange is what gives a window the bar the layout draws, so a window
+	// that maps there needs it as much as one a tile placed before the layout
+	// changed
+	// This handler runs inside the commit that maps the surface, so the
+	// configure the arrange sends belongs before it (see place())
+	client->wm->arranging_client = client->id;
+	arrange(client->wm);
+	client->wm->arranging_client = 0;
 	client_apply_effects(client);
 	// The first box is where the window appears (the layout's tile, its float
 	// placement or its state): the next box a rule or a toggle gives it moves
