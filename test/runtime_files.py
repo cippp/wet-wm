@@ -69,8 +69,13 @@ def expect(condition, message):
 BOX = re.compile(r" geom -?\d+,-?\d+ \d+x\d+ wanted \d+x\d+ ")
 
 
+SESSION = re.compile(r"^wet session pid \d+ seq \d+$")
+
+
 def without_box(lines):
-    return [BOX.sub(" geom <box> ", line) for line in lines]
+    return [BOX.sub(" geom <box> ", line)
+            if not SESSION.match(line) else "wet session pid <pid> seq <n>"
+            for line in lines]
 
 
 def box(line):
@@ -112,6 +117,7 @@ def main():
         # them — the master column is the head of this list
         want = [
             "wet state 2",
+            "wet session pid <pid> seq <n>",
             "current workspace 1",
             "output HEADLESS-1 %dx%d at 0,0 enabled" % (WIDTH, HEIGHT),
         ]
@@ -136,8 +142,8 @@ def main():
         compositor.ok("key 2")
         compositor.ok("settle")
         state = read(compositor, "state").splitlines()
-        expect(state[1] == "current workspace 2",
-               "the workspace on screen: %r" % state[1])
+        expect(state[2] == "current workspace 2",
+               "the workspace on screen: %r" % state[2])
         windows = [line for line in state if line.startswith("client ")]
         expect(len(windows) == 2, "the windows in the state: %d"
                % len(windows))
