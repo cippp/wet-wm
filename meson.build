@@ -16,20 +16,21 @@ project(
 cc = meson.get_compiler('c')
 fs = import('fs')
 
-# wlrain comes from pkg-config when it is installed, or from the
-# subprojects/wlrain checkout when it is not. Keep the missing case short and
-# actionable: a fresh clone without --recurse-submodules and without wlrain in
+# wlrain comes from pkg-config when it is available (CI and a build against
+# the sibling tree's own build directory), or from the subprojects/wlrain
+# symlink to ../../wlrain when it is not. Keep the missing case short and
+# actionable: a fresh clone without the sibling tree and without wlrain in
 # pkg-config is the common first build, and Meson's generic dependency error
 # does not say how to fix it.
-wlrain_subproject = meson.current_source_dir() / 'subprojects' / 'wlrain' / 'meson.build'
-if fs.is_file(wlrain_subproject)
-	wlroots_dep = dependency('wlrain-0.21', fallback: ['wlrain', 'wlroots'])
-else
-	wlroots_dep = dependency('wlrain-0.21', required: false)
-	if not wlroots_dep.found()
+wlroots_dep = dependency('wlrain-0.21', required: false)
+if not wlroots_dep.found()
+	wlrain_subproject = meson.current_source_dir() / 'subprojects' / 'wlrain' / 'meson.build'
+	if fs.is_file(wlrain_subproject)
+		wlroots_dep = dependency('wlrain-0.21', fallback: ['wlrain', 'wlroots'])
+	else
 		error(
-			'wlrain-0.21 was not found in pkg-config and subprojects/wlrain is not checked out.\n' +
-			'Run "git submodule update --init --recursive" in the wet-wm checkout, ' +
+			'wlrain-0.21 was not found in pkg-config and subprojects/wlrain is not linked to the sibling tree.\n' +
+			'Run "ln -s ../../wlrain subprojects/wlrain" in the wet-wm checkout, ' +
 			'or build wlrain and set PKG_CONFIG_PATH to its build/meson-uninstalled directory.'
 		)
 	endif
