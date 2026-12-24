@@ -1533,6 +1533,30 @@ static void test_workspace_transition(void) {
 			config.workspace_transition == WORKSPACE_SLIDE);
 }
 
+/* Browser titles run past 128 characters, and a rule that trims the tail is a
+ * rule that silently matches nothing there: the title buffer holds 512. */
+static void test_long_rule_title(void) {
+	char pad[180];
+	memset(pad, 'x', sizeof(pad) - 1);
+	pad[sizeof(pad) - 1] = '\0';
+	char text[600];
+	snprintf(text, sizeof(text), "rule = firefox \"%s tail\" float\n", pad);
+	char err[256] = "";
+	struct warnings warnings = {0};
+	struct config config;
+	if (!parse(text, &config, err, sizeof(err), &warnings)) {
+		fprintf(stderr, "config: a long rule title: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("a rule title longer than 128 characters parses",
+			config.rules_count == 1);
+	CHECK("the tail of a long title is kept",
+			config.rules_count == 1
+			&& strstr(config.rules[0].title, "tail") != NULL
+			&& config.rules[0].floating == 1);
+}
+
 /* A rule matches a substring, so a line written as a pattern is a line that
  * matches nothing: it still parses, and the warning says why nothing happened. */
 static void test_rule_pattern_warning(void) {
@@ -1676,6 +1700,7 @@ int main(void) {
 	test_bad_line_is_one_line();
 	test_warnings();
 	test_rule_pattern_warning();
+	test_long_rule_title();
 	test_workspace_transition();
 	test_warp_springs();
 

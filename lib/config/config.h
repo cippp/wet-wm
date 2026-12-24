@@ -341,7 +341,7 @@ struct keybinding {
 // and a page title is a sentence)
 #define MAX_RULES 16
 #define RULE_APP_ID 64
-#define RULE_TITLE 128
+#define RULE_TITLE 512
 /* How the windows are placed. A scenario starts in FLOAT, which is what every
  * other scenario and the fixture rely on — the size the client asked for, one
  * cascade step per window; TILE is the master column and stack; MONOCLE gives
