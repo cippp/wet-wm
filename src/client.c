@@ -16,7 +16,7 @@
  * workspace needs no second list of windows — it is the same one, filtered. */
 bool client_visible(struct wm *wm, struct client *client) {
 	return client->mapped && client->workspace == wm->workspace
-		&& !client->minimized;
+		&& !client->minimized && !client->rules_hidden;
 }
 
 /* Off the screen on purpose: the window is not drawn, the layout does not count
@@ -531,6 +531,8 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	bool await_title = rules_await_title(client->wm, client);
 	if (!client->floating && await_title) {
 		client->rules_wait = true;
+		client->rules_hidden = rules_title_moves_workspace(client->wm,
+				client);
 		rules_wait_start(client->wm, client);
 		float_box_apply(client->wm, client);
 		// No slide: the window has not been drawn yet, so it appears where it is
@@ -606,7 +608,8 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 	// says the login batch appears at once. A pinned test clock can be behind
 	// the startup stamp, and that is not a session that has just started
 	int open_ms = client->wm->animation_ms[ANIMATION_OPEN];
-	if (open_ms > 0 && client->wm->animation_supported) {
+	if (open_ms > 0 && client->wm->animation_supported
+			&& !client->rules_hidden) {
 		const int64_t now = animation_now(client->wm);
 		const bool starting = client->wm->startup_inhibit > 0
 			&& now >= client->wm->startup_ms

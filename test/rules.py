@@ -260,9 +260,13 @@ def main():
                "the untitled window is not at the size it asked for: %r"
                % (geom(compositor, 6),))
         # Nothing on the workspace took a tile, so the corner the master column
-        # would start in is the wallpaper
+        # would start in is the wallpaper — and the window itself is not drawn
+        # there either: its rule names workspace 4, so it waits hidden instead
+        # of flashing on workspace 1 until the title moves it
         check(compositor.dump(), 100, HEIGHT // 2, BACKGROUND,
               "the untitled window, kept out of the layout")
+        check(compositor.dump(), 100, 100, BACKGROUND,
+              "the untitled window, drawn on workspace 1 before its title")
         compositor.client_channel_open()
         compositor.client_command("title Private Browsing — Mozilla Firefox")
         pump(compositor, 100, HEIGHT // 2, BACKGROUND,
@@ -318,6 +322,32 @@ def main():
         expect(geom(compositor, 1) == before,
                "the title moved a float that was already in its box: %s came "
                "back as %s" % (before, geom(compositor, 1)))
+
+    # A window hidden while it waits for a title that names a workspace comes
+    # back on this workspace when the title matches nothing: the wait is decided
+    # by the title, and the window must not stay invisible because a rule that
+    # could have moved it exists
+    os.environ["WET_CONFIG"] = write_config(directory, CONFIG)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size %dx%d --color ff00ff --app-id firefox --title ''"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("settle")
+        check(compositor.dump(), 100, 100, BACKGROUND,
+              "the window waiting for a workspace title, drawn before it")
+        compositor.client_channel_open()
+        compositor.client_command("title Some other page")
+        compositor.ok("settle")
+        expect(layout(compositor, 1) == "tile",
+               "the title that matched no workspace rule left the window "
+               "hidden or floating: %r" % (state_of(compositor, 1),))
+        check(compositor.dump(), 100, 100, MAGENTA,
+              "the window shown on this workspace once its title kept it here")
+        if compositor.ok("focused") != ["focused 1"]:
+            raise fx.ScenarioError("the window shown after the wait did not "
+                                   "take the focus")
 
     # A rule may name the title bar. The file gives every window one, and the
     # one window whose rule says `none` has its content where the bar was: the

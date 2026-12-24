@@ -1799,6 +1799,26 @@ bool rules_await_title(struct wm *wm, struct client *client) {
 	return false;
 }
 
+/* Whether a title rule that could match this window can also move it to another
+ * workspace: while the title is missing, the window must not appear on the one
+ * on screen only to vanish a moment later (Firefox Private Browsing and its
+ * `workspace 4` rule). A rule that only floats or resizes keeps the old
+ * behaviour — the window is drawn where a float goes while it waits. */
+bool rules_title_moves_workspace(struct wm *wm, struct client *client) {
+	const char *app_id = client_app_id(client);
+	for (int i = 0; i < wm->rules_count; i++) {
+		const struct rule *rule = &wm->rules[i];
+		if (rule->title[0] == '\0' || rule->workspace <= 0) {
+			continue;
+		}
+		if (!rule_text_matches(app_id, rule->app_id, rule->exact)) {
+			continue;
+		}
+		return true;
+	}
+	return false;
+}
+
 /* The timer the waiting windows share, armed for the earliest of their deadlines:
  * each wait is its own (a window that maps later waits just as long), and one
  * timer is enough for a session that opens one window at a time. */
@@ -1894,6 +1914,8 @@ void rules_wait_end(struct wm *wm, struct client *client) {
 		return;
 	}
 	client->rules_wait = false;
+	bool was_hidden = client->rules_hidden;
+	client->rules_hidden = false;
 	// A client that never said what it is called has had the rules' one chance:
 	// the title it gives later is a rename, and a rename does not move a window
 	// (which is what rules_pending keeps after the first match)
@@ -1901,6 +1923,22 @@ void rules_wait_end(struct wm *wm, struct client *client) {
 	client->rules_pending_until = 0;
 	if (!client->floating) {
 		arrange(wm);
+	}
+	if (was_hidden && client_visible(wm, client)) {
+		// The title decided to keep the window here: it is shown now, with the
+		// same first appear it would have had at map
+		wlr_scene_node_set_enabled(&client->group->node, true);
+		wm_set_focus(wm, client->id);
+		int open_ms = wm->animation_ms[ANIMATION_OPEN];
+		if (open_ms > 0 && wm->animation_supported) {
+			const int64_t now = animation_now(wm);
+			const bool starting = wm->startup_inhibit > 0
+				&& now >= wm->startup_ms
+				&& now - wm->startup_ms < wm->startup_inhibit;
+			if (!starting) {
+				client_start_animation(wm, client, false, open_ms);
+			}
+		}
 	}
 	rules_wait_rearm(wm);
 }

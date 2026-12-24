@@ -330,6 +330,11 @@ struct client {
 	// title names the rule is two boxes a frame apart — the flick, with the
 	// wallpaper showing between them (see rules_await_title())
 	bool rules_wait;
+	// While `rules_wait` is true, a matching title rule names a workspace: the
+	// window is not drawn on the current workspace until the title decides,
+	// because a Private Browsing window would otherwise appear here for a few
+	// frames and then vanish to its workspace
+	bool rules_hidden;
 	// When that wait ends on its own, on the monotonic clock: a client that
 	// never says what it is called has to reach the layout anyway
 	int64_t rules_wait_until;
@@ -2360,6 +2365,7 @@ bool rule_matches(const struct rule *rule, const char *app_id,
 // Whether a rule that names this window's app_id is waiting for a title it has
 // not given: such a window is placed as a float and kept out of the layout
 bool rules_await_title(struct wm *wm, struct client *client);
+bool rules_title_moves_workspace(struct wm *wm, struct client *client);
 // The wait has an end: it is armed at map (rules_wait_start()) and ended by the
 // title, by the timer, or by nothing arriving at all (rules_wait_end())
 void rules_wait_start(struct wm *wm, struct client *client);
