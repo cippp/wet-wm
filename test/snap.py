@@ -102,8 +102,8 @@ def main():
 
         # Snapped again, then dragged away: it comes back to 200x150, from the
         # box it had before the snap (4,100, the corner pulled onto the output)
-        compositor.ok("pointer_press 150 200 left super")
-        compositor.ok("pointer_motion 6 200")
+        compositor.ok("pointer_press 150 250 left super")
+        compositor.ok("pointer_motion 6 250")
         compositor.ok("pointer_release left")
         pump(compositor, 10, 300, RED, "the left half, snapped again")
         compositor.ok("pointer_press 100 300 left super")

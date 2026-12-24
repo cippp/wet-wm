@@ -359,6 +359,11 @@ struct client {
 	// decoration of the window, and a browser's own windows may want different
 	// answers from the one global setting
 	int titlebar_rule;
+	// The box this window has already had the bar's height taken off it
+	// (`float_bar_make_room()`): a fullscreen window loses its bar node, and the
+	// frame it comes back to still has the room, so the node is not the
+	// question to ask — the box is
+	bool bar_room;
 	// The rules' per-window values: effects overrides (-1 inherits the file's
 	// opacity/blur/shadow), the initial float size and place (0/NONE is the
 	// file's `placement`), and the sticky state and window state a rule asks

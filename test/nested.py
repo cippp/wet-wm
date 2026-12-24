@@ -82,9 +82,14 @@ def main():
 
     # The parent's config: the defaults, and nothing of the person running the
     # suite. See the note above for what a real one does to the pixels here
+    # No bar in the parent: the nested compositor's own output is then the
+    # whole surface, at (0, 0), and the same pixel in both captures is the same
+    # point of the nested session (a float's bar above it would shift the
+    # parent's picture by its height)
     parent_config = os.path.join(directory, "parent-config")
     with open(parent_config, "w") as file:
-        file.write("# the defaults: one floating window, no exec\n")
+        file.write("# one floating window, no exec, no bar\n"
+                   "titlebar = none\n")
     os.environ["WET_CONFIG"] = parent_config
 
     # The parent is the fixture: headless, so this can run on a machine with no

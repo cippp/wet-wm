@@ -175,7 +175,9 @@ def main():
 
     # Decorated floats: the snap is on the frame's edge (border and bar), not
     # the content's. Window 1's frame starts at 300 - 4 = 296; window 2's frame
-    # is 158 px wide, so its content lands at 296 - 158 + 4 = 142.
+    # is 158 px wide, so its content lands at 296 - 158 + 4 = 142. The bar is
+    # above the content: the 100 px the client asked for is the frame's height,
+    # so the content `state` reports is 100 - 20 = 80.
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
@@ -188,7 +190,7 @@ def main():
         compositor.ok("pointer_motion 159 120")
         compositor.ok("pointer_release left")
         box = state_now(compositor)[2]
-        expect(box == (142, 100, 150, 100),
+        expect(box == (142, 100, 150, 80),
                "the decorated float did not snap its frame's right edge to the "
                "other frame's left edge at 296: %r" % (box,))
 

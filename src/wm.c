@@ -2908,6 +2908,8 @@ void place_client(struct wm *wm, struct client *client) {
  * left it instead of being placed again, which is what makes a round through the
  * tiling (Super+f, Super+f) cost nothing. */
 void float_box_apply(struct wm *wm, struct client *client) {
+	// A float's own box is the content's, the bar is not in it
+	client->bar_room = false;
 	if (client->float_box_set) {
 		// A copy: client_set_position() records the box it is given as the
 		// window's own (`client_keep_float_box`), so reading the size out of the
@@ -3177,6 +3179,8 @@ void client_place_tile(struct wm *wm, struct client *client,
 	// the one that says so: a client that rounds itself to its own grid (foot)
 	// stops doing it, and fills the box it is given
 	client_set_tiled(client, true);
+	// A tile does not leave the bar's room for a `titlebar = float` window
+	client->bar_room = false;
 	client_ask_box(client, buffer);
 	if (resized && !client->arrange_pending) {
 		// The commit that acks is the first one the client makes after the
@@ -3628,11 +3632,12 @@ static void float_bar_make_room(struct wm *wm, struct client *client) {
 	if (bar <= 0) {
 		return;
 	}
-	// The bar node is the room the box has already given: this window on the
-	// second arrange() of the same layout is a frame drawn with one, and taking
-	// a bar's height off it again on every window that maps or closes is what
-	// this answers. Nothing else clears the frame while the window is mapped
-	if (client->titlebar != NULL) {
+	// The box is the room the window has already given: this window on the
+	// second arrange() of the same layout is one with the bar's height taken
+	// off, and taking it off again on every window that maps or closes — or on
+	// every return from fullscreen, where the bar's node was destroyed and the
+	// restore box already has the room — is what this answers
+	if (client->bar_room) {
 		return;
 	}
 	struct wlr_box box = drawn_box(client);
@@ -3641,6 +3646,7 @@ static void float_bar_make_room(struct wm *wm, struct client *client) {
 	}
 	client_set_position(client, box.x, box.y + bar);
 	client_set_size(client, box.width, box.height - bar);
+	client->bar_room = true;
 	// ...and the frame, which nothing else would rebuild: this branch used to
 	// leave it to `effects_refresh_frames()`, which walks a window only under
 	// `smart_border` and only when `client->decorated` changed

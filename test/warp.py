@@ -127,19 +127,22 @@ def grow(compositor, ms):
     compositor.ok("settle")
 
 
-def open_window(compositor):
+def open_window(compositor, content_h=WIN_H):
+    """The window's content box at rest. The size the client asks for is the
+    frame's: a run with a bar gets a content `content_h` tall (the bar is
+    above it), and one with `titlebar = none` gets the whole `WIN_H`."""
     compositor.ok("animation_clock 1000")
     compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
                   % (CLIENT, WIN_W, WIN_H))
     compositor.ok("wait_mapped 1")
     compositor.ok("settle")
     compositor.ok("focus 1")
-    # The box a window at rest draws: the whole of it, since the bar and the
-    # decorations are off
+    # The box a window at rest draws: the whole of the content, since the
+    # decorations are outside it
     box = blue_box(compositor.dump("-"))
-    if box is None or box[2:] != (WIN_W, WIN_H):
-        raise fx.ScenarioError("the float draws %r, not the %dx%d box it asked "
-                               "for" % (box, WIN_W, WIN_H))
+    if box is None or box[2:] != (WIN_W, content_h):
+        raise fx.ScenarioError("the float draws %r, not the %dx%d content it "
+                               "asked for" % (box, WIN_W, content_h))
     return box
 
 
@@ -308,7 +311,7 @@ def decorated(compositor):
     it. Read through the wrong part of the field, or clipped to the box, they come
     out as a line — which is what a drag of a decorated window did on a live
     session while the same drag headless was clean."""
-    open_window(compositor)
+    open_window(compositor, WIN_H - 24)
     # A decorated window is bigger than its content, so centring can push it off
     # the top of the output: put it somewhere with room for its bar
     compositor.ok("move 1 200 200")
@@ -554,6 +557,8 @@ def titled(compositor):
     on slopes. A title read as the whole patch, or not read at all, is left
     where the box was and the frame bends away from under it: it keeps its rows
     horizontal and its pixels end up off the plate."""
+    # `titlebar = all` draws the bar above the box the client asked for, so
+    # the content keeps the whole height
     open_window(compositor)
     compositor.ok("move 1 200 200")
     compositor.ok("settle")
@@ -730,7 +735,7 @@ def seamed(compositor):
     the bar of a floating window on the owner's screen. The ring is a plate of
     its own colour under the bar now, so whichever row the seam lands in is a
     frame's row."""
-    open_window(compositor)
+    open_window(compositor, WIN_H - 24)
     compositor.ok("move 1 200 200")
     compositor.ok("settle")
     frame = compositor.dump("-")
@@ -949,10 +954,10 @@ def destroyed(compositor):
         ms += 50
         grow(compositor, ms)
         settled = blue_box(compositor.dump("-"))
-        if settled is not None and settled[2:] == (WIN_W, WIN_H) \
+        if settled is not None and settled[2:] == (WIN_W, WIN_H - 24) \
                 and settled[0] >= box[0] + 150:
             break
-    if settled is None or settled[2:] != (WIN_W, WIN_H):
+    if settled is None or settled[2:] != (WIN_W, WIN_H - 24):
         raise fx.ScenarioError("the window did not settle on its box: %r"
                                % (settled,))
     print("warp: after a node went mid-drag it settles at %r" % (settled,))

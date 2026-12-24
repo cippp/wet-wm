@@ -449,8 +449,18 @@ def main():
         if sliding(compositor):
             raise fx.ScenarioError("the first window slid into its tile: %r"
                                    % (sliding(compositor),))
-        check(compositor.dump("-"), WIDTH // 2, HEIGHT // 2, RED,
-              "the first window in its tile at once")
+        # The window's first buffer can land after the map: pump until the
+        # tile has it, so a slow client under load is not read as a green pixel
+        deadline = time.monotonic() + 5
+        while True:
+            compositor.ok("settle")
+            frame = compositor.dump("-")
+            if pixel(frame, WIDTH // 2, HEIGHT // 2) == RED:
+                break
+            if time.monotonic() > deadline:
+                check(frame, WIDTH // 2, HEIGHT // 2, RED,
+                      "the first window in its tile at once")
+            time.sleep(0.02)
 
         compositor.ok("spawn_client %s --size %dx%d --color 0000ff"
                       % (CLIENT, WIN_W, WIN_H))

@@ -55,10 +55,12 @@ DURATION = 200
 
 CONFIG = """\
 border = 0
+titlebar = none
 animations = %d
 """ % DURATION
 STILL = """\
 border = 0
+titlebar = none
 animations = 0
 """
 

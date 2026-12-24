@@ -11,7 +11,8 @@ after that the open fade is as usual.
   looked at — the inhibit is what keeps the fade from running, not a fade that
   happened to finish.
 * The clock is then pinned past the inhibit window: a window that maps now
-  starts its fade at progress 0 (nothing of it drawn yet), is half way at
+  starts its fade at progress 0 (black: the fade is from black, not from
+  transparent, which is what the half-way colour says too), is half way at
   100 ms and whole at 200 ms.
 
 The mutation with the inhibit check removed fails the first check (the window
@@ -37,6 +38,7 @@ WIN_W, WIN_H = 300, 200
 MASTER_W = 440
 
 GREEN = (0, 255, 0)
+BLACK = (0, 0, 0)
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
 HALF_BLUE = (0, 0, 128)
@@ -107,8 +109,9 @@ def main():
         compositor.ok("wait_mapped 2")
         compositor.ok("settle")
         frame = compositor.dump("-")
-        check(frame, MASTER_W // 2, HEIGHT // 2, GREEN,
-              "after the inhibit the window fades in from nothing")
+        check(frame, MASTER_W // 2, HEIGHT // 2, BLACK,
+              "after the inhibit the fade starts at black, the colour it "
+              "fades in from")
         compositor.ok("animation_clock %d" % (start + DURATION // 2))
         frame = compositor.dump("-")
         check(frame, MASTER_W // 2, HEIGHT // 2, HALF_BLUE,

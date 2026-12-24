@@ -188,8 +188,10 @@ def decorated(compositor):
     if rest_area < 100:
         raise fx.ScenarioError("the decorated frame is not drawn at rest: "
                                "%d plate pixels" % rest_area)
+    # The bar is above the content: the 200 px the client asked for on the
+    # rotated output's height is the frame's, so the content is 24 px shorter
     count, rest = blue(frame)
-    if rest is None or rest[2:] != (WIN_H, WIN_W):
+    if rest is None or rest[2:] != (WIN_H - 24, WIN_W):
         raise fx.ScenarioError("the rotated decorated content is %r" % (rest,))
 
     compositor.ok("pointer_press 210 210 left super")
