@@ -160,12 +160,16 @@ static bool parse_client(const char *line, struct client_record *client) {
 		&client->height, &client->wanted_width, &client->wanted_height,
 		client->app_id, &app_end);
 	if (fields == 13 && app_end > 0) {
-		// The optional `sticky` flag comes before the title, which is the
-		// rest of the line; a file from before the flag moved there had it
-		// after the title, and that remains part of the title it prints
+		// The optional flags (`sticky`, `spawned`) come before the title,
+		// which is the rest of the line; a file from before the flag moved
+		// there had `sticky` after the title, and that remains part of the
+		// title it prints
 		const char *rest = line + app_end;
-		if (strncmp(rest, " sticky", 7) == 0 && rest[7] == ' ') {
+		while (strncmp(rest, " sticky", 7) == 0 && rest[7] == ' ') {
 			rest += 7;
+		}
+		while (strncmp(rest, " spawned", 8) == 0 && rest[8] == ' ') {
+			rest += 8;
 		}
 		if (strncmp(rest, " title ", 7) != 0) {
 			return false;

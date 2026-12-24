@@ -365,6 +365,10 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// The id that held a `tiled_first` place means nothing against the new list:
 	// the places are counted again from the windows that map after the reload
 	memset(wm->rule_first, 0, sizeof(wm->rule_first));
+	// ...and the rules a script put in the runtime file come after them: a
+	// `reload` re-reads the config file, not the session's own file, so they
+	// stay in force (`src/runtime.c`)
+	rules_runtime_apply(wm, NULL, 0);
 	// The file's `monitor` lines go into the same list the channel writes, so a
 	// line and a `monitor off` are one state: the panel stays dark across a
 	// replug, and `monitor on` is what takes its name out. A name the file no

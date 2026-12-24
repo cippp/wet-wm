@@ -336,10 +336,12 @@ struct keybinding {
  * long one of their command lines may be */
 #define MAX_AUTOSTART 16
 
-// The rules a config file may carry, and the room a match has to share with the
-// longest app_id and title worth matching on (a browser's title is a page title,
-// and a page title is a sentence)
-#define MAX_RULES 16
+// The rules in force at once — the config file's and the runtime rules file's
+// together — and the room a match has to share with the longest app_id and
+// title worth matching on (a browser's title is a page title, and a page title
+// is a sentence). One bit per rule in `client->rules_matched`, so this cannot go
+// past 32
+#define MAX_RULES 32
 #define RULE_APP_ID 64
 #define RULE_TITLE 512
 /* How the windows are placed. A scenario starts in FLOAT, which is what every
@@ -471,7 +473,15 @@ struct rule {
 	// `inhibit_idle <visible|focus|always>`, or NONE for a rule that says
 	// nothing about the clock
 	enum rule_inhibit inhibit;
+	// `spawn <command>`: a script run once when the rule first matches a
+	// window, with the client's id as its last argument. Empty is no command,
+	// which is every rule that does not ask for one
+	char spawn[BINDING_COMMAND];
 };
+
+/* Two rules that hold the same fields are the same rule (compared field by
+ * field, so padding cannot make equal rules differ) */
+bool rule_same(const struct rule *a, const struct rule *b);
 
 struct config {
 	int gaps;

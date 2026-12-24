@@ -270,6 +270,12 @@ static void state_write(struct wm *wm) {
 		if (client->sticky) {
 			text_add(&text, " sticky");
 		}
+		// A rule's `spawn` matched this window: the script ran for it (or was
+		// held back by the grace window) and the script can tell which windows
+		// are the rule's own from this flag
+		if (client->rule_spawned) {
+			text_add(&text, " spawned");
+		}
 		text_add(&text, " title ");
 		text_add_clean(&text, title[0] != '\0' ? title : "-", false);
 		text_add(&text, "\n");
@@ -807,6 +813,132 @@ static bool session_watch_check(struct wm *wm, char *error, size_t errorlen) {
 	return true;
 }
 
+/* The rules in force: the config file's first, the runtime file's after them
+ * (so the last one that speaks is the script's), duplicates collapsed. The
+ * runtime file is `rule = ...` lines only — it is a script's file and not a
+ * second config, and a line that is not a rule is refused with its number. */
+bool rules_runtime_apply(struct wm *wm, char *err, size_t errlen) {
+	if (err != NULL && errlen > 0) {
+		err[0] = '\0';
+	}
+	int count = wm->config.rules_count;
+	if (count > MAX_RULES) {
+		count = MAX_RULES;
+	}
+	memcpy(wm->rules, wm->config.rules, (size_t)count * sizeof(wm->rules[0]));
+	// The `tiled_first` places the config rules held stay theirs; the ones a
+	// runtime rule held are counted again from the windows that map next
+	if (count < MAX_RULES) {
+		memset(&wm->rule_first[count], 0,
+			(size_t)(MAX_RULES - count) * sizeof(wm->rule_first[0]));
+	}
+	if (wm->rules_path[0] == '\0') {
+		wm->rules_count = count;
+		return true;
+	}
+	// Only `rule` lines: the config parser would accept any key here, and the
+	// file is not the config
+	FILE *file = fopen(wm->rules_path, "r");
+	if (file == NULL) {
+		wm->rules_count = count;
+		return true;
+	}
+	char *line = NULL;
+	size_t capacity = 0;
+	ssize_t length;
+	int lineno = 0;
+	bool ok = true;
+	while (ok && (length = getline(&line, &capacity, file)) >= 0) {
+		lineno++;
+		const char *p = line;
+		while (*p == ' ' || *p == '\t') {
+			p++;
+		}
+		if (*p == '\0' || *p == '\n' || *p == '\r' || *p == '#') {
+			continue;
+		}
+		if (strncmp(p, "rule", 4) != 0
+				|| (p[4] != '=' && p[4] != ' '
+					&& p[4] != '\t')) {
+			if (err != NULL && errlen > 0) {
+				snprintf(err, errlen, "line %d: only `rule = ...` "
+					"lines belong in the rules file", lineno);
+			}
+			ok = false;
+		}
+	}
+	free(line);
+	fclose(file);
+	if (!ok) {
+		wm->rules_count = count;
+		wlr_log(WLR_ERROR, "wet: %s: %s", wm->rules_path,
+			err != NULL ? err : "not a rules file");
+		return false;
+	}
+	struct config runtime;
+	config_defaults(&runtime);
+	char parse_err[256] = "";
+	if (!config_parse_settings(wm->rules_path, &runtime, parse_err,
+			sizeof(parse_err))) {
+		if (err != NULL && errlen > 0) {
+			snprintf(err, errlen, "%s", parse_err);
+		}
+		wm->rules_count = count;
+		wlr_log(WLR_ERROR, "wet: %s: %s", wm->rules_path, parse_err);
+		return false;
+	}
+	for (int i = 0; i < runtime.rules_count; i++) {
+		const struct rule *rule = &runtime.rules[i];
+		bool duplicate = false;
+		for (int j = 0; j < count; j++) {
+			if (rule_same(&wm->rules[j], rule)) {
+				duplicate = true;
+				break;
+			}
+		}
+		if (duplicate) {
+			continue;
+		}
+		if (count == MAX_RULES) {
+			if (err != NULL && errlen > 0) {
+				snprintf(err, errlen, "more than %d rules in "
+					"force", MAX_RULES);
+			}
+			wm->rules_count = count;
+			wlr_log(WLR_ERROR, "wet: %s: more than %d rules in force",
+				wm->rules_path, MAX_RULES);
+			return false;
+		}
+		wm->rules[count++] = *rule;
+	}
+	wm->rules_count = count;
+	return true;
+}
+
+/* The rules file once a second, on the same tick as `settings`: a stat and a
+ * stamp compare, so the file is only read when somebody else wrote it. */
+static bool rules_watch_check(struct wm *wm, char *error, size_t errorlen) {
+	if (wm->rules_path[0] == '\0') {
+		return true;
+	}
+	struct config_stamp now;
+	config_stamp_get(wm->rules_path, &now);
+	if (config_stamp_same(&now, &wm->rules_stamp)) {
+		return true;
+	}
+	// Taken before the read, so a file caught half-written is reported once
+	wm->rules_stamp = now;
+	char err[256] = "";
+	if (!rules_runtime_apply(wm, err, sizeof(err))) {
+		if (error != NULL && errorlen > 0) {
+			snprintf(error, errorlen, "%s", err);
+		}
+		return false;
+	}
+	wlr_log(WLR_INFO, "wet: rules applied from %s", wm->rules_path);
+	return true;
+}
+
 /* The state file's name, with or without a session behind it: `--ls` reads what
  * a running compositor wrote, so it needs the path and not the compositor. False
  * when there is no runtime directory to have a file in. */
@@ -871,10 +1003,12 @@ static bool settings_watch_check(struct wm *wm, char *error, size_t errorlen) {
 bool runtime_watch_now(struct wm *wm, char *err, size_t errlen) {
 	char settings_err[256] = "";
 	char session_err[256] = "";
+	char rules_err[256] = "";
 	bool settings = settings_watch_check(wm, settings_err,
 					sizeof(settings_err));
 	bool session = session_watch_check(wm, session_err,
 					sizeof(session_err));
+	bool rules = rules_watch_check(wm, rules_err, sizeof(rules_err));
 	if (wm->settings_watch != NULL) {
 		wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
 	}
@@ -884,9 +1018,11 @@ bool runtime_watch_now(struct wm *wm, char *err, size_t errlen) {
 			snprintf(err, errlen, "settings: %s", settings_err);
 		} else if (!session) {
 			snprintf(err, errlen, "session: %s", session_err);
+		} else if (!rules) {
+			snprintf(err, errlen, "rules: %s", rules_err);
 		}
 	}
-	return settings && session;
+	return settings && session && rules;
 }
 
 static int settings_watch_tick(void *data) {
@@ -903,6 +1039,9 @@ static void settings_watch_start(struct wm *wm) {
 	config_stamp_get(wm->settings_path, &wm->settings_stamp);
 	if (wm->session_path[0] != '\0') {
 		config_stamp_get(wm->session_path, &wm->session_stamp);
+	}
+	if (wm->rules_path[0] != '\0') {
+		config_stamp_get(wm->rules_path, &wm->rules_stamp);
 	}
 	wm->settings_watch = wl_event_loop_add_timer(loop, settings_watch_tick,
 		wm);
@@ -974,6 +1113,26 @@ void runtime_start(struct wm *wm) {
 		runtime);
 	snprintf(wm->session_path, sizeof(wm->session_path), "%s/wet/session",
 		runtime);
+	snprintf(wm->rules_path, sizeof(wm->rules_path), "%s/wet/rules",
+		runtime);
+	// The file a script writes its `rule = ...` lines into: made once, with
+	// the shape at the top, because a file that is not there is a file nobody
+	// finds. Its rules are read back here, after the config's, and once per
+	// change like the other two
+	int rules_fd = open(wm->rules_path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	if (rules_fd >= 0) {
+		static const char header[] =
+			"# wet rules: extra `rule = ...` lines, written by a script and\n"
+			"# applied after the config file's rules. One rule per line, in\n"
+			"# the config file's syntax; a line written twice is one rule.\n"
+			"# Read on the next tick, and kept across a `reload`.\n";
+		ssize_t ignored = write(rules_fd, header, sizeof(header) - 1);
+		(void)ignored;
+		close(rules_fd);
+	}
+	if (rules_runtime_apply(wm, NULL, 0)) {
+		config_stamp_get(wm->rules_path, &wm->rules_stamp);
+	}
 	runtime_changed(wm);
 	session_write(wm);
 	settings_watch_start(wm);

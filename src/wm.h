@@ -347,6 +347,10 @@ struct client {
 	// the window when its title changes (a browser names itself in two steps),
 	// and one that has matched is spent — a later rename does not apply it again
 	uint32_t rules_matched;
+	// A rule with `spawn` matched this window: the script ran for it (or was
+	// held back by the grace window) and `state` says so. Set once, so a
+	// follow rule cannot run the script twice for one window
+	bool rule_spawned;
 	// The size the client gave itself when it mapped, before the layout
 	// configured it: the tiled place takes it away, and a rule that only arrives
 	// with the title gives it back when it floats the window
@@ -973,12 +977,16 @@ struct wm {
 	// `.../session` is the workspaces and windows in a form that is both read
 	// and written, like `settings`; `state` is the output-only view
 	char session_path[PATH_MAX];
+	// `.../rules`: extra `rule = ...` lines written by a script, read and
+	// watched like `settings` and applied after the config file's rules
+	char rules_path[PATH_MAX];
 	// The settings and session files as this compositor last wrote them, and
 	// the tick that reads them again when somebody else changed them (see
 	// runtime_start()): a write of our own is not an edit, and the stamp is how
 	// the tick knows
 	struct config_stamp settings_stamp;
 	struct config_stamp session_stamp;
+	struct config_stamp rules_stamp;
 	struct wl_event_source *settings_watch;
 	// The panel that is waiting for the grace before it is brought back: a
 	// cable that blips is not a screen that is gone (see outputs_revive_soon())
@@ -1002,6 +1010,10 @@ struct wm {
 	// took it is what the rule is for, and the place comes free again when that
 	// window dies (client_destroy())
 	int rule_first[MAX_RULES];
+	// When each `spawn` rule last ran a script, on the monotonic clock: a
+	// window that matches inside the grace window is the one the script opened
+	// and does not start it again, which is what keeps a rule from looping
+	int64_t rule_spawn_time[MAX_RULES];
 	// The one timer the clients waiting for a title share (rules_wait): armed
 	// for the earliest of their deadlines, made the first time one waits
 	struct wl_event_source *rules_timer;
@@ -2373,6 +2385,13 @@ void rules_wait_end(struct wm *wm, struct client *client);
 // Arms the 500 ms settle deadline for the one-shot rules of a window that has
 // not given both its app_id and its title yet
 void rules_settle_start(struct wm *wm, struct client *client);
+// How long after a rule's `spawn` the next matching window is taken to be the
+// one the script opened and does not start it again (`rule_spawned`). A launch
+// after that is a new window and runs the script again: one spawn per launch
+#define RULE_SPAWN_GRACE_MS 10000
+// The compositor's `.../rules` file: read and merged after the config file's
+// rules, and called again by config_apply() so a `reload` keeps them (src/runtime.c)
+bool rules_runtime_apply(struct wm *wm, char *err, size_t errlen);
 /* The settings of the workspace on screen, which are the ones the layout and the
  * layout keys read; `wm->workspace` is 1-based */
 struct workspace *current_workspace(struct wm *wm);

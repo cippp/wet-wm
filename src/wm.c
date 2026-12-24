@@ -1568,6 +1568,51 @@ bool rule_matches(const struct rule *rule, const char *app_id,
  * only flips the flag leaves the window in its tile until something else
  * arranges, which is a window that floats "after you switch workspace" and not
  * when its title arrives. */
+static int64_t monotonic_ms(void);
+
+/* Where a rule's `spawn` script is looked for when the command is a bare name
+ * and not a path: `$XDG_CONFIG_HOME/wet/scripts/<name>`, or
+ * `$HOME/.config/wet/scripts/<name>`. Empty when there is no such file, so the
+ * line is still a command line a person can write in full. */
+static bool rule_spawn_script(const char *name, char *out, size_t outlen) {
+	if (strchr(name, '/') != NULL || strchr(name, ' ') != NULL) {
+		return false;
+	}
+	const char *xdg = getenv("XDG_CONFIG_HOME");
+	const char *home = getenv("HOME");
+	if (xdg != NULL && xdg[0] != '\0') {
+		snprintf(out, outlen, "%s/wet/scripts/%s", xdg, name);
+		if (access(out, X_OK) == 0) {
+			return true;
+		}
+	}
+	if (home != NULL && home[0] != '\0' && (xdg == NULL || xdg[0] == '\0')) {
+		snprintf(out, outlen, "%s/.config/wet/scripts/%s", home, name);
+		if (access(out, X_OK) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* A rule's `spawn`: the command line, and the client's id as its last argument
+ * so the script knows which window the rule just matched, from the `client <id>`
+ * line in `state`, without searching for it. A bare name is looked up in the
+ * session's scripts directory first; anything else is the shell line it is. */
+static void rule_spawn_run(struct wm *wm, const struct client *client,
+		const char *command) {
+	char script[PATH_MAX];
+	char line[BINDING_COMMAND + PATH_MAX];
+	if (rule_spawn_script(command, script, sizeof(script))) {
+		snprintf(line, sizeof(line), "'%s' %d", script, client->id);
+	} else {
+		snprintf(line, sizeof(line), "%s %d", command, client->id);
+	}
+	wlr_log(WLR_INFO, "wet: rule spawn for client %d: %s", client->id,
+		line);
+	spawn_command(line);
+}
+
 void rules_apply(struct wm *wm, struct client *client) {
 	const char *app_id = client_app_id(client);
 	const char *title = client_title(client);
@@ -1587,6 +1632,9 @@ void rules_apply(struct wm *wm, struct client *client) {
 	int pos_y = 0;
 	enum rule_pos pos = RULE_POS_NONE;
 	enum rule_state rule_state = RULE_STATE_NONE;
+	// The rule whose `spawn` is the one in force, -1 for none: the last one
+	// that matched, like every other field
+	int spawn_rule = -1;
 
 	for (int i = 0; i < wm->rules_count; i++) {
 		const struct rule *rule = &wm->rules[i];
@@ -1651,6 +1699,32 @@ void rules_apply(struct wm *wm, struct client *client) {
 		if (rule->state != RULE_STATE_NONE) {
 			rule_state = rule->state;
 		}
+		if (rule->spawn[0] != '\0') {
+			spawn_rule = i;
+		}
+	}
+
+	// A rule's `spawn` runs once for the window the rule matched, with the
+	// client's id as the last argument. A window that matches the same rule
+	// inside the grace window is taken to be the one the script opened — the
+	// rule matching its own creation — and is marked `spawned` without starting
+	// the script again; past the window the next launch runs it, so it is once
+	// per launch and not once per window. `rule_spawned` is set once, so a
+	// `follow` rule cannot run the script a second time for the same window
+	if (spawn_rule >= 0 && !client->rule_spawned) {
+		client->rule_spawned = true;
+		int64_t now = monotonic_ms();
+		int64_t last = wm->rule_spawn_time[spawn_rule];
+		if (last == 0 || now - last >= RULE_SPAWN_GRACE_MS) {
+			wm->rule_spawn_time[spawn_rule] = now;
+			rule_spawn_run(wm, client,
+				wm->rules[spawn_rule].spawn);
+		} else {
+			wlr_log(WLR_INFO, "wet: rule spawn for client %d held "
+				"back: the script ran %lld ms ago", client->id,
+				(long long)(now - last));
+		}
+		runtime_state_changed(wm);
 	}
 
 	// Both halves of the name are here: the one-shot decision is made and a

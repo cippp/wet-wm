@@ -939,7 +939,7 @@ shot_dir = ~/Pictures
 # `titlebar <none|float|all>`, `tiled_first`,
 # `inhibit_idle <visible|focus|always>`, `follow`, `exact`, `size <WxH>`,
 # `pos <x> <y>` or `center`, `blur <0|1>`, `shadow <0|1>`,
-# `opacity <0..100>`, `sticky`, `maximize` or `fullscreen`.
+# `opacity <0..100>`, `sticky`, `maximize` or `fullscreen`, `spawn <command>`.
 # Both halves of the match are substrings, and `*` is "anything" in either
 # place — the title is what tells Firefox's windows apart, since all of them
 # say `firefox` as their app_id. A substring is the whole of the match:
@@ -1002,6 +1002,22 @@ shot_dir = ~/Pictures
 # infobar). `maximize` and `fullscreen` start the window in that state; they
 # are exclusive like the window's own states. `fullscreen` fills the output,
 # `maximize` fills its usable area.
+#
+# `spawn <command>` runs a script once when the rule matches a window, with the
+# client's id appended as its last argument (`vivaldi.sh 27`), so the script
+# knows the window from the `client 27 ...` line in `state` without searching.
+# A bare name (no `/`) is looked up in `$XDG_CONFIG_HOME/wet/scripts/`, else
+# `~/.config/wet/scripts/`; anything else is the shell line it is. The command
+# is the rest of the line and runs through `/bin/sh -c`, like a binding's
+# `spawn`. A window that matches the same rule within ten seconds of the last
+# spawn is taken to be the one the script opened: the script is not started
+# again and the window is marked `spawned` in `state` (as is the one that did
+# start it). Past that window the next launch runs the script again — once per
+# launch, not once per window. A script that wants a rule for the windows that
+# come after it writes `rule = ...` lines into `$XDG_RUNTIME_DIR/wet/rules`,
+# which is read on the next tick after the config file's rules and kept across
+# a `reload`; the same line written twice is one rule.
+# rule = vivaldi-snapshot * spawn vivaldi.sh
 #
 # `inhibit_idle <visible|focus|always>` is the app's answer to the session's
 # clock, for the client that asks for nothing: mpv under another window, a game,

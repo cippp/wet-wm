@@ -700,7 +700,7 @@ static const struct key keys[] = {
 			"[tiled_first] [inhibit_idle <visible|focus|always>] [follow] "
 			"[exact] [size <WxH>] [pos <x> <y>|center] [blur <0|1>] "
 			"[shadow <0|1>] [opacity <0..100>] [invert <0|1>] [sticky] "
-			"[maximize|fullscreen]",
+			"[maximize|fullscreen] [spawn <command>]",
 			false, true },
 };
 
@@ -1720,6 +1720,35 @@ static int rule_split(char *line, char *tokens[], int max) {
 	return count;
 }
 
+/* Two rules that say the same thing are one rule: a script that appends its
+ * line to the runtime rules file forever is one rule and not a growing list,
+ * and a config file that repeats a line costs a slot it does not need. Every
+ * field is compared on purpose: padding in the struct is not compared. */
+bool rule_same(const struct rule *a, const struct rule *b) {
+	return strcmp(a->app_id, b->app_id) == 0
+		&& strcmp(a->title, b->title) == 0
+		&& strcmp(a->spawn, b->spawn) == 0
+		&& a->floating == b->floating
+		&& a->workspace == b->workspace
+		&& a->titlebar == b->titlebar
+		&& a->tiled_first == b->tiled_first
+		&& a->follow == b->follow
+		&& a->sendfollow == b->sendfollow
+		&& a->exact == b->exact
+		&& a->width == b->width
+		&& a->height == b->height
+		&& a->pos == b->pos
+		&& a->x == b->x
+		&& a->y == b->y
+		&& a->blur == b->blur
+		&& a->shadow == b->shadow
+		&& a->opacity == b->opacity
+		&& a->invert == b->invert
+		&& a->sticky == b->sticky
+		&& a->state == b->state
+		&& a->inhibit == b->inhibit;
+}
+
 /* What the file says that does not stop it from being applied but is almost
  * certainly a mistake: a key bound on two lines, where the first one has no
  * effect. Collected while parsing and logged only once the whole file is taken,
@@ -2575,10 +2604,6 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		if (count < 2) {
 			break;
 		}
-		if (config->rules_count == MAX_RULES) {
-			snprintf(err, errlen, "more than %d rule lines", MAX_RULES);
-			return false;
-		}
 		struct rule rule = {
 			.floating = -1,
 			.workspace = 0,
@@ -2689,6 +2714,32 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 					&& i + 1 < count) {
 				good = rule_inhibit_from_name(tokens[++i],
 						&rule.inhibit);
+			} else if (strcmp(tokens[i], "spawn") == 0) {
+				// The command is the rest of the line, joined back
+				// with the spaces the split took: `spawn ~/bin/a b` is
+				// one shell line, like a binding's. Nothing can
+				// follow it, since the rest of the line is its
+				size_t used = 0;
+				for (int j = i + 1; j < count && good; j++) {
+					size_t len = strlen(tokens[j]);
+					if (used + len
+							+ (used > 0 ? 1 : 0)
+							>= BINDING_COMMAND) {
+						good = false;
+						break;
+					}
+					if (used > 0) {
+						rule.spawn[used++] = ' ';
+					}
+					memcpy(rule.spawn + used,
+						tokens[j], len);
+					used += len;
+					rule.spawn[used] = '\0';
+				}
+				if (rule.spawn[0] == '\0') {
+					good = false;
+				}
+				i = count;
 			} else {
 				good = false;
 			}
@@ -2708,6 +2759,16 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		}
 		if (!good) {
 			break;
+		}
+		// The same line twice is one rule, and it costs no slot
+		for (int r = 0; r < config->rules_count; r++) {
+			if (rule_same(&config->rules[r], &rule)) {
+				return true;
+			}
+		}
+		if (config->rules_count == MAX_RULES) {
+			snprintf(err, errlen, "more than %d rule lines", MAX_RULES);
+			return false;
 		}
 		config->rules[config->rules_count++] = rule;
 		return true;
@@ -3474,6 +3535,10 @@ void config_dump(const struct config *config,
 					fprintf(out, " inhibit_idle %s",
 							rule_inhibit_to_name(
 									rule->inhibit));
+				}
+				// Last, because the rest of the line is its command
+				if (rule->spawn[0] != '\0') {
+					fprintf(out, " spawn %s", rule->spawn);
 				}
 				fprintf(out, "\n");
 			}
