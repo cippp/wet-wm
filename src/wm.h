@@ -973,6 +973,10 @@ struct wm {
 	// in. `state` is output only; `settings` is written and read, because it is
 	// the live way into a running session
 	char state_path[PATH_MAX];
+	// Bumped on every write of `state`, and written on its second line with
+	// this process's pid: a poller compares the number with the one it read
+	// before, and `--ls` can tell a state left by a session that ended
+	unsigned long long state_seq;
 	char settings_path[PATH_MAX];
 	// `.../session` is the workspaces and windows in a form that is both read
 	// and written, like `settings`; `state` is the output-only view
@@ -2588,6 +2592,7 @@ const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,
 void cmd_animations(struct control *control, int argc, char **argv,
 		void *data);
 void cmd_tick(struct control *control, int argc, char **argv, void *data);
+void cmd_rules(struct control *control, int argc, char **argv, void *data);
 void cmd_reload(struct control *control, int argc, char **argv, void *data);
 void cmd_layout(struct control *control, int argc, char **argv,
 		void *data);

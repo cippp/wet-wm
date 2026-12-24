@@ -1567,6 +1567,10 @@ bool blur_cache_set(struct wm *wm, bool enable) {
 				enable);
 		}
 	}
+	// The cache is a line of `settings` like every other knob a command moves,
+	// and the channel's `blur_cache` has no `effects_refresh()` behind it to
+	// write the file
+	runtime_changed(wm);
 	return true;
 }
 

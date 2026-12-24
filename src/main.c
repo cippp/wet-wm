@@ -289,6 +289,116 @@ static void usage(const char *program) {
 		program);
 }
 
+/* One row per channel command: the name it is called by, the handler and the
+ * usage `help` prints. A table and not one `control_add_command()` call per
+ * command, so a command cannot be added and left out of `help` (and the test
+ * under wet-wm reads this list back). */
+struct control_entry {
+	const char *name;
+	control_command_func_t run;
+	const char *usage;
+};
+
+static void cmd_help(struct control *control, int argc, char **argv,
+		void *data);
+
+static const struct control_entry control_commands[] = {
+	{ "outputs", cmd_outputs, "outputs" },
+	{ "xwayland", cmd_xwayland, "xwayland" },
+	{ "notify", cmd_notify, "notify <text...>" },
+	{ "output_dpms", cmd_output_dpms, "output_dpms <name>" },
+	{ "spawn_client", cmd_spawn_client, "spawn_client <command>" },
+	{ "settle", cmd_settle, "settle" },
+	{ "move", cmd_move, "move <id> <x> <y>" },
+	{ "layout", cmd_layout, "layout <tile|float|monocle|grid|deck>" },
+	{ "animations", cmd_animations, "animations <ms>" },
+	{ "workspace", cmd_workspace, "workspace [n]" },
+	{ "tick", cmd_tick, "tick" },
+	{ "rules", cmd_rules, "rules [<client id>]" },
+	{ "reload", cmd_reload, "reload" },
+	{ "gaps", cmd_gaps, "gaps <px>" },
+	{ "out_gaps", cmd_out_gaps, "out_gaps <px>" },
+	{ "card", cmd_card, "card <id> <x> <y> <width> <height>" },
+	{ "card_clear", cmd_card_clear, "card_clear" },
+	{ "card_clip", cmd_card_clip, "card_clip <0|1>" },
+	{ "card_outputs", cmd_card_outputs, "card_outputs" },
+	{ "signal_client", cmd_signal_client, "signal_client <id> <signal> [commit]" },
+	{ "focus", cmd_focus, "focus <id>" },
+	{ "focused", cmd_focused, "focused" },
+	{ "key", cmd_key, "key [mods+]<key>" },
+	{ "type", cmd_type, "type <text>" },
+	{ "key_press", cmd_key_press, "key_press <keycode> [mods]" },
+	{ "key_release", cmd_key_release, "key_release <keycode> [mods]" },
+	{ "key_send", cmd_key_send, "key_send <keycode> [commit]" },
+	{ "pointer", cmd_pointer, "pointer <x> <y> [button]" },
+	{ "scroll", cmd_scroll, "scroll <vertical|horizontal> <delta> [discrete]" },
+	{ "pointer_press", cmd_pointer_press, "pointer_press <x> <y> <left|right> [mods] [commit]" },
+	{ "pointer_motion", cmd_pointer_motion, "pointer_motion <x> <y>" },
+	{ "pointer_release", cmd_pointer_release, "pointer_release <left|right>" },
+	{ "wait_mapped", cmd_wait_mapped, "wait_mapped <id>" },
+	{ "wait_committed", cmd_wait_committed, "wait_committed <id>" },
+	{ "wait_popups", cmd_wait_popups, "wait_popups <count>" },
+	{ "add_output", cmd_add_output, "add_output <width> <height>" },
+	{ "set_effects", cmd_set_effects, "set_effects [blur <passes> <radius>] [shadow <sigma>] [radius <pixels>]" },
+	{ "animate", cmd_animate, "animate" },
+	{ "animation_clock", cmd_animation_clock, "animation_clock <ms>" },
+	{ "set_wallpaper", cmd_set_wallpaper, "set_wallpaper solid <RRGGBB> | checker <cell> <RRGGBB> <RRGGBB>" },
+	{ "kill_wallpaper", cmd_kill_wallpaper, "kill_wallpaper" },
+	{ "blur_cache", cmd_blur_cache, "blur_cache [<0|1>]" },
+	{ "border", cmd_border, "border <px>" },
+	{ "blur_rect", cmd_blur_rect, "blur_rect <width> <height>" },
+	{ "perf_start", cmd_perf_start, "perf_start" },
+	{ "perf_frame", cmd_perf_frame, "perf_frame <x> <y> <w> <h>" },
+	{ "perf_stop", cmd_perf_stop, "perf_stop <path>" },
+	{ "corner_radii", cmd_corner_radii, "corner_radii <tl> <tr> <br> <bl>" },
+	{ "theater", cmd_theater, "theater [<0|1>]" },
+	{ "transparency", cmd_transparency, "transparency [<0|1>]" },
+	{ "scene_dump", cmd_scene_dump, "scene_dump" },
+	{ "render_log", cmd_render_log, "render_log [<0|1>]" },
+	{ "frame_stats", cmd_frame_stats, "frame_stats" },
+	{ "output_transform", cmd_output_transform, "output_transform <normal|90|180|270|flipped...>" },
+	{ "output_mode", cmd_output_mode, "output_mode <name> <width> <height>" },
+	{ "remove_output", cmd_remove_output, "remove_output <name>" },
+	{ "place", cmd_place, "place <id>" },
+	{ "monitor", cmd_monitor, "monitor <name> <on|off>" },
+	{ "output_scale", cmd_output_scale, "output_scale <scale>" },
+	{ "dump_framebuffer", cmd_dump, "dump_framebuffer <output|-> <path>" },
+	{ "dump", cmd_dump, "dump <output|-> <path>" },
+	{ "dump_partial", cmd_dump_partial, "dump_partial <output|-> <path>" },
+	{ "peek", cmd_peek, "peek <output|-> <path>" },
+	{ "shoot", cmd_shoot, "shoot <window|screen> <path>" },
+	{ "quit", cmd_quit, "quit" },
+	{ "help", cmd_help, "help [<command>]" },
+};
+
+/* help [<command>]: the commands and their usage, one per line. Without an
+ * argument the whole table; with one name only that line, so a script can ask
+ * whether a build has a command it wants. */
+static void cmd_help(struct control *control, int argc, char **argv, void *data) {
+	(void)data;
+
+	if (argc > 2) {
+		control_reply_err(control, argv[0], "usage: help [<command>]");
+		return;
+	}
+	const char *only = argc == 2 ? argv[1] : NULL;
+	bool found = false;
+	for (size_t i = 0;
+			i < sizeof(control_commands) / sizeof(control_commands[0]);
+			i++) {
+		if (only != NULL && strcmp(control_commands[i].name, only) != 0) {
+			continue;
+		}
+		control_reply(control, "%s\n", control_commands[i].usage);
+		found = true;
+	}
+	if (!found) {
+		control_reply_err(control, argv[0], "unknown command `%s`", only);
+		return;
+	}
+	control_reply_ok(control, argv[0]);
+}
+
 int main(int argc, char **argv) {
 	bool debug = false;
 	bool test_mode = false;
@@ -733,78 +843,12 @@ int main(int argc, char **argv) {
 		wlr_log(WLR_ERROR, "wet: cannot start the control channel");
 		goto error_allocator;
 	}
-	control_add_command(wm.control, "outputs", cmd_outputs, &wm);
-	control_add_command(wm.control, "xwayland", cmd_xwayland, &wm);
-	control_add_command(wm.control, "notify", cmd_notify, &wm);
-	control_add_command(wm.control, "output_dpms", cmd_output_dpms, &wm);
-	control_add_command(wm.control, "spawn_client", cmd_spawn_client, &wm);
-	control_add_command(wm.control, "settle", cmd_settle, &wm);
-	control_add_command(wm.control, "move", cmd_move, &wm);
-	control_add_command(wm.control, "layout", cmd_layout, &wm);
-	control_add_command(wm.control, "animations", cmd_animations, &wm);
-	control_add_command(wm.control, "workspace", cmd_workspace, &wm);
-	control_add_command(wm.control, "tick", cmd_tick, &wm);
-	control_add_command(wm.control, "reload", cmd_reload, &wm);
-	control_add_command(wm.control, "gaps", cmd_gaps, &wm);
-	control_add_command(wm.control, "out_gaps", cmd_out_gaps, &wm);
-	control_add_command(wm.control, "card", cmd_card, &wm);
-	control_add_command(wm.control, "card_clear", cmd_card_clear, &wm);
-	control_add_command(wm.control, "card_clip", cmd_card_clip, &wm);
-	control_add_command(wm.control, "card_outputs", cmd_card_outputs, &wm);
-	control_add_command(wm.control, "signal_client", cmd_signal_client, &wm);
-	control_add_command(wm.control, "focus", cmd_focus, &wm);
-	control_add_command(wm.control, "focused", cmd_focused, &wm);
-	control_add_command(wm.control, "key", cmd_key, &wm);
-	control_add_command(wm.control, "type", cmd_type, &wm);
-	control_add_command(wm.control, "key_press", cmd_key_press, &wm);
-	control_add_command(wm.control, "key_release", cmd_key_release, &wm);
-	control_add_command(wm.control, "key_send", cmd_key_send, &wm);
-	control_add_command(wm.control, "pointer", cmd_pointer, &wm);
-	control_add_command(wm.control, "scroll", cmd_scroll, &wm);
-	control_add_command(wm.control, "pointer_press", cmd_pointer_press, &wm);
-	control_add_command(wm.control, "pointer_motion", cmd_pointer_motion, &wm);
-	control_add_command(wm.control, "pointer_release", cmd_pointer_release,
-		&wm);
-	control_add_command(wm.control, "wait_mapped", cmd_wait_mapped, &wm);
-	control_add_command(wm.control, "wait_committed", cmd_wait_committed, &wm);
-	control_add_command(wm.control, "wait_popups", cmd_wait_popups, &wm);
-	control_add_command(wm.control, "add_output", cmd_add_output, &wm);
-	control_add_command(wm.control, "set_effects", cmd_set_effects, &wm);
-	control_add_command(wm.control, "animate", cmd_animate, &wm);
-	control_add_command(wm.control, "animation_clock", cmd_animation_clock, &wm);
-	control_add_command(wm.control, "set_wallpaper", cmd_set_wallpaper, &wm);
-	control_add_command(wm.control, "kill_wallpaper", cmd_kill_wallpaper, &wm);
-	control_add_command(wm.control, "blur_cache", cmd_blur_cache, &wm);
-	control_add_command(wm.control, "border", cmd_border, &wm);
-	control_add_command(wm.control, "blur_rect", cmd_blur_rect, &wm);
-	control_add_command(wm.control, "perf_start", cmd_perf_start, &wm);
-	control_add_command(wm.control, "perf_frame", cmd_perf_frame, &wm);
-	control_add_command(wm.control, "perf_stop", cmd_perf_stop, &wm);
-	control_add_command(wm.control, "corner_radii", cmd_corner_radii, &wm);
-	control_add_command(wm.control, "theater", cmd_theater, &wm);
-	control_add_command(wm.control, "transparency", cmd_transparency, &wm);
-	control_add_command(wm.control, "scene_dump", cmd_scene_dump, &wm);
-	control_add_command(wm.control, "render_log", cmd_render_log, &wm);
-	control_add_command(wm.control, "frame_stats", cmd_frame_stats, &wm);
-	control_add_command(wm.control, "output_transform", cmd_output_transform, &wm);
-	control_add_command(wm.control, "output_mode", cmd_output_mode, &wm);
-	control_add_command(wm.control, "remove_output", cmd_remove_output, &wm);
-	control_add_command(wm.control, "place", cmd_place, &wm);
-	control_add_command(wm.control, "monitor", cmd_monitor, &wm);
-	control_add_command(wm.control, "output_scale", cmd_output_scale, &wm);
-	// The harness and the old scenarios say dump_framebuffer; a scenario written
-	// for this project should not have to
-	control_add_command(wm.control, "dump_framebuffer", cmd_dump, &wm);
-	control_add_command(wm.control, "dump", cmd_dump, &wm);
-	// The frame it captures keeps the natural damage: the companion of `dump`
-	control_add_command(wm.control, "dump_partial", cmd_dump_partial, &wm);
-	// The buffer the output last committed, read without a frame: what is on
-	// the panel now, which neither capture above can show without erasing it
-	control_add_command(wm.control, "peek", cmd_peek, &wm);
-	// The screenshot keys as a command: the same capture, cropped for a window
-	// and written where the caller says
-	control_add_command(wm.control, "shoot", cmd_shoot, &wm);
-	control_add_command(wm.control, "quit", cmd_quit, &wm);
+	for (size_t i = 0;
+			i < sizeof(control_commands) / sizeof(control_commands[0]);
+			i++) {
+		control_add_command(wm.control, control_commands[i].name,
+			control_commands[i].run, &wm);
+	}
 
 	// The output is created after the listeners, so it goes through add_output().
 	// A session's backend brings its own, drawn in a window or on a connector

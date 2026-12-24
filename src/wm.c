@@ -1613,97 +1613,40 @@ static void rule_spawn_run(struct wm *wm, const struct client *client,
 	spawn_command(line);
 }
 
-void rules_apply(struct wm *wm, struct client *client) {
-	const char *app_id = client_app_id(client);
-	const char *title = client_title(client);
-	bool follow_only = client->mapped && !client->rules_pending;
-	int floating = -1;
-	int workspace = 0;
-	bool follow_workspace = false;
-	int titlebar = -1;
-	bool sticky = false;
-	int blur = -1;
-	int shadow = -1;
-	int opacity = -1;
-	int invert = -1;
-	int width = 0;
-	int height = 0;
-	int pos_x = 0;
-	int pos_y = 0;
-	enum rule_pos pos = RULE_POS_NONE;
-	enum rule_state rule_state = RULE_STATE_NONE;
-	// The rule whose `spawn` is the one in force, -1 for none: the last one
-	// that matched, like every other field
-	int spawn_rule = -1;
+/* One rule line's actions, gathered from every matching rule: one field per
+ * action with a `has_*` beside it, so a rule that says nothing about a field
+ * leaves it alone and the last rule that speaks wins. Adding an action to the
+ * language is one field here and one branch in `rule_actions_apply()`, instead
+ * of another local in a 180-line function. */
+struct rule_actions {
+	bool has_floating;
+	int floating;
+	bool has_titlebar;
+	int titlebar;
+	int workspace;
+	bool sendfollow;
+	bool sticky;
+	int blur;
+	int shadow;
+	int opacity;
+	int invert;
+	int width;
+	int height;
+	enum rule_pos pos;
+	int x;
+	int y;
+	enum rule_state state;
+	// The rule whose `spawn` is in force, -1 for none
+	int spawn;
+};
 
-	for (int i = 0; i < wm->rules_count; i++) {
-		const struct rule *rule = &wm->rules[i];
-		const bool matched = (client->rules_matched & (1u << i)) != 0;
-		if (follow_only && !rule->follow) {
-			// After the one-shot decision, only a title rule that has
-			// never matched gets another chance; one that has is spent
-			if (rule->title[0] == '\0' || matched) {
-				continue;
-			}
-		}
-		if (!rule_matches(rule, app_id, title)) {
-			continue;
-		}
-		client->rules_matched |= 1u << i;
-		if (rule->floating >= 0) {
-			floating = rule->floating;
-		}
-		if (rule->tiled_first) {
-			if (wm->rule_first[i] == client->id) {
-				floating = 0;
-			} else if (wm->rule_first[i] == 0) {
-				wm->rule_first[i] = client->id;
-				floating = 0;
-			} else {
-				floating = 1;
-			}
-		}
-		if (rule->titlebar >= 0) {
-			titlebar = rule->titlebar;
-		}
-		if (rule->workspace > 0) {
-			workspace = rule->workspace;
-			// Follow the workspace of the last rule that names one: a later
-			// rule that sends the window elsewhere without `sendfollow` wins
-			follow_workspace = rule->sendfollow;
-		}
-		if (rule->sticky) {
-			sticky = true;
-		}
-		if (rule->blur >= 0) {
-			blur = rule->blur;
-		}
-		if (rule->shadow >= 0) {
-			shadow = rule->shadow;
-		}
-		if (rule->opacity >= 0) {
-			opacity = rule->opacity;
-		}
-		if (rule->invert >= 0) {
-			invert = rule->invert;
-		}
-		if (rule->width > 0 && rule->height > 0) {
-			width = rule->width;
-			height = rule->height;
-		}
-		if (rule->pos != RULE_POS_NONE) {
-			pos = rule->pos;
-			pos_x = rule->x;
-			pos_y = rule->y;
-		}
-		if (rule->state != RULE_STATE_NONE) {
-			rule_state = rule->state;
-		}
-		if (rule->spawn[0] != '\0') {
-			spawn_rule = i;
-		}
-	}
-
+/* The actions, carried out on the window: the flags the map path and the title
+ * path both come through. Nothing here decides what a rule says — that is
+ * `rules_apply()` — so an action is added in the two places next to each other
+ * (the field in struct rule_actions and the branch here). */
+static void rule_actions_apply(struct wm *wm, struct client *client,
+		const struct rule_actions *actions, const char *app_id,
+		const char *title) {
 	// A rule's `spawn` runs once for the window the rule matched, with the
 	// client's id as the last argument. A window that matches the same rule
 	// inside the grace window is taken to be the one the script opened — the
@@ -1711,14 +1654,14 @@ void rules_apply(struct wm *wm, struct client *client) {
 	// the script again; past the window the next launch runs it, so it is once
 	// per launch and not once per window. `rule_spawned` is set once, so a
 	// `follow` rule cannot run the script a second time for the same window
-	if (spawn_rule >= 0 && !client->rule_spawned) {
+	if (actions->spawn >= 0 && !client->rule_spawned) {
 		client->rule_spawned = true;
 		int64_t now = monotonic_ms();
-		int64_t last = wm->rule_spawn_time[spawn_rule];
+		int64_t last = wm->rule_spawn_time[actions->spawn];
 		if (last == 0 || now - last >= RULE_SPAWN_GRACE_MS) {
-			wm->rule_spawn_time[spawn_rule] = now;
+			wm->rule_spawn_time[actions->spawn] = now;
 			rule_spawn_run(wm, client,
-				wm->rules[spawn_rule].spawn);
+				wm->rules[actions->spawn].spawn);
 		} else {
 			wlr_log(WLR_INFO, "wet: rule spawn for client %d held "
 				"back: the script ran %lld ms ago", client->id,
@@ -1739,8 +1682,12 @@ void rules_apply(struct wm *wm, struct client *client) {
 	bool titlebar_changed = false;
 	bool effects_changed = false;
 	bool opacity_changed = false;
-	if (floating >= 0 && (bool)floating != client->floating) {
-		client->floating = floating != 0;
+	// A `size`/`pos` rule that arrives with a late title moves a window that is
+	// already a float; a flag of its own, because `floating_changed` is false
+	// when the rule says `float` on a window the map already floated
+	bool geometry_changed = false;
+	if (actions->has_floating && (bool)actions->floating != client->floating) {
+		client->floating = actions->floating != 0;
 		floating_changed = true;
 		if (client->floating) {
 			// Out of the layout, so nothing is adjacent to it any more (see
@@ -1750,47 +1697,54 @@ void rules_apply(struct wm *wm, struct client *client) {
 			client->snapped = false;
 		}
 	}
-	if (titlebar >= 0 && titlebar != client->titlebar_rule) {
-		client->titlebar_rule = titlebar;
+	if (actions->has_titlebar && actions->titlebar != client->titlebar_rule) {
+		client->titlebar_rule = actions->titlebar;
 		titlebar_changed = true;
 	}
-	if (workspace > 0 && workspace != client->workspace) {
-			workspace_move(wm, client, workspace);
+	if (actions->workspace > 0 && actions->workspace != client->workspace) {
+		workspace_move(wm, client, actions->workspace);
 	}
-	if (blur >= 0 && blur != client->rule_blur) {
-		client->rule_blur = blur;
+	if (actions->blur >= 0 && actions->blur != client->rule_blur) {
+		client->rule_blur = actions->blur;
 		effects_changed = true;
 	}
-	if (shadow >= 0 && shadow != client->rule_shadow) {
-		client->rule_shadow = shadow;
+	if (actions->shadow >= 0 && actions->shadow != client->rule_shadow) {
+		client->rule_shadow = actions->shadow;
 		effects_changed = true;
 	}
-	if (opacity >= 0 && opacity != client->rule_opacity) {
-		client->rule_opacity = opacity;
+	if (actions->opacity >= 0 && actions->opacity != client->rule_opacity) {
+		client->rule_opacity = actions->opacity;
 		effects_changed = true;
 		opacity_changed = true;
 	}
-	if (invert >= 0 && invert != client->rule_invert) {
-		client->rule_invert = invert;
+	if (actions->invert >= 0 && actions->invert != client->rule_invert) {
+		client->rule_invert = actions->invert;
 		effects_changed = true;
 	}
-	if (width > 0 && height > 0) {
-		client->rule_float_width = width;
-		client->rule_float_height = height;
+	if (actions->width > 0 && actions->height > 0
+			&& (client->rule_float_width != actions->width
+				|| client->rule_float_height != actions->height)) {
+		client->rule_float_width = actions->width;
+		client->rule_float_height = actions->height;
+		geometry_changed = true;
 	}
-	if (pos != RULE_POS_NONE) {
-		client->rule_float_pos = pos;
-		client->rule_float_x = pos_x;
-		client->rule_float_y = pos_y;
+	if (actions->pos != RULE_POS_NONE
+			&& (client->rule_float_pos != actions->pos
+				|| client->rule_float_x != actions->x
+				|| client->rule_float_y != actions->y)) {
+		client->rule_float_pos = actions->pos;
+		client->rule_float_x = actions->x;
+		client->rule_float_y = actions->y;
+		geometry_changed = true;
 	}
-	if (sticky) {
+	if (actions->sticky) {
 		client->rule_sticky = true;
 		if (client->mapped && !client->sticky) {
 			client_set_sticky(wm, client, true);
 		}
 	}
-	if (rule_state != RULE_STATE_NONE) {
-		enum window_state want = rule_state == RULE_STATE_FULLSCREEN
+	if (actions->state != RULE_STATE_NONE) {
+		enum window_state want = actions->state == RULE_STATE_FULLSCREEN
 			? WINDOW_FULLSCREEN : WINDOW_MAXIMIZED;
 		if (!client->mapped) {
 			client->rule_state = want;
@@ -1810,10 +1764,16 @@ void rules_apply(struct wm *wm, struct client *client) {
 	// kept after that, because a rule says a window is a float, not where a
 	// float was left
 	if (client->mapped) {
-		if (floating_changed && client->floating) {
+		if ((floating_changed || geometry_changed) && client->floating) {
+			if (geometry_changed) {
+				// The rule's box is the float's box now: without this,
+				// float_box_apply() gives back the box the window kept
+				// from before the rule spoke
+				client->float_box_set = false;
+			}
 			float_box_apply(wm, client);
 		}
-		if (floating_changed || titlebar_changed) {
+		if (floating_changed || titlebar_changed || geometry_changed) {
 			arrange(wm);
 		}
 		if (floating_changed || titlebar_changed || effects_changed) {
@@ -1828,14 +1788,104 @@ void rules_apply(struct wm *wm, struct client *client) {
 	// there too. Not `workspace_switch()` on the current workspace, which toggles
 	// back to the last one instead of staying; and before `rules_wait_end()` so a
 	// window hidden for its title is shown on the workspace it arrived on
-	if (follow_workspace && workspace > 0 && workspace != wm->workspace) {
-		workspace_switch(wm, workspace);
+	if (actions->sendfollow && actions->workspace > 0
+			&& actions->workspace != wm->workspace) {
+		workspace_switch(wm, actions->workspace);
 	}
 	// The name the window was holding the layout off for has arrived: the rules
 	// have just answered about it, so the layout may take the window now
 	if (client->rules_wait && title[0] != '\0') {
 		rules_wait_end(wm, client);
 	}
+}
+
+void rules_apply(struct wm *wm, struct client *client) {
+	const char *app_id = client_app_id(client);
+	const char *title = client_title(client);
+	bool follow_only = client->mapped && !client->rules_pending;
+	struct rule_actions actions = {
+		.floating = -1,
+		.titlebar = -1,
+		.blur = -1,
+		.shadow = -1,
+		.opacity = -1,
+		.invert = -1,
+		.pos = RULE_POS_NONE,
+		.state = RULE_STATE_NONE,
+		.spawn = -1,
+	};
+
+	for (int i = 0; i < wm->rules_count; i++) {
+		const struct rule *rule = &wm->rules[i];
+		const bool matched = (client->rules_matched & (1u << i)) != 0;
+		if (follow_only && !rule->follow) {
+			// After the one-shot decision, only a title rule that has
+			// never matched gets another chance; one that has is spent
+			if (rule->title[0] == '\0' || matched) {
+				continue;
+			}
+		}
+		if (!rule_matches(rule, app_id, title)) {
+			continue;
+		}
+		client->rules_matched |= 1u << i;
+		if (rule->floating >= 0) {
+			actions.floating = rule->floating;
+			actions.has_floating = true;
+		}
+		if (rule->tiled_first) {
+			if (wm->rule_first[i] == client->id) {
+				actions.floating = 0;
+			} else if (wm->rule_first[i] == 0) {
+				wm->rule_first[i] = client->id;
+				actions.floating = 0;
+			} else {
+				actions.floating = 1;
+			}
+			actions.has_floating = true;
+		}
+		if (rule->titlebar >= 0) {
+			actions.titlebar = rule->titlebar;
+			actions.has_titlebar = true;
+		}
+		if (rule->workspace > 0) {
+			actions.workspace = rule->workspace;
+			// Follow the workspace of the last rule that names one: a later
+			// rule that sends the window elsewhere without `sendfollow` wins
+			actions.sendfollow = rule->sendfollow;
+		}
+		if (rule->sticky) {
+			actions.sticky = true;
+		}
+		if (rule->blur >= 0) {
+			actions.blur = rule->blur;
+		}
+		if (rule->shadow >= 0) {
+			actions.shadow = rule->shadow;
+		}
+		if (rule->opacity >= 0) {
+			actions.opacity = rule->opacity;
+		}
+		if (rule->invert >= 0) {
+			actions.invert = rule->invert;
+		}
+		if (rule->width > 0 && rule->height > 0) {
+			actions.width = rule->width;
+			actions.height = rule->height;
+		}
+		if (rule->pos != RULE_POS_NONE) {
+			actions.pos = rule->pos;
+			actions.x = rule->x;
+			actions.y = rule->y;
+		}
+		if (rule->state != RULE_STATE_NONE) {
+			actions.state = rule->state;
+		}
+		if (rule->spawn[0] != '\0') {
+			actions.spawn = i;
+		}
+	}
+	rule_actions_apply(wm, client, &actions, app_id, title);
 }
 
 /* How long a window may hold the layout off while its name is on the way. A

@@ -87,6 +87,17 @@ def main():
             file.write(session.replace(
                 "workspace 1 layout tile mfact 55 nmaster 1",
                 "workspace 1 layout tile mfact 70 nmaster 1"))
+        # The channel serves one connection at a time: a second client while
+        # the harness still holds it is answered `ERR busy` and not the silent
+        # close that used to read as "no reply"
+        environment = dict(os.environ)
+        environment["XDG_RUNTIME_DIR"] = compositor.runtime
+        environment["UMBRELLA_CONTROL"] = compositor.control_path
+        result = subprocess.run([EXE, "--tick"], capture_output=True,
+                                text=True, env=environment, timeout=30)
+        expect(result.returncode != 0 and "busy" in result.stderr,
+               "a second client on a busy channel: %d: %s"
+               % (result.returncode, result.stderr))
         compositor.channel.close()
         run_tick(compositor, True)
         with open(state_path) as file:

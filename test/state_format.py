@@ -90,6 +90,16 @@ def main():
 
         state = read(compositor, "state").splitlines()
         expect(state[0] == "wet state 2", "the header: %r" % state[0])
+        # The second line names the session and how many writes it has made:
+        # `--ls` warns when the pid is gone and a poller skips a seq it saw
+        expect(state[1].startswith("wet session pid "),
+               "the session line: %r" % state[1])
+        fields = state[1].split()
+        expect(len(fields) == 6 and fields[2] == "pid"
+               and fields[4] == "seq",
+               "the session line's shape: %r" % state[1])
+        expect(fields[3] == str(compositor.process.pid),
+               "the session line's pid: %r" % state[1])
 
         workspace = [line for line in state
                      if line.startswith("workspace 2 ")]
@@ -169,6 +179,28 @@ printf '%s\\n' "$line" | sed 's/.* title //'
                "wet --ls put sticky in the title: %s" % result.stdout)
         expect("line next" in result.stdout,
                "wet --ls lost the sanitized title: %s" % result.stdout)
+        expect("is gone" not in result.stderr,
+               "wet --ls warned about a live session: %s" % result.stderr)
+
+        # A state left by a session that ended: the tree is still printed, and
+        # stderr says the pid that wrote it is not there any more
+        stale = tempfile.mkdtemp()
+        os.makedirs(os.path.join(stale, "wet"))
+        lines = read(compositor, "state").splitlines()
+        lines[1] = "wet session pid 2147483646 seq 3"
+        with open(os.path.join(stale, "wet", "state"), "w") as file:
+            file.write("\n".join(lines) + "\n")
+        environment = dict(os.environ)
+        environment["XDG_RUNTIME_DIR"] = stale
+        result = subprocess.run([EXE, "--ls"], capture_output=True, text=True,
+                                env=environment, timeout=30)
+        expect(result.returncode == 0,
+               "wet --ls failed on a stale state: %s" % result.stderr)
+        expect("is gone" in result.stderr and "2147483646" in result.stderr,
+               "wet --ls did not warn about the dead session: %s"
+               % result.stderr)
+        expect('quoted "title" with app_id fake' in result.stdout,
+               "the stale state was not printed: %s" % result.stdout)
 
     print("state_format: state lines keep title last, sticky before it, and "
           "one record per line")

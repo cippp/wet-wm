@@ -916,6 +916,9 @@ void cmd_kill_wallpaper(struct control *control, int argc, char **argv,
 	// No nodes reference the pixels any more, so the image goes with them
 	background_fini(&wm->background);
 	mark_blur_caches_dirty(wm);
+	// `settings` says what is drawn: no backdrop is the black the output clears
+	// to, which is what the dump puts there
+	runtime_changed(wm);
 
 	control_reply_ok(control, argv[0]);
 }
@@ -2324,6 +2327,87 @@ void cmd_reload(struct control *control, int argc, char **argv, void *data) {
 		wm->arrange_reply_pending = true;
 		snprintf(wm->arrange_reply, sizeof(wm->arrange_reply), "%s", argv[0]);
 		return;
+	}
+	control_reply_ok(control, argv[0]);
+}
+
+/* rules [<client id>]: which rules matched a window, which ones are spent and
+ * which one is still waiting for a title — the questions `state` cannot answer
+ * (it has no room for the rules, and a window that a rule did not move reads
+ * exactly like one no rule matched). Without an id the rules in force are
+ * listed first, one per line, and then one line per client:
+ *
+ *   rule <n> app_id <app_id> title "<title>" [follow] [spawn]
+ *   client <id> phase=settled|pending|waiting_title matched=<n,...|-> follow=<n,...|->
+ *
+ * The rule numbers are 1-based and are the order `rules_apply()` walks: the
+ * config file's lines and then the runtime file's. */
+void cmd_rules(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+	struct client *only = NULL;
+
+	if (argc > 2) {
+		control_reply_err(control, argv[0], "usage: %s [<client id>]",
+			argv[0]);
+		return;
+	}
+	if (argc == 2) {
+		char *end = NULL;
+		long id = strtol(argv[1], &end, 10);
+		if (end == argv[1] || *end != '\0' || id <= 0 || id > INT32_MAX) {
+			control_reply_err(control, argv[0], "%s is not a client id",
+				argv[1]);
+			return;
+		}
+		only = find_client(wm, (int)id);
+		if (only == NULL) {
+			control_reply_err(control, argv[0], "no client %ld", id);
+			return;
+		}
+	} else {
+		for (int i = 0; i < wm->rules_count; i++) {
+			const struct rule *rule = &wm->rules[i];
+			control_reply(control, "rule %d app_id %s title \"%s\"%s%s\n",
+				i + 1, rule->app_id[0] != '\0' ? rule->app_id : "*",
+				rule->title[0] != '\0' ? rule->title : "*",
+				rule->follow ? " follow" : "",
+				rule->spawn[0] != '\0' ? " spawn" : "");
+		}
+	}
+	struct client *client;
+	wl_list_for_each(client, &wm->clients, link) {
+		if (only != NULL && client != only) {
+			continue;
+		}
+		const char *phase = client->rules_wait ? "waiting_title"
+			: client->rules_pending ? "pending" : "settled";
+		control_reply(control, "client %d phase=%s matched=",
+			client->id, phase);
+		bool any = false;
+		for (int i = 0; i < wm->rules_count; i++) {
+			if ((client->rules_matched & (1u << i)) != 0) {
+				control_reply(control, "%s%d", any ? "," : "",
+					i + 1);
+				any = true;
+			}
+		}
+		if (!any) {
+			control_reply(control, "-");
+		}
+		control_reply(control, " follow=");
+		any = false;
+		for (int i = 0; i < wm->rules_count; i++) {
+			if (wm->rules[i].follow
+					&& (client->rules_matched & (1u << i)) != 0) {
+				control_reply(control, "%s%d", any ? "," : "",
+					i + 1);
+				any = true;
+			}
+		}
+		if (!any) {
+			control_reply(control, "-");
+		}
+		control_reply(control, "\n");
 	}
 	control_reply_ok(control, argv[0]);
 }

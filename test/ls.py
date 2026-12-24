@@ -279,5 +279,24 @@ def main():
                "the windows of the screen that went off: %r, not %r"
                % (every_window(grouped), state_windows(compositor)))
 
+        # An app_id longer than the 127 characters the token used to be read
+        # with still comes through: the read stopped inside the token and the
+        # rest of the line was the tail of the app_id, so the window vanished
+        long_id = "a" * 200
+        compositor.spawn_client("%s --size %dx%d --color ffffff --app-id %s"
+                                % (CLIENT, WIN_W, WIN_H, long_id))
+        compositor.ok("wait_mapped 5")
+        compositor.ok("settle")
+        result = ls(compositor.runtime)
+        expect(result.returncode == 0,
+               "ls with a 200-character app_id: %s" % result.stderr)
+        expect(long_id in result.stdout,
+               "the 200-character app_id did not come through --ls: %r"
+               % result.stdout)
+        grouped = screens(result.stdout)
+        expect(sorted(every_window(grouped)) == sorted(state_windows(compositor)),
+               "the long app_id's window is missing from the tree: %r, not %r"
+               % (every_window(grouped), state_windows(compositor)))
+
 
 main()

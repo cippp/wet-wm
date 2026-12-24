@@ -51,7 +51,11 @@ struct client_record {
 	bool has_box;
 	int x, y, width, height;
 	int wanted_width, wanted_height;
-	char app_id[128];
+	// One token in the line: an app_id is the program's own string, so the
+	// buffer is not the token's width guess — 200 characters is one app a
+	// person can install. A longer one is refused below rather than
+	// silently cut and read as the rest of the line
+	char app_id[512];
 	const char *title;
 };
 
@@ -154,7 +158,7 @@ static bool parse_client(const char *line, struct client_record *client) {
 
 	client->has_box = false;
 	int fields = sscanf(line, "client %d workspace %d output %63s %7s %15s %15s"
-		" geom %d,%d %dx%d wanted %dx%d app_id %127s%n",
+		" geom %d,%d %dx%d wanted %dx%d app_id %511s%n",
 		&client->id, &client->workspace, client->output, floating, focus,
 		client->state, &client->x, &client->y, &client->width,
 		&client->height, &client->wanted_width, &client->wanted_height,
@@ -180,7 +184,7 @@ static bool parse_client(const char *line, struct client_record *client) {
 		// A state file a session of an older build wrote: it has no box, and
 		// the tree is still the tree its windows make
 		fields = sscanf(line, "client %d workspace %d output %63s %7s %15s"
-			" %15s app_id %127s title %n", &client->id,
+			" %15s app_id %511s title %n", &client->id,
 			&client->workspace, client->output, floating, focus,
 			client->state, client->app_id, &offset);
 		if (fields != 7 || offset == 0) {
@@ -254,6 +258,10 @@ int ls_main(void) {
 	struct client_record *clients = NULL;
 	size_t client_count = 0, client_capacity = 0;
 	int current = 0;
+	// The pid the session line names, and the write counter beside it: the
+	// pid is a pid_t, but a negative one is not a session and is not warned about
+	int session_pid = 0;
+	unsigned long long session_seq = 0;
 	int status = 1;
 
 	if (!runtime_state_path(path, sizeof(path))) {
@@ -276,7 +284,11 @@ int ls_main(void) {
 		if (end != NULL) {
 			*end = '\0';
 		}
-		if (sscanf(line, "current workspace %d", &current) == 1) {
+		if (sscanf(line, "wet session pid %d seq %llu", &session_pid,
+				&session_seq) == 2) {
+			// the header's second line: the session that wrote the file and
+			// how many writes it has made
+		} else if (sscanf(line, "current workspace %d", &current) == 1) {
 			// the one line the tree needs a number from
 		} else if (strncmp(line, "output ", 7) == 0) {
 			struct output_record record;
@@ -313,6 +325,18 @@ int ls_main(void) {
 			}
 		}
 		line = end != NULL ? end + 1 : NULL;
+	}
+
+	// A state file outlives the session that wrote it — the runtime directory is
+	// removed by the session's own exit, but a session killed with a signal that
+	// skips that leaves the file behind — and printing it silently would read as
+	// a session still running. The pid is the test: it is either this process or
+	// a live one, and a pid that does not exist is a session that ended
+	if (session_pid > 0 && session_pid != (int)getpid()
+			&& kill((pid_t)session_pid, 0) != 0 && errno == ESRCH) {
+		fprintf(stderr, "wet: %s: the session that wrote this state (pid %d, "
+			"seq %llu) is gone; this is what it left\n", path, session_pid,
+			session_seq);
 	}
 
 	for (size_t i = 0; i < output_count; i++) {

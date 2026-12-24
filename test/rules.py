@@ -419,6 +419,119 @@ rule = firefox "Private Browsing" workspace 4 sendfollow
             raise fx.ScenarioError("the followed late-title window did not "
                                    "take the focus")
 
+    # `rules [<id>]` on the channel: the one question `state` cannot answer —
+    # which rule matched a window, which of them are spent, and which window is
+    # still waiting for its title
+    intro_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+rule = intro "Splash" float
+rule = intro * float follow
+rule = waitapp "Late" float
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, intro_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        listing = compositor.ok("rules")
+        expect(any(line.startswith("rule 1 app_id intro")
+                   for line in listing),
+               "the rules listing did not name rule 1: %r" % (listing,))
+        compositor.spawn_client(
+            "%s --size %dx%d --color 0000ff --app-id intro --title Splash"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]))
+        compositor.ok("wait_mapped 1")
+        compositor.ok("settle")
+        reply = compositor.ok("rules 1")
+        line = [l for l in reply if l.startswith("client 1 ")][0]
+        expect("phase=settled" in line and "matched=1,2" in line
+               and "follow=2" in line,
+               "the matched rules of client 1: %r" % (line,))
+        compositor.spawn_client(
+            "%s --size %dx%d --color ffff00 --app-id waitapp --title ''"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 2")
+        reply = compositor.ok("rules 2")
+        line = [l for l in reply if l.startswith("client 2 ")][0]
+        expect("phase=waiting_title" in line and "matched=-" in line,
+               "the waiting window's rules: %r" % (line,))
+
+    # `follow` is level-triggered and re-applies every action of the line,
+    # `workspace <n>` included: a window the rule put on 2 that the person moves
+    # back to 1 goes back to 2 on the next title that matches again. That is the
+    # documented behaviour and not a surprise — a rule that should move a window
+    # once leaves `follow` off
+    follow_level_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+rule = backapp "Back" workspace 2 follow
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, follow_level_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size %dx%d --color 0000ff --app-id backapp --title Back"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("settle")
+        record = state_of(compositor, 1)
+        expect(record[record.index("workspace") + 1] == "2",
+               "the follow rule did not move the window to 2: %r" % record)
+        # The person moves it back to 1 by hand, through the session file
+        session = os.path.join(compositor.runtime, "wet", "session")
+        with open(session) as file:
+            text = file.read()
+        with open(session, "w") as file:
+            file.write(text.replace("client 1 workspace 2",
+                                    "client 1 workspace 1"))
+        compositor.ok("tick")
+        compositor.ok("settle")
+        record = state_of(compositor, 1)
+        expect(record[record.index("workspace") + 1] == "1",
+               "the manual move to 1 did not take: %r" % record)
+        # ...and the next matching title drags it back to 2, which is what
+        # `follow` means: the rule is level-triggered, not edge-triggered
+        compositor.client_channel_open()
+        compositor.client_command("title Back again")
+        compositor.ok("settle")
+        record = state_of(compositor, 1)
+        expect(record[record.index("workspace") + 1] == "2",
+               "the follow rule did not re-apply on the next matching title: "
+               "%r" % record)
+
+    # A `size`/`pos` rule that arrives with the title moves a window that is
+    # already a float: the rule is the box, not only the flag
+    geom_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+titlebar = none
+rule = geomapp * float
+rule = geomapp "Resized" size 220x140 pos 40 60
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, geom_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size %dx%d --color 0000ff --app-id geomapp --title ''"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 1")
+        compositor.ok("settle")
+        compositor.client_channel_open()
+        compositor.client_command("title Resized")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if geom(compositor, 1) == "40,60 220x140":
+                break
+            compositor.ok("settle")
+        expect(geom(compositor, 1) == "40,60 220x140",
+               "the late title's size/pos rule did not move the float: %s"
+               % geom(compositor, 1))
+
     # A rule may name the title bar. The file gives every window one, and the
     # one window whose rule says `none` has its content where the bar was: the
     # bar above the other window's tile is the focused border's colour

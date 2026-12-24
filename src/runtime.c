@@ -206,6 +206,12 @@ static void state_write(struct wm *wm) {
 	struct text text = {0};
 
 	text_add(&text, "wet state 2\n");
+	// The session line: which process wrote this and how many writes it has
+	// made. `wet --ls` reads the pid to warn about a state left by a session
+	// that ended, and a poller reads the seq to skip a state it already saw
+	wm->state_seq++;
+	text_add(&text, "wet session pid %d seq %llu\n", (int)getpid(),
+		wm->state_seq);
 	text_add(&text, "current workspace %d\n", wm->workspace);
 
 	struct output *output;
@@ -289,41 +295,68 @@ static void state_write(struct wm *wm) {
  * with the numbers a channel command has moved since. Every one of them is
  * already a field of the compositor, so what is written here is what the
  * compositor is using, not what it used to read. */
+/* One row per knob the channel can move: the field's offset in `struct config`
+ * (what `settings` dumps) and in `struct wm` (what the compositor is using).
+ * A table and not one line per field, because a line can be forgotten and a
+ * forgotten line is a knob that resets to the file's value the next time
+ * `settings` is written — silently, and only after a reload or a window. The
+ * test (`test/settings_effective.py`) walks the channel's settable knobs and
+ * reads `settings` back, so a new knob without a row fails there. */
+struct effective_field {
+	size_t config_offset;
+	size_t wm_offset;
+	size_t size;
+};
+
+#define EFFECTIVE(name) { \
+	offsetof(struct config, name), offsetof(struct wm, name), \
+	sizeof(((struct config *)0)->name) }
+
+static const struct effective_field effective_fields[] = {
+	EFFECTIVE(gaps),
+	EFFECTIVE(out_gaps),
+	EFFECTIVE(border_width),
+	EFFECTIVE(smart_border),
+	EFFECTIVE(gradient),
+	EFFECTIVE(gradient_angle),
+	EFFECTIVE(gradient_from),
+	EFFECTIVE(gradient_to),
+	EFFECTIVE(border_unfocused),
+	EFFECTIVE(frame),
+	EFFECTIVE(blur_passes),
+	EFFECTIVE(blur_radius),
+	EFFECTIVE(shadow_sigma),
+	EFFECTIVE(glow),
+	EFFECTIVE(glow_range),
+	EFFECTIVE(glow_power),
+	EFFECTIVE(glow_color),
+	EFFECTIVE(warp_amplitude),
+	EFFECTIVE(drag_fade),
+	EFFECTIVE(drag_opaque),
+	EFFECTIVE(opacity),
+	EFFECTIVE(opacity_effects),
+	EFFECTIVE(opacity_mode),
+	EFFECTIVE(opacity_unfocused),
+	EFFECTIVE(theater_focus),
+	EFFECTIVE(corner_radii),
+	EFFECTIVE(animations_ms),
+	EFFECTIVE(focus_transition),
+	EFFECTIVE(workspace_transition),
+	EFFECTIVE(animation_ms),
+	EFFECTIVE(blur_cache),
+};
+
 static void settings_effective(struct wm *wm, struct config *effective) {
 	*effective = wm->config;
-	effective->gaps = wm->gaps;
-	effective->out_gaps = wm->out_gaps;
-	effective->border_width = wm->border_width;
-	effective->smart_border = wm->smart_border;
-	effective->gradient = wm->gradient;
-	effective->gradient_angle = wm->gradient_angle;
-	effective->gradient_from = wm->gradient_from;
-	effective->gradient_to = wm->gradient_to;
-	effective->border_unfocused = wm->border_unfocused;
-	effective->frame = wm->frame;
-	effective->blur_passes = wm->blur_passes;
-	effective->blur_radius = wm->blur_radius;
-	effective->shadow_sigma = wm->shadow_sigma;
-	effective->glow = wm->glow;
-	effective->glow_range = wm->glow_range;
-	effective->glow_power = wm->glow_power;
-	effective->glow_color = wm->glow_color;
-	effective->warp_amplitude = wm->warp_amplitude;
-	effective->drag_fade = wm->drag_fade;
-	effective->drag_opaque = wm->drag_opaque;
-	effective->opacity = wm->opacity;
-	effective->opacity_effects = wm->opacity_effects;
-	effective->opacity_mode = wm->opacity_mode;
-	effective->opacity_unfocused = wm->opacity_unfocused;
-	effective->theater_focus = wm->theater_focus;
-	effective->corner_radii = wm->corner_radii;
-	effective->animations_ms = wm->animations_ms;
-	effective->focus_transition = wm->focus_transition;
-	effective->workspace_transition = wm->workspace_transition;
-	for (int kind = 0; kind < ANIMATION_COUNT; kind++) {
-		effective->animation_ms[kind] = wm->animation_ms[kind];
+	const char *source = (const char *)wm;
+	char *target = (char *)effective;
+	for (size_t i = 0;
+			i < sizeof(effective_fields) / sizeof(effective_fields[0]);
+			i++) {
+		const struct effective_field *field = &effective_fields[i];
+		memcpy(target + field->config_offset,
+			source + field->wm_offset, field->size);
 	}
-	effective->blur_cache = wm->blur_cache;
 	if (wm->background_set) {
 		// The backdrop as it is drawn: a channel command can change its kind
 		// and its colours, but only a config line names a picture, so the path
