@@ -696,9 +696,9 @@ static const struct key keys[] = {
 			true },
 	{ "rule", KEY_RULE, 0, 0, 0, 0, 0, 0,
 			"rule = <app_id|*> \"<title|*>\" [float|tile] "
-			"[workspace <n>] [titlebar <none|float|all>] [tiled_first] "
-			"[inhibit_idle <visible|focus|always>] [follow] [exact] "
-			"[size <WxH>] [pos <x> <y>|center] [blur <0|1>] "
+			"[workspace <n>] [sendfollow] [titlebar <none|float|all>] "
+			"[tiled_first] [inhibit_idle <visible|focus|always>] [follow] "
+			"[exact] [size <WxH>] [pos <x> <y>|center] [blur <0|1>] "
 			"[shadow <0|1>] [opacity <0..100>] [invert <0|1>] [sticky] "
 			"[maximize|fullscreen]",
 			false, true },
@@ -2632,6 +2632,8 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 				rule.tiled_first = true;
 			} else if (strcmp(tokens[i], "follow") == 0) {
 				rule.follow = true;
+			} else if (strcmp(tokens[i], "sendfollow") == 0) {
+				rule.sendfollow = true;
 			} else if (strcmp(tokens[i], "exact") == 0) {
 				rule.exact = true;
 			} else if (strcmp(tokens[i], "size") == 0
@@ -2694,6 +2696,11 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		// Two answers to the same question, and no order that would make one
 		// of them the sensible one: the file is refused and says so
 		if (good && rule.tiled_first && rule.floating >= 0) {
+			good = false;
+		}
+		// `sendfollow` says where to go with the window; without a workspace
+		// there is nowhere to go
+		if (good && rule.sendfollow && rule.workspace <= 0) {
 			good = false;
 		}
 		if (good && pos_given && center_given) {
@@ -3416,6 +3423,9 @@ void config_dump(const struct config *config,
 				if (rule->workspace > 0) {
 					fprintf(out, " workspace %d",
 							rule->workspace);
+				}
+				if (rule->sendfollow) {
+					fprintf(out, " sendfollow");
 				}
 				if (rule->titlebar >= 0) {
 					fprintf(out, " titlebar %s",

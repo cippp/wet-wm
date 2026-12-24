@@ -1557,6 +1557,68 @@ static void test_long_rule_title(void) {
 			&& config.rules[0].floating == 1);
 }
 
+/* `sendfollow` is a flag on `workspace <n>`: the view goes with the window. A
+ * line without a workspace has nowhere to go and is refused; the dump keeps
+ * the flag so a round trip does not lose it. */
+static void test_rule_sendfollow(void) {
+	char err[256] = "";
+	struct config config;
+	const char *text = "rule = firefox \"Private Browsing\" workspace 4 "
+			"tile sendfollow\n";
+	if (!parse_inline(text, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: a sendfollow rule: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("sendfollow with workspace parses", config.rules_count == 1
+			&& config.rules[0].workspace == 4
+			&& config.rules[0].floating == 0
+			&& config.rules[0].sendfollow);
+	struct warnings warnings = {0};
+	if (!parse_inline("rule = firefox * sendfollow\n", &config, err,
+			sizeof(err), &warnings)) {
+		fprintf(stderr, "config: a sendfollow without workspace: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("sendfollow without a workspace is refused",
+			config.rules_count == 0 && warnings.count == 1
+			&& strstr(warnings.text[0], "line 1") != NULL
+			&& strstr(warnings.text[0], "sendfollow") != NULL);
+
+	char *dumped = NULL;
+	size_t dumped_len = 0;
+	FILE *stream = open_memstream(&dumped, &dumped_len);
+	if (stream == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	if (!parse_inline(text, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: sendfollow dump parse: %s\n", err);
+		failures++;
+		fclose(stream);
+		return;
+	}
+	struct config_location location = { .inline_text = true,
+		.text = "$WET_CONFIG" };
+	config_dump(&config, &location, stream);
+	fclose(stream);
+	CHECK("the dump keeps sendfollow", dumped != NULL
+			&& strstr(dumped, "workspace 4 sendfollow") != NULL);
+	struct config again;
+	if (!parse_inline(settings_lines(dumped != NULL ? dumped : ""),
+			&again, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: sendfollow dump does not parse: %s\n", err);
+		failures++;
+	} else {
+		CHECK("the sendfollow dump reads back", again.rules_count == 1
+				&& again.rules[0].workspace == 4
+				&& again.rules[0].sendfollow);
+	}
+	free(dumped);
+}
+
 /* A rule matches a substring, so a line written as a pattern is a line that
  * matches nothing: it still parses, and the warning says why nothing happened. */
 static void test_rule_pattern_warning(void) {
@@ -1701,6 +1763,7 @@ int main(void) {
 	test_warnings();
 	test_rule_pattern_warning();
 	test_long_rule_title();
+	test_rule_sendfollow();
 	test_workspace_transition();
 	test_warp_springs();
 

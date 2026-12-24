@@ -160,6 +160,14 @@ def layout(compositor, id):
     return state_of(compositor, id)[6]
 
 
+def current_workspace(compositor):
+    for line in state_lines(compositor):
+        if line.startswith("current workspace "):
+            return int(line.split()[2])
+    raise fx.ScenarioError("no current workspace in the state: %s"
+                           % (state_lines(compositor),))
+
+
 def expect(condition, what):
     if not condition:
         raise fx.ScenarioError(what)
@@ -347,6 +355,68 @@ def main():
               "the window shown on this workspace once its title kept it here")
         if compositor.ok("focused") != ["focused 1"]:
             raise fx.ScenarioError("the window shown after the wait did not "
+                                   "take the focus")
+
+    # `sendfollow` on a rule goes with `workspace <n>`: the view follows the
+    # window to its workspace, for a title known at map and for a title that
+    # arrives late while the window waits hidden. It never toggles back when
+    # the destination is already on screen.
+    follow_config = """\
+layout = tile
+border = 0
+gaps = 0
+out_gaps = 0
+rule = followapp "Follow" workspace 2 sendfollow
+rule = firefox "Private Browsing" workspace 4 sendfollow
+"""
+    os.environ["WET_CONFIG"] = write_config(directory, follow_config)
+    with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
+        compositor.ok("settle")
+        compositor.spawn_client(
+            "%s --size %dx%d --color 0000ff --app-id followapp --title Follow"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]))
+        compositor.ok("wait_mapped 1")
+        compositor.ok("settle")
+        expect(current_workspace(compositor) == 2,
+               "the rule sent the window to 2 but the view stayed on %r"
+               % (current_workspace(compositor),))
+        check(compositor.dump(), 100, 100, BLUE,
+              "the followed window, drawn on its workspace")
+        if compositor.ok("focused") != ["focused 1"]:
+            raise fx.ScenarioError("the followed window did not take the focus")
+        # The destination is already on screen: another window with the same
+        # rule must stay on 2 and not toggle back to the workspace before it
+        compositor.spawn_client(
+            "%s --size %dx%d --color ffff00 --app-id followapp --title Follow"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]))
+        compositor.ok("wait_mapped 2")
+        compositor.ok("settle")
+        expect(current_workspace(compositor) == 2,
+               "sendfollow toggled away from the workspace already on screen: "
+               "%r" % (current_workspace(compositor),))
+        if compositor.ok("focused") != ["focused 2"]:
+            raise fx.ScenarioError("the window followed to the workspace on "
+                                   "screen did not take the focus")
+        compositor.ok("workspace 1")
+        compositor.spawn_client(
+            "%s --size %dx%d --color ff00ff --app-id firefox --title ''"
+            % (CLIENT, FLOAT_BOX[0], FLOAT_BOX[1]), control=True)
+        compositor.ok("wait_mapped 3")
+        compositor.ok("settle")
+        expect(current_workspace(compositor) == 1,
+               "the late-title window switched the view before its title")
+        check(compositor.dump(), 100, 100, BACKGROUND,
+              "the hidden late-title window, drawn before its title")
+        compositor.client_channel_open()
+        compositor.client_command("title Private Browsing — Mozilla Firefox")
+        compositor.ok("settle")
+        expect(current_workspace(compositor) == 4,
+               "sendfollow did not follow the late-title window to 4: %r"
+               % (current_workspace(compositor),))
+        check(compositor.dump(), 100, 100, MAGENTA,
+              "the late-title window, drawn on the followed workspace")
+        if compositor.ok("focused") != ["focused 3"]:
+            raise fx.ScenarioError("the followed late-title window did not "
                                    "take the focus")
 
     # A rule may name the title bar. The file gives every window one, and the

@@ -1410,6 +1410,7 @@ void workspace_switch(struct wm *wm, int index) {
 		// `!minimized` here the window is drawn again by a round trip and
 		// nothing else knows it: no bar, no input, a picture of a window
 		const bool shown = client->mapped && !client->minimized
+			&& !client->rules_hidden
 			&& (client->workspace == index || client->workspace == from);
 		wlr_scene_node_set_enabled(&client->group->node, shown);
 		if (!shown) {
@@ -1453,7 +1454,7 @@ void workspace_switch(struct wm *wm, int index) {
 		// were — a window of another workspace has no meaningful old box — so the
 		// slide is stopped first and started again from the side
 		wl_list_for_each(client, &wm->clients, link) {
-			if (!client->mapped) {
+			if (!client->mapped || client->rules_hidden) {
 				continue;
 			}
 			// One screen's width per window. `workspace_width()` is the focused
@@ -1573,6 +1574,7 @@ void rules_apply(struct wm *wm, struct client *client) {
 	bool follow_only = client->mapped && !client->rules_pending;
 	int floating = -1;
 	int workspace = 0;
+	bool follow_workspace = false;
 	int titlebar = -1;
 	bool sticky = false;
 	int blur = -1;
@@ -1618,6 +1620,9 @@ void rules_apply(struct wm *wm, struct client *client) {
 		}
 		if (rule->workspace > 0) {
 			workspace = rule->workspace;
+			// Follow the workspace of the last rule that names one: a later
+			// rule that sends the window elsewhere without `sendfollow` wins
+			follow_workspace = rule->sendfollow;
 		}
 		if (rule->sticky) {
 			sticky = true;
@@ -1744,6 +1749,13 @@ void rules_apply(struct wm *wm, struct client *client) {
 		if (opacity_changed) {
 			client_opacity_focus(client);
 		}
+	}
+	// `sendfollow` on a rule: the window went to its workspace, and the view goes
+	// there too. Not `workspace_switch()` on the current workspace, which toggles
+	// back to the last one instead of staying; and before `rules_wait_end()` so a
+	// window hidden for its title is shown on the workspace it arrived on
+	if (follow_workspace && workspace > 0 && workspace != wm->workspace) {
+		workspace_switch(wm, workspace);
 	}
 	// The name the window was holding the layout off for has arrived: the rules
 	// have just answered about it, so the layout may take the window now

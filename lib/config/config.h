@@ -446,6 +446,9 @@ struct rule {
 	int titlebar;
 	bool tiled_first;
 	bool follow;
+	// With `workspace <n>`: switch the view to that workspace when the rule
+	// moves the window there (the `sendfollow` keybinding, as a rule)
+	bool sendfollow;
 	bool exact;
 	// Initial float geometry (`size WxH`, `pos X Y`, `center`); 0/NONE is
 	// "the placement the file's `placement` asks for"

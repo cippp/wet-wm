@@ -364,7 +364,8 @@ void workspace_fade_begin(struct wm *wm, int from, int to) {
 		if (!incoming && !outgoing) {
 			continue;
 		}
-		if (client->group == NULL || !client->mapped || client->minimized) {
+		if (client->group == NULL || !client->mapped || client->minimized
+				|| client->rules_hidden) {
 			continue;
 		}
 		// A box slide the arrange started is settled first: a fade keeps every
