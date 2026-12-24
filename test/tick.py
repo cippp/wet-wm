@@ -99,7 +99,7 @@ def main():
         with open(session_path, "a") as file:
             file.write("nonsense\n")
         result = run_tick(compositor, False)
-        expect(result.returncode != 0 and "did not apply" in result.stderr,
+        expect(result.returncode != 0 and "unknown line `nonsense`" in result.stderr,
                "a bad session through --tick: %d: %s"
                % (result.returncode, result.stderr))
         with open(state_path) as file:

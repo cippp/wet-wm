@@ -196,6 +196,13 @@ def main():
         edit(compositor, "out_gaps = 20", "out_gaps = 40")
         wait_pixel(compositor, 30, 30, GREEN, "the tile of the live edit")
 
+        # Same length and the same mtime: the stamp hashes the content, so this
+        # edit still counts even when `stat` says nothing changed
+        info = os.stat(path(compositor))
+        edit(compositor, "out_gaps = 40", "out_gaps = 48")
+        os.utime(path(compositor), ns=(info.st_atime_ns, info.st_mtime_ns))
+        wait_pixel(compositor, 44, 44, GREEN, "an edit with the same stamp")
+
         # A line that does not parse: said once, and what is on screen stays.
         # Then a valid file applies again — an editor's half-written save is not
         # a session that has to be restarted

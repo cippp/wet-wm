@@ -528,6 +528,25 @@ void config_autostart(struct wm *wm) {
 	}
 }
 
+/* FNV-1a over the bytes: a few kilobytes once a second is nothing, and it is
+ * the content that says whether a file changed, not a timestamp two edits can
+ * share. */
+static unsigned long long stamp_hash(const char *data, size_t length) {
+	unsigned long long hash = 1469598103934665603ULL;
+	for (size_t i = 0; i < length; i++) {
+		hash ^= (unsigned char)data[i];
+		hash *= 1099511628211ULL;
+	}
+	return hash;
+}
+
+void config_stamp_set(struct config_stamp *stamp, const char *data,
+		size_t length) {
+	stamp->present = true;
+	stamp->hash = stamp_hash(data != NULL ? data : "", length);
+	stamp->size = (long long)length;
+}
+
 /* A file as it is now, for the stamp a read leaves behind and the watcher
  * compares. A file that is not there is a stamp of its own: creating one is an
  * edit, and so is the first save of a config nobody had. */
@@ -535,11 +554,31 @@ void config_stamp_get(const char *path, struct config_stamp *stamp) {
 	struct stat st;
 	if (path[0] == '\0' || stat(path, &st) != 0) {
 		stamp->present = false;
+		stamp->hash = 0;
+		stamp->size = 0;
 		return;
 	}
 	stamp->present = true;
-	stamp->mtime = st.st_mtim;
-	stamp->size = (long long)st.st_size;
+	stamp->hash = 0;
+	stamp->size = 0;
+	FILE *file = fopen(path, "rb");
+	if (file == NULL) {
+		return;
+	}
+	unsigned long long hash = 1469598103934665603ULL;
+	char buffer[4096];
+	size_t n;
+	long long size = 0;
+	while ((n = fread(buffer, 1, sizeof(buffer), file)) > 0) {
+		for (size_t i = 0; i < n; i++) {
+			hash ^= (unsigned char)buffer[i];
+			hash *= 1099511628211ULL;
+		}
+		size += (long long)n;
+	}
+	fclose(file);
+	stamp->hash = hash;
+	stamp->size = size;
 }
 
 bool config_stamp_same(const struct config_stamp *a,
@@ -551,9 +590,7 @@ bool config_stamp_same(const struct config_stamp *a,
 	if (!a->present) {
 		return true;
 	}
-	return a->mtime.tv_sec == b->mtime.tv_sec
-		&& a->mtime.tv_nsec == b->mtime.tv_nsec
-		&& a->size == b->size;
+	return a->hash == b->hash && a->size == b->size;
 }
 
 /* `reload`: the same source, read again — the file, or the env string, which is

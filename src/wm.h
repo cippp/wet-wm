@@ -675,12 +675,14 @@ struct workspace {
 	int nmaster;
 };
 
-/* How the config file looked when it was last read. The watcher compares this
- * with what a `stat` says now, and a difference is an edit: `present` is part of
- * it, so a file that did not exist and now does counts as one. */
+/* What a runtime file contained when it was last read or written. The watcher
+ * compares the content hash with the file now, so two edits in the same tick
+ * with the same length are still two edits, and a `rename` over the path is
+ * never mistaken for the compositor's own write: `present` is part of it, so a
+ * file that did not exist and now does counts as one. */
 struct config_stamp {
 	bool present;
-	struct timespec mtime;
+	unsigned long long hash;
 	long long size;
 };
 
@@ -2524,7 +2526,7 @@ void runtime_start(struct wm *wm);
 void runtime_changed(struct wm *wm);
 void runtime_state_changed(struct wm *wm);
 void runtime_session_changed(struct wm *wm);
-bool runtime_watch_now(struct wm *wm);
+bool runtime_watch_now(struct wm *wm, char *err, size_t errlen);
 /* Where the state file is: the same name the compositor writes, for a reader that
  * is not a compositor */
 bool runtime_state_path(char *buffer, size_t size);
@@ -2546,6 +2548,8 @@ bool config_apply_settings(struct wm *wm, const char *path, char *err,
 /* A file as it is now, and whether two of those are the same: the watcher's
  * comparison, and the reason it is a `stat` and not a descriptor */
 void config_stamp_get(const char *path, struct config_stamp *stamp);
+void config_stamp_set(struct config_stamp *stamp, const char *data,
+		size_t length);
 bool config_stamp_same(const struct config_stamp *a,
 		const struct config_stamp *b);
 void config_autostart(struct wm *wm);

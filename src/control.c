@@ -2288,9 +2288,10 @@ void cmd_tick(struct control *control, int argc, char **argv, void *data) {
 		control_reply_err(control, argv[0], "usage: %s", argv[0]);
 		return;
 	}
-	if (!runtime_watch_now(wm)) {
-		control_reply_err(control, argv[0],
-			"a runtime file did not apply (see the log)");
+	char err[256] = "";
+	if (!runtime_watch_now(wm, err, sizeof(err))) {
+		control_reply_err(control, argv[0], "%s",
+			err[0] != '\0' ? err : "a runtime file did not apply");
 		return;
 	}
 	if (wm->arrange_pending > 0) {

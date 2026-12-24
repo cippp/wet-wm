@@ -373,10 +373,10 @@ static void settings_write(struct wm *wm) {
 	free(dump);
 
 	file_write(wm->settings_path, &text);
+	// The bytes this write put there, not whatever a `stat` says after it: an
+	// edit between the rename and the stamp is still the person's edit
+	config_stamp_set(&wm->settings_stamp, text.data, text.length);
 	free(text.data);
-	// What was just written, so that the watcher does not read the compositor's
-	// own write back as somebody's edit
-	config_stamp_get(wm->settings_path, &wm->settings_stamp);
 }
 
 /* Whether the file already has exactly these bytes: `session` is rewritten
@@ -441,17 +441,17 @@ static void session_write(struct wm *wm) {
 		struct output *screen = output_of_client(wm, client);
 		const char *output = screen != NULL
 			? screen->wlr_output->name : "-";
-		text_add(&text, "client %d workspace %d output %s layout %s\n",
-			client->id, client->workspace, output,
+		text_add(&text, "client %d workspace %d output ", client->id,
+			client->workspace);
+		text_add_clean(&text, output, true);
+		text_add(&text, " layout %s\n",
 			client->floating ? "float" : "tile");
 	}
 	if (!text_same_file(wm->session_path, &text)) {
 		file_write(wm->session_path, &text);
 	}
+	config_stamp_set(&wm->session_stamp, text.data, text.length);
 	free(text.data);
-	// What was just written, so the watcher does not read the compositor's
-	// own write back as somebody's edit
-	config_stamp_get(wm->session_path, &wm->session_stamp);
 }
 
 struct session_workspace {
@@ -772,7 +772,7 @@ static bool session_apply(struct wm *wm, const char *path, char *err,
 
 /* The session file once a second, on the same tick as `settings`: a stat and
  * a stamp compare, so the file is only read when somebody else wrote it. */
-static bool session_watch_check(struct wm *wm) {
+static bool session_watch_check(struct wm *wm, char *error, size_t errorlen) {
 	if (wm->session_path[0] == '\0') {
 		return true;
 	}
@@ -798,6 +798,9 @@ static bool session_watch_check(struct wm *wm) {
 	if (!session_apply(wm, wm->session_path, err, sizeof(err))) {
 		wlr_log(WLR_ERROR, "wet: session changed, keeping what is on "
 			"screen: %s", err);
+		if (error != NULL && errorlen > 0) {
+			snprintf(error, errorlen, "%s", err);
+		}
 		return false;
 	}
 	wlr_log(WLR_INFO, "wet: session applied from %s", wm->session_path);
@@ -826,7 +829,7 @@ bool runtime_state_path(char *buffer, size_t size) {
  * until it does. */
 #define SETTINGS_WATCH_MS 1000
 
-static bool settings_watch_check(struct wm *wm) {
+static bool settings_watch_check(struct wm *wm, char *error, size_t errorlen) {
 	struct config_stamp now;
 
 	config_stamp_get(wm->settings_path, &now);
@@ -849,6 +852,9 @@ static bool settings_watch_check(struct wm *wm) {
 	if (!config_apply_settings(wm, wm->settings_path, err, sizeof(err))) {
 		wlr_log(WLR_ERROR, "wet: settings changed, keeping what is on "
 			"screen: %s", err);
+		if (error != NULL && errorlen > 0) {
+			snprintf(error, errorlen, "%s", err);
+		}
 		return false;
 	}
 	// Said at INFO because it is the only sign a person gets that their
@@ -859,19 +865,32 @@ static bool settings_watch_check(struct wm *wm) {
 }
 
 /* One pass of the watcher, for the timer and for `wet --tick`: both files are
- * compared with the stamps of the last write, so an unchanged file is one stat
- * and an edit applies even when the timer has not reached its second yet */
-bool runtime_watch_now(struct wm *wm) {
-	bool settings = settings_watch_check(wm);
-	bool session = session_watch_check(wm);
+ * compared with the content hashes of the last write, so an unchanged file is
+ * read once a second and an edit applies even when the timer has not reached
+ * its second yet. The error names the line that did not apply, for `--tick`. */
+bool runtime_watch_now(struct wm *wm, char *err, size_t errlen) {
+	char settings_err[256] = "";
+	char session_err[256] = "";
+	bool settings = settings_watch_check(wm, settings_err,
+					sizeof(settings_err));
+	bool session = session_watch_check(wm, session_err,
+					sizeof(session_err));
 	if (wm->settings_watch != NULL) {
 		wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
+	}
+	if (err != NULL && errlen > 0) {
+		err[0] = '\0';
+		if (!settings) {
+			snprintf(err, errlen, "settings: %s", settings_err);
+		} else if (!session) {
+			snprintf(err, errlen, "session: %s", session_err);
+		}
 	}
 	return settings && session;
 }
 
 static int settings_watch_tick(void *data) {
-	runtime_watch_now(data);
+	runtime_watch_now(data, NULL, 0);
 	return 0;
 }
 
