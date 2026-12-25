@@ -27,6 +27,7 @@ is the pure checker again: no smear left where the arc was.
 """
 
 import os
+import re
 import sys
 import tempfile
 import time
@@ -233,6 +234,33 @@ def main():
             # the arc, the second draws what it advanced to
             compositor.dump("-")
             frame = compositor.dump("-")
+            if k == 1:
+                # A client that has already answered the configure with the
+                # smaller float's buffer must still fill the box the frame is
+                # springing through: the content is drawn at the animated size,
+                # not left at the top-left with the backdrop inside the frame.
+                deadline = time.monotonic() + 2.0
+                while True:
+                    text = "\n".join(compositor.ok("scene_dump 2"))
+                    surface = re.search(r"surface=(\d+)x(\d+)", text)
+                    if surface and (int(surface.group(1)),
+                                    int(surface.group(2))) == (WIN_W, WIN_H):
+                        break
+                    if time.monotonic() > deadline:
+                        raise fx.ScenarioError(
+                            "the client did not take the float's size in "
+                            "the first step of the arc")
+                    frame = compositor.dump("-")
+                frame = compositor.dump("-")
+                shown = re.search(r"shown=(\d+)x(\d+)", text)
+                pos = re.search(r"client 2 at (-?\d+),(-?\d+)", text)
+                if shown is None or pos is None:
+                    raise fx.ScenarioError(
+                        "the scene dump has no shown box: %r" % (text,))
+                sw, sh = int(shown.group(1)), int(shown.group(2))
+                bx, by = int(pos.group(1)), int(pos.group(2))
+                check(frame, bx + sw - 6, by + sh - 6, BLUE,
+                      "the content fills the animated box at its far corner")
             left = blue_left_edge(frame)
             if left is None:
                 raise fx.ScenarioError("the floating window is not on screen "

@@ -76,6 +76,48 @@ static void damage_box(struct client *client, struct wlr_box box) {
 	pixman_region32_fini(&damage);
 }
 
+/* The buffer of the window's own surface in its scene tree, not a popup or a
+ * subsurface: the animation scales the window's content to the box the springs
+ * draw, and that is this buffer. */
+struct animation_surface_walk {
+	struct wlr_surface *surface;
+	struct wlr_scene_surface *found;
+};
+
+static void animation_surface_walk_buffer(struct wlr_scene_buffer *buffer,
+		int sx, int sy, void *data) {
+	struct animation_surface_walk *walk = data;
+	if (walk->found != NULL) {
+		return;
+	}
+	struct wlr_scene_surface *surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (surface != NULL && surface->surface == walk->surface) {
+		walk->found = surface;
+	}
+}
+
+static void animation_fit_content(struct client *client, struct wlr_box box) {
+	if (client->toplevel == NULL || client->scene_tree == NULL) {
+		return;
+	}
+	struct animation_surface_walk walk = { .surface = client_surface(client) };
+	wlr_scene_node_for_each_buffer(&client->scene_tree->node,
+		animation_surface_walk_buffer, &walk);
+	if (walk.found == NULL || walk.found->buffer == NULL ||
+			walk.found->buffer->buffer == NULL) {
+		return;
+	}
+	// The client answers the configure at once, so on the way from a tile to a
+	// smaller float its new buffer is smaller than the box the frame is still
+	// springing out of. The clip alone only cuts an oversized buffer; it leaves
+	// the smaller one at the top-left with the backdrop showing inside the
+	// frame. Drawing the whole buffer at the animated size makes the content
+	// follow the box in both directions until the client has its final size.
+	wlr_scene_buffer_set_source_box(walk.found->buffer, NULL);
+	wlr_scene_buffer_set_dest_size(walk.found->buffer, box.width, box.height);
+}
+
 /* One frame of a slide: the group at the interpolated corner, the content clipped
  * to the interpolated size, and the frame built around it. The clip is what makes
  * a window that is still drawing its old, larger buffer fit the box it is being
@@ -100,6 +142,7 @@ static void animation_apply(struct client *client, struct wlr_box box) {
 			.height = box.height,
 		};
 		wlr_scene_subsurface_tree_set_clip(&client->scene_tree->node, &clip);
+		animation_fit_content(client, box);
 	}
 	// The ring, the shadow, the blur and the bar are built from the box the
 	// window has (client_frame_box() answers the one being drawn), so they follow
