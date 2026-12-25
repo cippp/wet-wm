@@ -854,95 +854,121 @@ bool rules_runtime_apply(struct wm *wm, char *err, size_t errlen) {
 	if (err != NULL && errlen > 0) {
 		err[0] = '\0';
 	}
-	int count = wm->config.rules_count;
-	if (count > MAX_RULES) {
-		count = MAX_RULES;
+	int config_count = wm->config.rules_count;
+	if (config_count > MAX_RULES) {
+		config_count = MAX_RULES;
 	}
-	memcpy(wm->rules, wm->config.rules, (size_t)count * sizeof(wm->rules[0]));
+	// Built aside and copied over only when the whole file was taken: a bad
+	// line refuses the file and leaves the rules in force as they were
+	struct rule merged[MAX_RULES];
+	int count = config_count;
+	memcpy(merged, wm->config.rules,
+		(size_t)count * sizeof(merged[0]));
+	bool ok = true;
+	bool present = false;
+	if (wm->rules_path[0] != '\0') {
+		// Only `rule` lines: the config parser would accept any key here,
+		// and the file is not the config
+		FILE *file = fopen(wm->rules_path, "r");
+		if (file != NULL) {
+			present = true;
+			char *line = NULL;
+			size_t capacity = 0;
+			ssize_t length;
+			int lineno = 0;
+			while (ok && (length = getline(&line, &capacity, file)) >= 0) {
+				lineno++;
+				const char *p = line;
+				while (*p == ' ' || *p == '\t') {
+					p++;
+				}
+				if (*p == '\0' || *p == '\n' || *p == '\r'
+						|| *p == '#') {
+					continue;
+				}
+				if (strncmp(p, "rule", 4) != 0
+						|| (p[4] != '=' && p[4] != ' '
+							&& p[4] != '\t')) {
+					if (err != NULL && errlen > 0) {
+						snprintf(err, errlen,
+							"line %d: only `rule = ...` "
+							"lines belong in the rules "
+							"file", lineno);
+					}
+					ok = false;
+				}
+			}
+			free(line);
+			fclose(file);
+			if (!ok) {
+				wlr_log(WLR_ERROR, "wet: %s: %s", wm->rules_path,
+					err != NULL ? err : "not a rules file");
+			}
+		}
+	}
+	if (ok && present) {
+		struct config runtime;
+		config_defaults(&runtime);
+		char parse_err[256] = "";
+		if (!config_parse_settings(wm->rules_path, &runtime, parse_err,
+				sizeof(parse_err))) {
+			if (err != NULL && errlen > 0) {
+				snprintf(err, errlen, "%s", parse_err);
+			}
+			wlr_log(WLR_ERROR, "wet: %s: %s", wm->rules_path,
+				parse_err);
+			ok = false;
+		} else {
+			// The file parsed: merge its rules after the config's
+			for (int i = 0; i < runtime.rules_count && ok; i++) {
+				const struct rule *rule = &runtime.rules[i];
+				bool duplicate = false;
+				for (int j = 0; j < count; j++) {
+					if (rule_same(&merged[j], rule)) {
+						duplicate = true;
+						break;
+					}
+				}
+				if (duplicate) {
+					continue;
+				}
+				if (count == MAX_RULES) {
+					if (err != NULL && errlen > 0) {
+						snprintf(err, errlen,
+							"more than %d rules in "
+							"force", MAX_RULES);
+					}
+					wlr_log(WLR_ERROR, "wet: %s: more than %d "
+						"rules in force", wm->rules_path,
+						MAX_RULES);
+					ok = false;
+					break;
+				}
+				merged[count++] = *rule;
+			}
+		}
+	}
+	if (!ok) {
+		// The first read of a bad file at startup: the config's rules
+		// are still the ones in force. After that the previous rules
+		// (config and runtime) stay, as the file only replaces them on a
+		// successful read
+		if (wm->rules_count == 0 && config_count > 0) {
+			memcpy(wm->rules, wm->config.rules,
+				(size_t)config_count * sizeof(wm->rules[0]));
+			memset(&wm->rule_first[config_count], 0,
+				(size_t)(MAX_RULES - config_count)
+					* sizeof(wm->rule_first[0]));
+			wm->rules_count = config_count;
+		}
+		return false;
+	}
+	memcpy(wm->rules, merged, (size_t)count * sizeof(wm->rules[0]));
 	// The `tiled_first` places the config rules held stay theirs; the ones a
 	// runtime rule held are counted again from the windows that map next
-	if (count < MAX_RULES) {
-		memset(&wm->rule_first[count], 0,
-			(size_t)(MAX_RULES - count) * sizeof(wm->rule_first[0]));
-	}
-	if (wm->rules_path[0] == '\0') {
-		wm->rules_count = count;
-		return true;
-	}
-	// Only `rule` lines: the config parser would accept any key here, and the
-	// file is not the config
-	FILE *file = fopen(wm->rules_path, "r");
-	if (file == NULL) {
-		wm->rules_count = count;
-		return true;
-	}
-	char *line = NULL;
-	size_t capacity = 0;
-	ssize_t length;
-	int lineno = 0;
-	bool ok = true;
-	while (ok && (length = getline(&line, &capacity, file)) >= 0) {
-		lineno++;
-		const char *p = line;
-		while (*p == ' ' || *p == '\t') {
-			p++;
-		}
-		if (*p == '\0' || *p == '\n' || *p == '\r' || *p == '#') {
-			continue;
-		}
-		if (strncmp(p, "rule", 4) != 0
-				|| (p[4] != '=' && p[4] != ' '
-					&& p[4] != '\t')) {
-			if (err != NULL && errlen > 0) {
-				snprintf(err, errlen, "line %d: only `rule = ...` "
-					"lines belong in the rules file", lineno);
-			}
-			ok = false;
-		}
-	}
-	free(line);
-	fclose(file);
-	if (!ok) {
-		wm->rules_count = count;
-		wlr_log(WLR_ERROR, "wet: %s: %s", wm->rules_path,
-			err != NULL ? err : "not a rules file");
-		return false;
-	}
-	struct config runtime;
-	config_defaults(&runtime);
-	char parse_err[256] = "";
-	if (!config_parse_settings(wm->rules_path, &runtime, parse_err,
-			sizeof(parse_err))) {
-		if (err != NULL && errlen > 0) {
-			snprintf(err, errlen, "%s", parse_err);
-		}
-		wm->rules_count = count;
-		wlr_log(WLR_ERROR, "wet: %s: %s", wm->rules_path, parse_err);
-		return false;
-	}
-	for (int i = 0; i < runtime.rules_count; i++) {
-		const struct rule *rule = &runtime.rules[i];
-		bool duplicate = false;
-		for (int j = 0; j < count; j++) {
-			if (rule_same(&wm->rules[j], rule)) {
-				duplicate = true;
-				break;
-			}
-		}
-		if (duplicate) {
-			continue;
-		}
-		if (count == MAX_RULES) {
-			if (err != NULL && errlen > 0) {
-				snprintf(err, errlen, "more than %d rules in "
-					"force", MAX_RULES);
-			}
-			wm->rules_count = count;
-			wlr_log(WLR_ERROR, "wet: %s: more than %d rules in force",
-				wm->rules_path, MAX_RULES);
-			return false;
-		}
-		wm->rules[count++] = *rule;
+	if (config_count < MAX_RULES) {
+		memset(&wm->rule_first[config_count], 0,
+			(size_t)(MAX_RULES - config_count) * sizeof(wm->rule_first[0]));
 	}
 	wm->rules_count = count;
 	return true;

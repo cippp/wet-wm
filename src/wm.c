@@ -1586,7 +1586,7 @@ static bool rule_spawn_script(const char *name, char *out, size_t outlen) {
 			return true;
 		}
 	}
-	if (home != NULL && home[0] != '\0' && (xdg == NULL || xdg[0] == '\0')) {
+	if (home != NULL && home[0] != '\0') {
 		snprintf(out, outlen, "%s/.config/wet/scripts/%s", home, name);
 		if (access(out, X_OK) == 0) {
 			return true;

@@ -5,7 +5,8 @@
 first matches a window, with the client's id as its last argument, so the
 script knows which window the rule matched from the `client <id>` line in
 `state` without searching for it. A bare name is looked up in
-`$XDG_CONFIG_HOME/wet/scripts/`. A second window that matches the same rule
+`$XDG_CONFIG_HOME/wet/scripts/` and then `~/.config/wet/scripts/`. A second
+window that matches the same rule
 inside the grace window is the one the script opened and does not start the
 script again; it is marked `spawned` in `state`, as is the first one.
 
@@ -20,7 +21,10 @@ A script that wants to talk about the windows that come *after* it writes
   window, and the same line written forty times is still one rule (it would
   otherwise be over the limit and the rule would be refused);
 * a `reload` re-reads the config file and keeps the runtime rule;
-* rewriting the file with another line replaces the rule.
+* rewriting the file with another line replaces the rule;
+* a bad line in the runtime file keeps the rules that were in force;
+* a bare script name is also found in `~/.config/wet/scripts/` when
+  `XDG_CONFIG_HOME` points somewhere else.
 
 What it catches: `spawn` parsed but never run, no id argument, no grace window
 (the script loops on the window it opened), the runtime file not watched or
@@ -99,6 +103,17 @@ def main():
         file.write("#!/bin/sh\nprintf '%%s\\n' \"$1\" >> '%s'\n" % log)
     os.chmod(script, 0o755)
 
+    # The other place a bare script name is looked for: `~/.config/wet/scripts`
+    # even though `XDG_CONFIG_HOME` is set and does not have the script
+    home = os.path.join(directory, "home")
+    home_scripts = os.path.join(home, ".config", "wet", "scripts")
+    os.makedirs(home_scripts)
+    home_log = os.path.join(directory, "home-spawns")
+    fallback = os.path.join(home_scripts, "fallback.sh")
+    with open(fallback, "w") as file:
+        file.write("#!/bin/sh\nprintf '%%s\\n' \"$1\" >> '%s'\n" % home_log)
+    os.chmod(fallback, 0o755)
+
     config = os.path.join(directory, "config")
     with open(config, "w") as file:
         file.write("layout = tile\n"
@@ -106,9 +121,11 @@ def main():
                    "gaps = 0\n"
                    "out_gaps = 0\n"
                    "titlebar = none\n"
-                   "rule = spawner * spawn rule.sh\n")
+                   "rule = spawner * spawn rule.sh\n"
+                   "rule = fallback * spawn fallback.sh\n")
     os.environ["WET_CONFIG"] = config
     os.environ["XDG_CONFIG_HOME"] = config_home
+    os.environ["HOME"] = home
 
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         compositor.ok("settle")
@@ -188,6 +205,32 @@ def main():
         expect(len(calls(log)) == 1,
                "the script ran for a window no spawn rule matched: %r"
                % calls(log))
+
+        # A bad line refuses the whole runtime file: the rule the session had
+        # in force (`workspace 3`) still applies to the next window
+        with open(rules, "w") as file:
+            file.write("rule = floated * workspace 2\nlayout = tile\n")
+        time.sleep(1.3)
+        compositor.ok("signal_client 5 TERM")
+        compositor.ok("settle")
+        compositor.spawn_client("%s --size 300x200 --color ff00ff"
+                                " --app-id floated --title 'Six'" % CLIENT)
+        compositor.ok("wait_mapped 6")
+        wait_for(compositor,
+                 lambda: state_client(compositor, 6) is not None
+                 and " workspace 3 " in state_client(compositor, 6),
+                 "a bad runtime file dropped the rule in force: %r"
+                 % state_client(compositor, 6))
+
+        # A bare name is also looked up in `~/.config/wet/scripts/` when
+        # `XDG_CONFIG_HOME` is set to a directory that does not have it
+        compositor.spawn_client("%s --size 300x200 --color 00ffff"
+                                " --app-id fallback --title 'Fallback'"
+                                % CLIENT)
+        compositor.ok("wait_mapped 7")
+        wait_for(compositor, lambda: calls(home_log) == ["7"],
+                 "the script under ~/.config/wet/scripts did not run: %r"
+                 % calls(home_log))
 
     print("spawn_rule: the rule's script runs once with the client id, the "
           "grace window holds it back, and the runtime rules file applies, "
