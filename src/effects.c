@@ -1875,6 +1875,18 @@ static void warp_blur_set(struct client *client, float alpha) {
 
 static void warp_blur_fade(struct wm *wm, struct client *client, float to) {
 	struct warp_fade *fade = &wm->warp_fade;
+	// The blur follows the drag's mesh: it is not painted away and needs no
+	// fade. Keep both backdrops at rest (in case the mode changed mid-session)
+	if (wm->drag_blur_mesh) {
+		if (client != NULL) {
+			warp_blur_set(client, 1.0f);
+			warp_opaque_set(client, 0.0f);
+		}
+		fade->alpha = 1.0f;
+		fade->running = false;
+		fade->client = NULL;
+		return;
+	}
 	// Which backdrops the window has, and what the one it is drawn at is at: a
 	// window that asks for the effect through the protocol has no `client->blur`
 	// at all, and one with both fades them together. With drag_opaque on, the

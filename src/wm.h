@@ -1520,6 +1520,10 @@ struct wm {
 	// blur is painted away ("drag_opaque = 1"). Off by default: a translucent
 	// window stays translucent over the sharp backdrop
 	bool drag_opaque;
+	// Draw the blurred backdrop through the drag's warp mesh instead of painting
+	// it away: the blur bends with the window (wlr_scene_blur_set_warp()).
+	// Off (0) by default, which keeps the drag_fade behaviour
+	bool drag_blur_mesh;
 	// The shadow's colour and the one it takes with the focus (0xRRGGBB), and
 	// whether a tiled window and a layer surface get a shadow at all
 	uint32_t shadow_color;

@@ -62,10 +62,26 @@ background = #00ff00
 """
 
 
-def write_config(directory, fade):
+# With `drag_blur_mesh = 1` the blur is drawn through the drag's mesh instead
+# of being painted away: the box the window has now is still the source, but
+# the picture of the blurred backdrop bends with the window. Read on the
+# motion's frame of a 100 px drag from the top-left corner: the box is at
+# WIN+100 and its top edge trails up to 24 px, so a square 8 px above the box
+# near the top-right corner is inside the deformed window and outside its box.
+MESH_BULGE = (WIN_X + 358, WIN_Y + 78, 8, 8)
+# Inside the warp's bounding rectangle but outside the bent shape: the top
+# edge trails up only near the bent corner, so the left part of the bounding
+# rectangle is still sharp wallpaper. A blur drawn as a plain rectangle would
+# cover it (mutation: unset the blur mesh -> this square blurs).
+MESH_EMPTY = (WIN_X + 150, WIN_Y + 80, 4, 4)
+MESH_OUTSIDE = (WIN_X + 390, WIN_Y + 70, 8, 8)
+
+
+def write_config(directory, fade, mesh=0):
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
         file.write(CONFIG + "drag_fade = %d\n" % fade)
+        file.write("drag_blur_mesh = %d\n" % mesh)
     return path
 
 
@@ -184,6 +200,41 @@ def protocol_blur(compositor):
     blurred(drag.clock(1600), "the protocol blur is back when the drag is over")
 
 
+def mesh_blur(compositor):
+    drag = Drag(compositor)
+    drag.clock(1000)
+    blurred(compositor.dump("-"), "the window at rest has its blur")
+
+    drag.press()
+    drag.clock(1200)
+    drag.move(100, 100)
+    frame = drag.clock(1200)
+    # The window moved 100 px and is bent: the blur is not painted away, and
+    # the square outside its box that the top edge bent into has the blurred
+    # backdrop, deformed with it
+    moved = (WIN_X + 100 + 30, WIN_Y + 100 + 30, WIN_W - 60, WIN_H - 60)
+    blurred_region(frame, moved, "inside the moved window the blur stays")
+    blurred_region(frame, MESH_BULGE,
+                   "the bent corner outside the box has the deformed blur")
+    # ...while a square in the warp's bounding rectangle but outside the bent
+    # shape stays sharp: the deformed shape is the mesh, not a plain rectangle
+    for region in (MESH_EMPTY, MESH_OUTSIDE):
+        stats = fx.region_stats(frame, region)
+        if stats["std"][0] < 40:
+            raise fx.ScenarioError(
+                "outside the bent window the backdrop is blurred: %s std r %.1f"
+                % (region, stats["std"][0]))
+    print("drag_fade: with drag_blur_mesh the blur bends with the drag; "
+          "the corner outside the box is blurred (%s), and outside the bent "
+          "shape the backdrop is sharp (%s and %s)"
+          % (MESH_BULGE, MESH_EMPTY, MESH_OUTSIDE))
+
+
+def blurred_region(frame, region, what):
+    check_region_stats(frame, region, what, std_max=[3, 3, 3],
+                       range_max=[6, 6, 6])
+
+
 def no_fade(compositor):
     drag = Drag(compositor)
     drag.press()
@@ -206,8 +257,21 @@ def main():
     with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"]) as compositor:
         no_fade(compositor)
 
+    for renderer in ("gles2", "vulkan"):
+        os.environ["WET_CONFIG"] = write_config(directory, 0, mesh=1)
+        with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"],
+                           renderer=renderer) as compositor:
+            with open(compositor.log_path, errors="replace") as file:
+                log = file.read()
+            if "Loading WLR_RENDERER option: %s" % renderer not in log:
+                print("drag_fade: skipped the %s mesh run, this compositor did "
+                      "not open that renderer on this machine" % renderer)
+                continue
+            mesh_blur(compositor)
+
     print("drag_fade: the blur of a dragged window goes away with the motion, "
-          "fades over the number asked for, and comes back")
+          "fades over the number asked for, and comes back; with "
+          "drag_blur_mesh it bends with the drag instead")
     return 0
 
 

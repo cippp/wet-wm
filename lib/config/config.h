@@ -810,6 +810,10 @@ struct config {
 	// length of the drag. Off (0) by default: a translucent window stays
 	// translucent over the sharp backdrop
 	bool drag_opaque;
+	// Draw the blurred backdrop through the drag's warp mesh instead of painting
+	// it away: the blur bends with the window. Off (0) by default, so the blur
+	// is painted away (with drag_fade and drag_opaque as before)
+	bool drag_blur_mesh;
 	// A window's blur samples the cached backdrop (`blur_cache = 1`)
 	bool blur_cache;
 	// Windows that map in the first moments of the session do not fade in

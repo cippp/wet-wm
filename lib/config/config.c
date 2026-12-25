@@ -517,6 +517,11 @@ static const struct key keys[] = {
 	// window keeps its look
 	{ "drag_opaque", KEY_BOOL, offsetof(struct config, drag_opaque), 0, 0, 1,
 			0, 0, "drag_opaque = <0|1>", false, true },
+	// With this on, the blurred backdrop is drawn through the drag's warp mesh
+	// instead of being painted away: the blur bends with the window. Off by
+	// default, so the blur keeps being painted away over drag_fade ms
+	{ "drag_blur_mesh", KEY_BOOL, offsetof(struct config, drag_blur_mesh), 0, 0, 1,
+			0, 0, "drag_blur_mesh = <0|1>", false, true },
 	// A glow around the window: `glow` is its strength in percent (0 is off),
 	// `glow_range` how far it reaches, `glow_power` the falloff exponent and
 	// `glow_color` its colour. It is drawn in the shadow's ring pass

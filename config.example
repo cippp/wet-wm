@@ -455,6 +455,12 @@ shadow = 12
 # sharp backdrop instead.
 # drag_opaque = 1
 
+# Draw the blurred backdrop through the drag's warp mesh instead of painting it
+# away: the blur bends with the window and drag_fade is not used. `0`, the
+# default, keeps the blur painted away (and drag_opaque applies); `1` makes the
+# blur follow the deformation exactly.
+# drag_blur_mesh = 1
+
 # Whether a tiled window gets a shadow (1, the default), and whether a panel or a
 # notification does (0, because a bar is part of the screen and a shadow under it
 # is a line along the edge). Fullscreen windows never have one.

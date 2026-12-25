@@ -333,6 +333,7 @@ static const struct effective_field effective_fields[] = {
 	EFFECTIVE(warp_amplitude),
 	EFFECTIVE(drag_fade),
 	EFFECTIVE(drag_opaque),
+	EFFECTIVE(drag_blur_mesh),
 	EFFECTIVE(opacity),
 	EFFECTIVE(opacity_effects),
 	EFFECTIVE(opacity_mode),

@@ -251,6 +251,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->warp_smoothing = config->warp_smoothing;
 	wm->drag_fade = config->drag_fade;
 	wm->drag_opaque = config->drag_opaque;
+	wm->drag_blur_mesh = config->drag_blur_mesh;
 	wm->shadow_color = config->shadow_color;
 	wm->shadow_focus_color = config->shadow_focus_color;
 	wm->shadow_tiled = config->shadow_tiled;
