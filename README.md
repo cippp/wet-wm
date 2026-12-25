@@ -131,6 +131,14 @@ exec = waybar
 `spawn` goes through `/bin/sh -c`, so `~`, `$HOME` and pipes work, and `exec =`
 programs start once, when the compositor's socket exists.
 
+## Scripts
+
+`scripts/` has small examples of the runtime interfaces, one each in POSIX
+shell, Python and Lua: `float-later.sh` is a rule's `spawn` script that reads
+`state` and writes a runtime rule, `send-window.py` edits `session` and uses the
+control channel, and `toggle-blur.lua` edits the live `settings`. See
+[`scripts/README.md`](scripts/README.md) for the interfaces and the config lines.
+
 ## Effects
 
 All of them are off at `0`, and with all of them off the render path takes no

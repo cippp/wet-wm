@@ -1,0 +1,48 @@
+# Example scripts
+
+Small examples of what a script can ask of a running `wet` session, one per
+language: POSIX shell, Python and Lua. They are meant to be copied and changed,
+not installed by the build. Put one in `$XDG_CONFIG_HOME/wet/scripts/` (or
+`~/.config/wet/scripts/`) to call it by a bare name from a rule's `spawn`, or
+point a `bind` at its path.
+
+The interfaces they use:
+
+| interface | how |
+|---|---|
+| `$XDG_RUNTIME_DIR/wet/state` | read it: the current workspace, the outputs and one line per window |
+| `$XDG_RUNTIME_DIR/wet/session` | edit one line (`workspace <n>`, `output <name>`, `layout <tile\|float>`) and the compositor applies it on the next tick |
+| `$XDG_RUNTIME_DIR/wet/rules` | write `rule = ...` lines, merged after the config file's rules for the windows that come next |
+| `$XDG_RUNTIME_DIR/wet/settings` | edit the live config, in the config file's own syntax; the watcher reads it back |
+| `$UMBRELLA_CONTROL` or `$XDG_RUNTIME_DIR/umbrella-wm.sock` | the control channel: one command per line, replies end in `OK <command>` or `ERR <command>: <message>` |
+| `wet --tick` | apply the files now instead of waiting for the one-second watcher; `wet --ls` prints the state as a tree |
+
+The files:
+
+- **`float-later.sh`** — a rule's `spawn` script. It reads the window's `app_id`
+  from `state` and adds `rule = <app_id> * float` to the runtime rules file, so
+  later windows of the same app float:
+
+  ```sh
+  rule = chromium * spawn float-later.sh
+  ```
+
+- **`send-window.py`** — moves a window to another workspace by editing the
+  `session` file, applies it with `wet --tick`, and with `--follow` switches the
+  view through the control channel. Without a client id it moves the focused
+  window. It works from a keybinding or as a rule's `spawn` (where the client id
+  is appended as the last argument):
+
+  ```sh
+  bind super+shift+7 = spawn python3 $HOME/.config/wet/scripts/send-window.py 7 --follow
+  rule = firefox "Developer Tools" spawn python3 $HOME/.config/wet/scripts/send-window.py 4
+  ```
+
+- **`toggle-blur.lua`** — toggles `blur = 2 4` / `blur = 0 0` in the live
+  `settings` file and calls `wet --tick`:
+
+  ```sh
+  bind super+b = spawn lua $HOME/.config/wet/scripts/toggle-blur.lua
+  ```
+
+The details of each file are in the comments at its top.
