@@ -77,10 +77,35 @@ MESH_EMPTY = (WIN_X + 150, WIN_Y + 80, 4, 4)
 MESH_OUTSIDE = (WIN_X + 390, WIN_Y + 70, 8, 8)
 
 
-def write_config(directory, fade, mesh=0):
+CONFIG_TILE = """\
+layout = tile
+gaps = 0
+border = 0
+titlebar = none
+radius = 0
+shadow = 0
+blur = 3 5
+blur_cache = 0
+warp = 64
+warp_smoothing = 1
+animations = 0
+background = #00ff00
+mod = alt
+drag_float_mod = super
+"""
+
+# A tile reorder drag (`mod` alone) lifts the window as a float for the length
+# of the drag. The single tile starts at the whole screen, and 100 px in its box
+# is at 100,100 (800x600); the top edge trails up 24 px, so the same square above
+# its top edge is inside the bent shape and outside its box.
+TILE_BULGE = (300, 75, 16, 8)
+TILE_OUTSIDE = (300, 40, 16, 8)
+
+
+def write_config(directory, fade, mesh=0, base=CONFIG):
     path = os.path.join(directory, "config")
     with open(path, "w") as file:
-        file.write(CONFIG + "drag_fade = %d\n" % fade)
+        file.write(base + "drag_fade = %d\n" % fade)
         file.write("drag_blur_mesh = %d\n" % mesh)
     return path
 
@@ -235,6 +260,35 @@ def blurred_region(frame, region, what):
                        range_max=[6, 6, 6])
 
 
+def mesh_tile(compositor):
+    """The same mesh on a tile reorder drag: `mod` alone lifts the tile, and
+    the blur under it must bend with the window there too, not be painted away
+    or stay a rectangle outside the bent shape."""
+    compositor.ok(WALLPAPER)
+    compositor.ok("animation_clock 1000")
+    compositor.ok("spawn_client %s --size %dx%d --color 10101080"
+                  % (CLIENT, WIN_W, WIN_H))
+    compositor.ok("wait_mapped 1")
+    compositor.ok("focus 1")
+    compositor.ok("settle")
+    compositor.ok("pointer_press 10 10 left alt")
+    compositor.ok("pointer_motion 110 110")
+    compositor.ok("animation_clock 1100")
+    compositor.ok("settle")
+    frame = compositor.dump("-")
+    blurred_region(frame, (200, 200, 100, 100),
+                   "inside the moved tile the blur stays")
+    blurred_region(frame, TILE_BULGE,
+                   "the bent top edge of the reordered tile has the blur")
+    stats = fx.region_stats(frame, TILE_OUTSIDE)
+    if stats["std"][0] < 40:
+        raise fx.ScenarioError(
+            "outside the bent tile the backdrop is blurred: %s std r %.1f"
+            % (TILE_OUTSIDE, stats["std"][0]))
+    compositor.ok("pointer_release left")
+    compositor.ok("settle")
+
+
 def no_fade(compositor):
     drag = Drag(compositor)
     drag.press()
@@ -269,9 +323,20 @@ def main():
                 continue
             mesh_blur(compositor)
 
+        os.environ["WET_CONFIG"] = write_config(directory, 0, mesh=1,
+                                                base=CONFIG_TILE)
+        with fx.Compositor(EXE, WIDTH, HEIGHT, args=["--test"],
+                           renderer=renderer) as compositor:
+            with open(compositor.log_path, errors="replace") as file:
+                log = file.read()
+            if "Loading WLR_RENDERER option: %s" % renderer not in log:
+                continue
+            mesh_tile(compositor)
+
     print("drag_fade: the blur of a dragged window goes away with the motion, "
           "fades over the number asked for, and comes back; with "
-          "drag_blur_mesh it bends with the drag instead")
+          "drag_blur_mesh it bends with the drag instead, on a float and on "
+          "a tile reorder")
     return 0
 
 
