@@ -10,7 +10,10 @@ say everything a fullscreen state has to do:
 * the window reaches the output's corners, which a window that was only raised
   would not;
 * unfullscreening puts it back at 200x150 where it was, border included — the
-  state is undone, not re-laid-out.
+  state is undone, not re-laid-out;
+* the box in `state` is the same after every round trip: a return that takes
+  the bar's height off the restore box a second time would shrink it, which
+  the first round trip alone did not make visible.
 
 Then the same two moves from the other side: the client asks through
 `xdg_toplevel.set_fullscreen` (its control channel's `fullscreen on|off`, the way
@@ -58,6 +61,31 @@ def pump(compositor, x, y, want, what):
     raise fx.ScenarioError("%s: (%d, %d) never became %r" % (what, x, y, want))
 
 
+def expect(condition, message):
+    if not condition:
+        raise fx.ScenarioError("fullscreen: " + message)
+
+
+def state_box(compositor):
+    """Client 1's box in `state`; `layout float` forces the arrange that writes
+    the file, since a fullscreen toggle alone writes it through the state path
+    but a fresh map may not have arranged yet."""
+    compositor.ok("layout float")
+    compositor.ok("settle")
+    path = os.path.join(compositor.runtime, "wet", "state")
+    with open(path) as file:
+        lines = file.read().splitlines()
+    for line in lines:
+        fields = line.split()
+        if len(fields) > 2 and fields[0] == "client" and fields[1] == "1":
+            at = fields.index("geom")
+            x, y = (int(v) for v in fields[at + 1].split(","))
+            width, height = (int(v) for v in fields[at + 2].split("x"))
+            return x, y, width, height
+    raise fx.ScenarioError("fullscreen: client 1 is not in state: %s"
+                           % "\n".join(lines))
+
+
 def main():
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
@@ -70,6 +98,7 @@ def main():
                                 % (CLIENT, WIN_W, WIN_H), control=True)
         compositor.ok("wait_mapped 1")
 
+        box_before = state_box(compositor)
         before = pump(compositor, 100, 75, RED, "the window before fullscreen")
         check_pixel(before, WIN_W + 3, 75, "its border before fullscreen",
                     want=FOCUSED)
@@ -90,6 +119,10 @@ def main():
                       "the window after unfullscreening")
         check_pixel(undone, 100, 75, "the window back where it was", want=RED)
         check_pixel(undone, WIN_W + 3, 75, "its border is back", want=FOCUSED)
+        box = state_box(compositor)
+        expect(box == box_before,
+               "the first return from fullscreen changed the box: %r, was %r"
+               % (box, box_before))
 
         # The client's own request, and its own way out of it
         compositor.client_command("fullscreen on")
@@ -104,6 +137,24 @@ def main():
         check_pixel(left, 100, 75, "back where it was again", want=RED)
         check_pixel(left, WIN_W + 3, 75, "its border came back with it",
                     want=FOCUSED)
+        box = state_box(compositor)
+        expect(box == box_before,
+               "the client's return changed the box: %r, was %r"
+               % (box, box_before))
+
+        # Two more round trips on the key: the bar's room is taken once and the
+        # restore box keeps it, not once per return
+        for round in range(2):
+            compositor.ok("key super+shift+f")
+            pump(compositor, 400, 300, RED,
+                 "the window fullscreen again (%d)" % (round + 2))
+            compositor.ok("key super+shift+f")
+            pump(compositor, 400, 300, BACKGROUND,
+                 "the window back again (%d)" % (round + 2))
+            box = state_box(compositor)
+            expect(box == box_before,
+                   "return %d from fullscreen changed the box: %r, was %r"
+                   % (round + 2, box, box_before))
 
     print("fullscreen: a keybinding and the client's request both cover and "
           "restore")

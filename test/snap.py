@@ -25,7 +25,9 @@ button comes up. The window is 200x150 at (100,100):
 
 The controls are the same points before the snap and after the drag away: a
 compositor that ignored the release leaves the window covering (10,300), and one
-that snapped but kept the half in place leaves it 400x600.
+that snapped but kept the half in place leaves it 400x600. Each step is read in
+`state` as well: the box says where the window is, not only whether a pixel is
+red.
 """
 
 import os
@@ -64,6 +66,34 @@ def pump(compositor, x, y, want, what):
                            % (what, x, y, pixel(frame, x, y), want))
 
 
+def state_now(compositor):
+    """Client 1's box in `state`. The file is written by an arrange and a drag
+    is not one, so `layout float` and `settle` are what put the drag's result
+    into it."""
+    compositor.ok("layout float")
+    compositor.ok("settle")
+    path = os.path.join(compositor.runtime, "wet", "state")
+    with open(path) as file:
+        lines = file.read().splitlines()
+    for line in lines:
+        fields = line.split()
+        if len(fields) > 2 and fields[0] == "client" and fields[1] == "1":
+            at = fields.index("geom")
+            x, y = (int(v) for v in fields[at + 1].split(","))
+            width, height = (int(v) for v in fields[at + 2].split("x"))
+            return x, y, width, height
+    raise fx.ScenarioError("snap: client 1 is not in state: %s"
+                           % "\n".join(lines))
+
+
+def expect_box(compositor, want, what):
+    box = state_now(compositor)
+    if box != want:
+        raise fx.ScenarioError("snap: %s: state geom is %r, expected %r"
+                               % (what, box, want))
+    return box
+
+
 def main():
     directory = tempfile.mkdtemp()
     path = os.path.join(directory, "config")
@@ -79,6 +109,7 @@ def main():
         before = compositor.dump("-")
         check_pixel(before, 200, 200, "the window at 100,100", want=RED)
         check_pixel(before, 10, 300, "the backdrop left of it", want=BACKGROUND)
+        expect_box(compositor, (100, 100, 200, 119), "the window at 100,100")
 
         # Released near the left edge: the window takes the left half
         compositor.ok("pointer_press 200 160 left super")
@@ -88,6 +119,7 @@ def main():
         check_pixel(snapped, 2, 300, "the snapped window's frame", want=FOCUSED)
         check_pixel(snapped, 700, 300, "the right half, still backdrop",
                     want=BACKGROUND)
+        expect_box(compositor, (4, 35, 392, 561), "the left half after the snap")
 
         # A click on the half, with no motion between the press and the release:
         # the window comes back 200x150 around the pointer, which is at the same
@@ -99,6 +131,8 @@ def main():
         check_pixel(click, 10, 300, "the half the click emptied",
                     want=BACKGROUND)
         check_pixel(click, 300, 300, "past the window", want=BACKGROUND)
+        expect_box(compositor, (51, 243, 200, 119),
+                   "the window under the click")
 
         # Snapped again, then dragged away: it comes back to 200x150, from the
         # box it had before the snap (4,100, the corner pulled onto the output)
@@ -106,6 +140,8 @@ def main():
         compositor.ok("pointer_motion 6 250")
         compositor.ok("pointer_release left")
         pump(compositor, 10, 300, RED, "the left half, snapped again")
+        expect_box(compositor, (4, 35, 392, 561),
+                   "the left half, snapped again")
         compositor.ok("pointer_press 100 300 left super")
         compositor.ok("pointer_motion 700 300")
         compositor.ok("pointer_release left")
@@ -114,6 +150,8 @@ def main():
         check_pixel(away, 2, 300, "the frame it left", want=BACKGROUND)
         check_pixel(away, 760, 500, "the output past the window",
                     want=BACKGROUND)
+        expect_box(compositor, (651, 243, 200, 119),
+                   "the window after the drag away")
 
         # The middle of the output is no edge: the window stays where it is
         compositor.ok("pointer_press 700 300 left super")
@@ -122,6 +160,8 @@ def main():
         middle = pump(compositor, 400, 300, RED, "the window in the middle")
         check_pixel(middle, 10, 10, "no snap away from the edges",
                     want=BACKGROUND)
+        expect_box(compositor, (351, 243, 200, 119),
+                   "the window in the middle")
 
         # Two edges are a quarter: the bottom right one
         compositor.ok("pointer_press 450 300 left super")
@@ -130,6 +170,8 @@ def main():
         quarter = pump(compositor, 600, 400, RED, "the bottom right quarter")
         check_pixel(quarter, 10, 10, "the rest of the output", want=BACKGROUND)
         check_pixel(quarter, 798, 598, "the quarter's frame", want=FOCUSED)
+        expect_box(compositor, (404, 335, 392, 261),
+                   "the bottom right quarter")
 
     print("snap: a release near an edge takes the half or the quarter, and a drag"
           " gives the floating box back")
