@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -209,6 +210,11 @@ static int tick_main(void) {
 	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
 	if (connect(fd, (struct sockaddr *)&address, sizeof(address)) != 0) {
 		fprintf(stderr, "wet: --tick: %s: %s\n", path, strerror(errno));
+		if (getenv("UMBRELLA_CONTROL") == NULL
+				|| getenv("UMBRELLA_CONTROL")[0] == '\0') {
+			fprintf(stderr, "wet: --tick: a plain session has no control "
+				"channel; start wet with --control\n");
+		}
 		close(fd);
 		return 1;
 	}
@@ -258,13 +264,15 @@ static int tick_main(void) {
 
 static void usage(const char *program) {
 	fprintf(stderr,
-		"usage: %s [-d] [-s command] [--test] [-l | --ls] [--tick] "
-		"[--dump-config] [-h | --help]\n\n"
+		"usage: %s [-d] [--control] [-s command] [--test] [-l | --ls] "
+		"[--tick] [--dump-config] [-h | --help]\n\n"
 		"With no arguments it is a session: the backend WLR_BACKENDS names "
 		"(drm, wayland\n"
-		"or x11), the seat's input, and a control channel at\n"
-		"$XDG_RUNTIME_DIR/umbrella-wm.sock.\n\n"
+		"or x11) and the seat's input, with no control channel.\n\n"
 		"  -d             the debug log: every command, client and frame\n"
+		"  --control      a session with the control channel at\n"
+		"                 $XDG_RUNTIME_DIR/umbrella-wm.sock (or "
+		"$UMBRELLA_CONTROL)\n"
 		"  -s command     a program to start once the socket is there, run "
 		"the way\n"
 		"                 a binding's command is (through /bin/sh, in a "
@@ -272,9 +280,10 @@ static void usage(const char *program) {
 		"                 its own), like dwl's -s\n"
 		"  --test         the headless fixture a scenario drives: an output "
 		"of its own,\n"
-		"                 no input, nothing a person can see, and "
-		"$UMBRELLA_CONTROL\n"
-		"                 as the channel\n"
+		"                 no input, nothing a person can see, and a control "
+		"channel\n"
+		"                 at $UMBRELLA_CONTROL (default "
+		"$XDG_RUNTIME_DIR/wet-test.sock)\n"
 		"  -l, --ls       the state of the running session — "
 		"$XDG_RUNTIME_DIR/wet/state\n"
 		"                 — as the screens, their workspaces and their "
@@ -402,6 +411,7 @@ static void cmd_help(struct control *control, int argc, char **argv, void *data)
 int main(int argc, char **argv) {
 	bool debug = false;
 	bool test_mode = false;
+	bool control_flag = false;
 	bool dump_config = false;
 	bool ls = false;
 	bool tick = false;
@@ -419,6 +429,8 @@ int main(int argc, char **argv) {
 			startup_command = argv[++i];
 		} else if (strcmp(argv[i], "--test") == 0) {
 			test_mode = true;
+		} else if (strcmp(argv[i], "--control") == 0) {
+			control_flag = true;
 		} else if (strcmp(argv[i], "--dump-config") == 0) {
 			dump_config = true;
 		} else if (strcmp(argv[i], "--ls") == 0 || strcmp(argv[i], "-l") == 0) {
@@ -442,6 +454,7 @@ int main(int argc, char **argv) {
 	// The argument decides, not the environment: a nested session a scenario
 	// starts (test/nested.py) has a control channel too, and it is not a fixture
 	const bool wm_mode = !test_mode;
+	const bool with_control = test_mode || control_flag;
 	wlr_log_init(debug ? WLR_DEBUG : WLR_INFO, NULL);
 
 	// Someone who asked for the fixture is told what it is, and what the
@@ -827,27 +840,36 @@ int main(int argc, char **argv) {
 			"(WLR_BACKENDS=drm,libinput)");
 	}
 
-	// A session: the channel is not the one the tests drive, so a compositor a
-	// scenario runs and one you use do not fight over the same socket
-	const char *control_path = getenv("UMBRELLA_CONTROL");
-	char wm_control_path[256];
-	if (control_path == NULL && wm_mode) {
-		const char *runtime = getenv("XDG_RUNTIME_DIR");
-		snprintf(wm_control_path, sizeof(wm_control_path), "%s/umbrella-wm.sock",
-			runtime != NULL ? runtime : "/tmp");
-		control_path = wm_control_path;
-	}
-	wm.control = control_create(wm.display,
-		control_path != NULL ? control_path : DEFAULT_CONTROL);
-	if (wm.control == NULL) {
-		wlr_log(WLR_ERROR, "wet: cannot start the control channel");
-		goto error_allocator;
-	}
-	for (size_t i = 0;
-			i < sizeof(control_commands) / sizeof(control_commands[0]);
-			i++) {
-		control_add_command(wm.control, control_commands[i].name,
-			control_commands[i].run, &wm);
+	// The control channel is not part of a plain session: only the test
+	// fixture and a session started with --control get it. A session's socket
+	// is the one a person's scripts use; the fixture's (or $UMBRELLA_CONTROL)
+	// is the harness's, so a scenario and a running WM do not share a socket
+	if (with_control) {
+		const char *control_path = getenv("UMBRELLA_CONTROL");
+		char control_buf[PATH_MAX];
+		if (control_path == NULL || control_path[0] == '\0') {
+			const char *runtime = getenv("XDG_RUNTIME_DIR");
+			const char *name = wm_mode ? "umbrella-wm.sock" : "wet-test.sock";
+			if (runtime != NULL && runtime[0] == '/') {
+				snprintf(control_buf, sizeof(control_buf), "%s/%s", runtime, name);
+			} else {
+				snprintf(control_buf, sizeof(control_buf), "/tmp/wet-%s-%u.sock",
+					wm_mode ? "control" : "test", (unsigned)getuid());
+			}
+			control_path = control_buf;
+		}
+		wm.control = control_create(wm.display, control_path);
+		if (wm.control == NULL) {
+			wlr_log(WLR_ERROR, "wet: cannot start the control channel");
+			goto error_allocator;
+		}
+		chmod(control_get_socket_path(wm.control), 0600);
+		for (size_t i = 0;
+				i < sizeof(control_commands) / sizeof(control_commands[0]);
+				i++) {
+			control_add_command(wm.control, control_commands[i].name,
+				control_commands[i].run, &wm);
+		}
 	}
 
 	// The output is created after the listeners, so it goes through add_output().
@@ -874,8 +896,12 @@ int main(int argc, char **argv) {
 		goto error_allocator;
 	}
 	// The harness reads this line to know where to connect
-	printf("wet: wayland %s, control %s\n", socket,
-		control_get_socket_path(wm.control));
+	if (wm.control != NULL) {
+		printf("wet: wayland %s, control %s\n", socket,
+			control_get_socket_path(wm.control));
+	} else {
+		printf("wet: wayland %s\n", socket);
+	}
 	fflush(stdout);
 
 	// `state` and `settings` in the runtime directory: the config is applied and

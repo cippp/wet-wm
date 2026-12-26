@@ -50,10 +50,13 @@ nanosvg for SVG icons (`-Dsvg=false`). `ninja -C build install` puts `wet` in
 
 ## Starting a session
 
-`wet` with no arguments is a session: the backends `WLR_BACKENDS` names, the
-seat's input, and a control channel at `$XDG_RUNTIME_DIR/umbrella-wm.sock`.
-`wet -d` adds the debug log, `wet --test` is the headless fixture a scenario
-drives, and `wet --dump-config` prints the config that would be read and exits.
+`wet` with no arguments is a session: the backends `WLR_BACKENDS` names and the
+seat's input. It has no control channel. `wet --control` adds one, at
+`$XDG_RUNTIME_DIR/umbrella-wm.sock` (or `$UMBRELLA_CONTROL`); that is what the
+example scripts and `wet --tick` talk to, so start the session with `--control`
+when a script needs it. `wet -d` adds the debug log, `wet --test` is the headless
+fixture a scenario drives (with its own channel), and `wet --dump-config` prints
+the config that would be read and exits.
 
 **It does not start a D-Bus session bus, and that is on purpose.** A bus belongs
 to the session, not to the compositor: one that opens a bus of its own splits a
@@ -148,6 +151,8 @@ shell, Python and Lua: `float-later.sh` is a rule's `spawn` script that reads
 `state` and writes a runtime rule, `send-window.py` edits `session` and uses the
 control channel, and `toggle-blur.lua` edits the live `settings`. See
 [`scripts/README.md`](scripts/README.md) for the interfaces and the config lines.
+The control channel and `wet --tick` need `wet --control` (or `--test` for the
+fixture); the other runtime files apply on the one-second watcher without it.
 
 ## Effects
 

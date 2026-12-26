@@ -80,7 +80,6 @@
 
 #define DEFAULT_HEIGHT 720
 
-#define DEFAULT_CONTROL "/tmp/umbrella-control.sock"
 
 // The open animation's length, in milliseconds
 #define DEFAULT_ANIMATION_MS 200

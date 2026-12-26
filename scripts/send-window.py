@@ -17,7 +17,9 @@ Two ways to start it:
 
 The files and socket it uses are wet's script interfaces: `state` is read,
 `session` is edited and applied with `wet --tick`, and the control channel is
-`$UMBRELLA_CONTROL` or `$XDG_RUNTIME_DIR/umbrella-wm.sock`.
+`$UMBRELLA_CONTROL` or `$XDG_RUNTIME_DIR/umbrella-wm.sock`. The channel and
+`wet --tick` need a session started with `wet --control`; without it the files
+are still applied by the one-second watcher.
 """
 
 import os

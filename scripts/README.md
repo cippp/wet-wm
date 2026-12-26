@@ -14,8 +14,8 @@ The interfaces they use:
 | `$XDG_RUNTIME_DIR/wet/session` | edit one line (`workspace <n>`, `output <name>`, `layout <tile\|float>`) and the compositor applies it on the next tick |
 | `$XDG_RUNTIME_DIR/wet/rules` | write `rule = ...` lines, merged after the config file's rules for the windows that come next |
 | `$XDG_RUNTIME_DIR/wet/settings` | edit the live config, in the config file's own syntax; the watcher reads it back |
-| `$UMBRELLA_CONTROL` or `$XDG_RUNTIME_DIR/umbrella-wm.sock` | the control channel: one command per line, replies end in `OK <command>` or `ERR <command>: <message>` |
-| `wet --tick` | apply the files now instead of waiting for the one-second watcher; `wet --ls` prints the state as a tree |
+| `$UMBRELLA_CONTROL` or `$XDG_RUNTIME_DIR/umbrella-wm.sock` | the control channel: one command per line, replies end in `OK <command>` or `ERR <command>: <message>`; the session must be started with `wet --control` (the `--test` fixture has its own) |
+| `wet --tick` | apply the files now instead of waiting for the one-second watcher (needs the control channel: `wet --control`); `wet --ls` prints the state as a tree |
 
 The files:
 
