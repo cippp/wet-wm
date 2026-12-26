@@ -13,25 +13,9 @@ jobs:
       # Meson refuses the value before the compiler ever sees it.
       CC: gcc-14
     steps:
-      # The wlroots fork and the control channel's home are private, and the
-      # default GITHUB_TOKEN only reads this repository. Each dependency is
-      # checked out with its own read-only deploy key; a missing secret says so
-      # here instead of failing later at the checkout with "Repository not
-      # found".
-      - name: Check for the deploy keys
-        env:
-          WLROOTS_KEY: ${{ secrets.WLROOTS_DEPLOY_KEY }}
-          UMBRELLA_KEY: ${{ secrets.UMBRELLA_DEPLOY_KEY }}
-        run: |
-          for name in WLROOTS_KEY UMBRELLA_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error::$name is not set. The dependency it reads is" \
-                "private; add a read-only deploy key of that repository as a" \
-                "secret of this one."
-              exit 1
-            fi
-          done
-
+      # Both dependencies are public repositories, so the default token of
+      # actions/checkout reads them without a deploy key.
+      #
       # wet-wm is built from a directory of its own: meson.build reads the
       # control channel and the layer-shell protocol from ../umbrella, which is
       # the sibling layout the local trees use.
@@ -45,7 +29,6 @@ jobs:
           repository: ${{ github.repository_owner }}/wlrain
           ref: cippp
           path: wlrain
-          ssh-key: ${{ secrets.WLROOTS_DEPLOY_KEY }}
 
       - name: Check out the control channel's repository
         uses: actions/checkout@v4
@@ -53,7 +36,6 @@ jobs:
           repository: ${{ github.repository_owner }}/umbrella
           ref: main
           path: umbrella
-          ssh-key: ${{ secrets.UMBRELLA_DEPLOY_KEY }}
 
       - name: Install dependencies
         run: |
