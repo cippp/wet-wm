@@ -2,7 +2,7 @@ option(
 	'umbrella_dir',
 	type: 'string',
 	value: '',
-	description: 'Directory of the umbrella tree (the control channel and the layer-shell XML); empty takes subprojects/umbrella, then ../umbrella',
+	description: 'Directory of the umbrella tree (the control channel and the layer-shell XML); empty takes vendor/umbrella, then ../umbrella',
 )
 
 option(

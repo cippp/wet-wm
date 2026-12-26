@@ -7,7 +7,7 @@ code.
 Set one as the backdrop with a `background` line in the config:
 
 ```sh
-background = ~/Documents/dwl2/wet-wm/wallpapers/umbrella-golden-sill.jpg
+background = /path/to/wet-wm/wallpapers/umbrella-golden-sill.jpg
 ```
 
 | file | mood |

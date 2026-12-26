@@ -1,31 +1,35 @@
 # wet-wm
 
-A tiling Wayland compositor built on [`wlrain`](../wlrain), this repository's
-wlroots fork. Blur, shadows, corner radii and animations live in the fork's own
-scene graph and renderers, so the build never needs scenefx. The binary is `wet`.
+A tiling Wayland compositor built on [`wlrain`](https://github.com/cippp/wlrain),
+the wlroots fork with effects in its own scene graph and renderers. Blur,
+shadows, corner radii and animations never need scenefx. The binary is `wet`.
 
-It grew out of **umbrella**, the fixture the scenarios drive; dwl's inline
-integration is its reference, not its base. The design — what it inherits, what
-it decides, and why the layout is what it is — is in
-[`docs/wet-wm.md`](../docs/wet-wm.md), and the effects themselves are described
-in [`docs/architecture.md`](../docs/architecture.md).
+It grew out of **umbrella**, the test compositor the scenarios drive;
+[dwl-wlrain](https://github.com/cippp/dwl-wlrain) is its reference integration,
+not its base.
 
 ## Build
 
-`wet` links the fork, not the wlroots your distribution ships. The build looks
-for `wlrain-0.21` in pkg-config first; when it is not installed, it builds the
-`subprojects/wlrain` symlink to `../../wlrain` as a subproject. That way the
-WM always compiles against the sibling checkout that receives the updates,
-with no pinned commit to fall behind:
+`wet` links the fork `wlrain-0.21`, not the wlroots your distribution ships,
+and it compiles the control channel and the layer-shell XML from `umbrella`.
+Put the three repositories side by side:
 
 ```sh
+git clone https://github.com/cippp/wlrain
+git clone https://github.com/cippp/umbrella
+git clone https://github.com/cippp/wet-wm
+cd wet-wm
 meson setup build
 ninja -C build
 ```
 
-Without the symlink and without wlrain in pkg-config, `meson setup` stops and
-says how to recreate it. To build against a separate wlrain build instead,
-point pkg-config at its build directory:
+`meson setup` looks for `wlrain-0.21` in pkg-config first, then in
+`subprojects/wlrain` (a symlink to `../../wlrain`, which resolves in the layout
+above). For the control channel it uses `vendor/umbrella` if present, then
+`../umbrella`; `-Dumbrella_dir=/path/to/umbrella` names it directly. If wlrain
+is installed (`sudo ninja -C ../wlrain/build install`), only umbrella still has
+to be reachable. Without either wlrain source, `meson setup` stops and says how
+to point it at the tree or its uninstalled pkg-config files.
 
 ```sh
 cd ../wlrain
@@ -37,11 +41,12 @@ PKG_CONFIG_PATH=$PWD/../wlrain/build/meson-uninstalled meson setup build
 PKG_CONFIG_PATH=$PWD/../wlrain/build/meson-uninstalled ninja -C build
 ```
 
-The dependencies are wlroots' own — wayland-server, pixman, libinput,
-xkbcommon, wayland-protocols — plus libpng and libjpeg for a wallpaper.
-`-Dwallpaper=disabled` builds without them and draws the backdrop from a colour,
-a checker or a gradient. `ninja -C build install` is only needed to get `wet`
-into `PATH`.
+Dependencies: wlroots' own (wayland-server, pixman, libinput, xkbcommon,
+wayland-protocols), plus optional pieces chosen per build: fcft for text (`-Dtext=disabled`),
+libpng and libjpeg for a wallpaper (`-Dwallpaper=disabled` draws a colour,
+checker or gradient), libdbus-1 for notifications (`-Ddbus=disabled`), and
+nanosvg for SVG icons (`-Dsvg=false`). `ninja -C build install` puts `wet` in
+`PATH`.
 
 ## Starting a session
 
@@ -59,11 +64,10 @@ client of this compositor: `notify-send` and the notification daemon behind it,
 portals, and every service started by D-Bus activation.
 
 On that bus the compositor answers as the notification server —
-`org.freedesktop.Notifications`, so `notify-send` raises the same plate a `reload`
-error does. It is the name and not the bus that is optional: if another daemon
-already owns it, that daemon keeps the notifications and `wet` says so once and
-stays out, and `-Ddbus=disabled` never looks for libdbus-1 at all. The detail is
-in [`docs/wet-wm.md`](../docs/wet-wm.md), "The name on the session bus".
+`org.freedesktop.Notifications`, so `notify-send` raises the same plate a
+`reload` error does. It is the name and not the bus that is optional: if another
+daemon already owns it, that daemon keeps the notifications and `wet` says so
+once and stays out, and `-Ddbus=disabled` never looks for libdbus-1 at all.
 
 So start the session with a bus, unless the shell you start `wet` from already
 has one. The launcher:
@@ -173,12 +177,13 @@ channel; each one runs alone as well:
 python3 -u test/config.py build/wet $PWD/../umbrella/build/test-toplevel
 ```
 
-They need umbrella's `test-toplevel` client and a renderer — a GPU, or llvmpipe
-for `WLR_RENDERER=gles2`. `--suite unit` covers the config parser, the monitor
+They import the harness from `../umbrella/test` and need umbrella's
+`test-toplevel` client and a renderer — a GPU, or llvmpipe for
+`WLR_RENDERER=gles2`. `--suite unit` covers the config parser, the monitor
 rules and the background decoders, and needs neither.
 
 ## Credits
 
 The compositor, the effects and the scenarios are the work of this project's
-author. This README was written by **DeepSeek** (the model behind
+author. This README was written with **DeepSeek** (the model behind
 [Freebuff](https://freebuff.com)), working with them on the code.
