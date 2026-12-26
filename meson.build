@@ -459,6 +459,18 @@ if test_client != ''
 			suite: 'gpu',
 			timeout: 120,
 		)
+		# A config error is not a toast: it stays until clicked and it is on
+		# every output (test/config_error.py)
+		test(
+			'config_error',
+			python3,
+			args: [
+				files('test/config_error.py'),
+				wet_exe.full_path(),
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
 	endif
 
 	# XWayland: the one scenario whose client is outside the tree, an X11 program.

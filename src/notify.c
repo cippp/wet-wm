@@ -33,12 +33,44 @@
  * sentence, and a plate across the whole screen is not a notification */
 #define NOTIFY_MAX_WIDTH 0.8
 
+/* One error plate: the WM's own message on one output. The buffer is shared;
+ * the tree above the scene and its place on the layout's coordinates are per
+ * output (see notify_error()) */
+struct notify_plate {
+	struct wl_list link;
+	struct output *output;
+	struct wlr_scene_tree *tree;
+	struct wlr_scene_buffer *buffer;
+	struct wlr_box box;
+	bool has_box;
+	// The plate's size as drawn: kept, because the scene buffer releases its
+	// wlr_buffer after the first frame and the size is no longer readable there
+	int width, height;
+};
+
+static void notify_plates_destroy(struct wm *wm) {
+	struct notify_plate *plate, *next;
+	wl_list_for_each_safe(plate, next, &wm->notify.plates, link) {
+		if (plate->tree != NULL) {
+			wlr_scene_node_destroy(&plate->tree->node);
+		}
+		wl_list_remove(&plate->link);
+		free(plate);
+	}
+	if (wm->notify.error_buffer != NULL) {
+		wlr_buffer_drop(wm->notify.error_buffer);
+		wm->notify.error_buffer = NULL;
+	}
+	wm->notify.sticky = false;
+}
+
 static void notify_dismiss(struct wm *wm) {
 	if (wm->notify.tree != NULL) {
 		wlr_scene_node_destroy(&wm->notify.tree->node);
 		wm->notify.tree = NULL;
 	}
 	wm->notify.has_box = false;
+	notify_plates_destroy(wm);
 }
 
 #ifdef HAVE_FCFT
@@ -229,6 +261,23 @@ void notify_hide(struct wm *wm) {
 }
 
 bool notify_click(struct wm *wm, double x, double y) {
+	if (wm->notify.sticky) {
+		struct notify_plate *plate;
+		wl_list_for_each(plate, &wm->notify.plates, link) {
+			const struct wlr_box *box = &plate->box;
+			if (plate->tree == NULL || !plate->has_box
+					|| x < box->x || y < box->y
+					|| x >= box->x + box->width
+					|| y >= box->y + box->height) {
+				continue;
+			}
+			// The error is the session's, not one screen's: one click takes
+			// it off every output
+			notify_plates_destroy(wm);
+			return true;
+		}
+		return false;
+	}
 	const struct wlr_box *box = &wm->notify.box;
 	if (wm->notify.tree == NULL || !wm->notify.has_box
 			|| x < box->x || y < box->y
@@ -270,15 +319,13 @@ static bool notify_box(struct wm *wm, struct wlr_box *box) {
 	return box->width > 0 && box->height > 0;
 }
 
-/* The middle of the top edge, as wide as its message. A message wider than most
- * of the screen is drawn smaller rather than off the edge: a config error is a
- * line, and a line nobody can finish reading is not a message */
-static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
-		const struct wlr_box *box) {
-	int width = scene_buffer->dst_width > 0 ? scene_buffer->dst_width
-		: scene_buffer->buffer != NULL ? scene_buffer->buffer->width : 0;
-	int height = scene_buffer->dst_height > 0 ? scene_buffer->dst_height
-		: scene_buffer->buffer != NULL ? scene_buffer->buffer->height : 0;
+/* The middle of the top edge of one screen, as wide as its message. A message
+ * wider than most of the screen is drawn smaller rather than off the edge: a
+ * config error is a line, and a line nobody can finish reading is not a
+ * message. The box it ended up in is the caller's, for the click test */
+static void notify_place_size(struct wlr_scene_buffer *scene_buffer,
+		int width, int height, const struct wlr_box *box,
+		struct wlr_box *placed) {
 	int max = (int)(box->width * NOTIFY_MAX_WIDTH);
 	if (width > max && max > 0) {
 		height = height * max / width;
@@ -289,12 +336,24 @@ static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
 	if (x < box->x) {
 		x = box->x;
 	}
-	wlr_scene_node_set_position(&wm->notify.tree->node, x,
+	wlr_scene_node_set_position(&scene_buffer->node, x,
 		box->y + NOTIFY_MARGIN);
-	// Where the plate ended up, as drawn: the pointer's click test, and the
-	// same box a screenshot of the plate would have
-	wm->notify.box = (struct wlr_box){ .x = x, .y = box->y + NOTIFY_MARGIN,
+	*placed = (struct wlr_box){ .x = x, .y = box->y + NOTIFY_MARGIN,
 		.width = width, .height = height };
+}
+
+static void notify_place_buffer(struct wlr_scene_buffer *scene_buffer,
+		const struct wlr_box *box, struct wlr_box *placed) {
+	int width = scene_buffer->dst_width > 0 ? scene_buffer->dst_width
+		: scene_buffer->buffer != NULL ? scene_buffer->buffer->width : 0;
+	int height = scene_buffer->dst_height > 0 ? scene_buffer->dst_height
+		: scene_buffer->buffer != NULL ? scene_buffer->buffer->height : 0;
+	notify_place_size(scene_buffer, width, height, box, placed);
+}
+
+static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
+		const struct wlr_box *box) {
+	notify_place_buffer(scene_buffer, box, &wm->notify.box);
 	wm->notify.has_box = true;
 }
 
@@ -442,6 +501,144 @@ void notify_show(struct wm *wm, const char *text,
 #endif
 }
 
+void notify_error_clear(struct wm *wm) {
+	if (wm->notify.sticky) {
+		notify_plates_destroy(wm);
+	}
+	// A held-back error is not on screen yet: a config that reloads before the
+	// first output has nothing to be shown on either
+	if (wm->notify.has_pending && wm->notify.pending_sticky) {
+		wm->notify.has_pending = false;
+		wm->notify.pending_sticky = false;
+	}
+}
+
+/* The error plates, one per enabled output, placed where the outputs are now.
+ * The buffer is drawn once by notify_error() and shared; a new output gets its
+ * plate here, an output switched off keeps its plate disabled, and the boxes
+ * follow a layout change */
+void notify_error_refresh(struct wm *wm) {
+	if (!wm->notify.sticky) {
+		return;
+	}
+#ifdef HAVE_FCFT
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		struct notify_plate *plate = NULL, *found;
+		wl_list_for_each(found, &wm->notify.plates, link) {
+			if (found->output == output) {
+				plate = found;
+				break;
+			}
+		}
+		if (output->off) {
+			if (plate != NULL && plate->tree != NULL) {
+				wlr_scene_node_destroy(&plate->tree->node);
+				plate->tree = NULL;
+				plate->buffer = NULL;
+				plate->has_box = false;
+			}
+			continue;
+		}
+		if (wm->notify.error_buffer == NULL) {
+			continue;
+		}
+		struct wlr_box screen;
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
+			&screen);
+		if (screen.width <= 0 || screen.height <= 0) {
+			continue;
+		}
+		if (plate == NULL) {
+			plate = calloc(1, sizeof(*plate));
+			if (plate == NULL) {
+				continue;
+			}
+			plate->output = output;
+			wl_list_insert(&wm->notify.plates, &plate->link);
+		}
+		if (plate->tree == NULL) {
+			plate->tree = wlr_scene_tree_create(&wm->scene->tree);
+			plate->buffer = plate->tree != NULL
+				? wlr_scene_buffer_create(plate->tree,
+					wm->notify.error_buffer) : NULL;
+			if (plate->tree == NULL || plate->buffer == NULL) {
+				if (plate->tree != NULL) {
+					wlr_scene_node_destroy(&plate->tree->node);
+				}
+				plate->tree = NULL;
+				plate->buffer = NULL;
+				continue;
+			}
+			if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
+				wlr_scene_buffer_set_corner_radii(plate->buffer,
+					wm->corner_radii);
+			}
+			plate->width = wm->notify.error_buffer->width;
+			plate->height = wm->notify.error_buffer->height;
+		}
+		notify_place_size(plate->buffer, plate->width, plate->height,
+			&screen, &plate->box);
+		plate->has_box = true;
+	}
+#endif
+}
+
+void notify_error(struct wm *wm, const char *text) {
+	// The toast that was on screen belongs to a client and goes into the
+	// history; the error replaces it and is never recorded
+	history_record(wm);
+	notify_dismiss(wm);
+	snprintf(wm->notify.error, sizeof(wm->notify.error), "%s", text);
+	if (!wm->notify.text) {
+		// No font: the log line the caller wrote is the whole message
+		return;
+	}
+	// No screen yet: held for the first output, like the toast. The first
+	// output is the first chance to draw it on every screen there is
+	bool any = false;
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		if (!output->off) {
+			any = true;
+			break;
+		}
+	}
+	if (wm->notify.timer != NULL) {
+		wl_event_source_timer_update(wm->notify.timer, 0);
+	}
+	if (!any) {
+		snprintf(wm->notify.pending, sizeof(wm->notify.pending), "%s", text);
+		wm->notify.pending_urgency = NOTIFY_CRITICAL;
+		wm->notify.has_pending = true;
+		wm->notify.pending_sticky = true;
+		return;
+	}
+#ifdef HAVE_FCFT
+	struct wlr_buffer *buffer = notify_draw(wm, text, NOTIFY_CRITICAL, NULL);
+	if (buffer == NULL) {
+		wlr_log(WLR_ERROR, "wet: cannot draw the error: %s", text);
+		return;
+	}
+	wm->notify.error_buffer = buffer;
+	wm->notify.sticky = true;
+	notify_error_refresh(wm);
+#endif
+}
+
+void notify_output_gone(struct wm *wm, struct output *output) {
+	struct notify_plate *plate, *next;
+	wl_list_for_each_safe(plate, next, &wm->notify.plates, link) {
+		if (plate->output == output) {
+			if (plate->tree != NULL) {
+				wlr_scene_node_destroy(&plate->tree->node);
+			}
+			wl_list_remove(&plate->link);
+			free(plate);
+		}
+	}
+}
+
 void notify_pending_show(struct wm *wm) {
 	if (!wm->notify.has_pending) {
 		return;
@@ -449,11 +646,17 @@ void notify_pending_show(struct wm *wm) {
 	wm->notify.has_pending = false;
 	char text[sizeof(wm->notify.pending)];
 	snprintf(text, sizeof(text), "%s", wm->notify.pending);
+	if (wm->notify.pending_sticky) {
+		wm->notify.pending_sticky = false;
+		notify_error(wm, text);
+		return;
+	}
 	notify_show(wm, text, (enum notify_urgency)wm->notify.pending_urgency,
 			NULL);
 }
 
 bool notify_init(struct wm *wm) {
+	wl_list_init(&wm->notify.plates);
 #ifdef HAVE_FCFT
 	wm->notify.text = text_init();
 	return true;

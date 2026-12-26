@@ -1251,6 +1251,14 @@ struct wm {
 		char pending[NOTIFY_HISTORY_TEXT];
 		int pending_urgency;
 		bool has_pending;
+		bool pending_sticky;
+		// The error plate (`notify_error()`): the WM's own message that stays
+		// until a click, on every output. One plate per output, and the buffer
+		// they share; `sticky` is true while an error is on screen
+		struct wl_list plates; // struct notify_plate
+		char error[NOTIFY_HISTORY_TEXT];
+		struct wlr_buffer *error_buffer;
+		bool sticky;
 	} notify;
 	// The messages that have left the plate: the last NOTIFY_HISTORY of them,
 	// newest first, the badge's two answers — whether anything arrived since the
@@ -2096,6 +2104,18 @@ bool notify_init(struct wm *wm);
 void notify_fini(struct wm *wm);
 void notify_show(struct wm *wm, const char *text, enum notify_urgency urgency,
 		const struct notify_detail *detail);
+/* An error of the WM's own (a config line that does not parse): a plate like
+ * the toast but with no clock — it stays until a click on it or a message that
+ * replaces it — and one copy on every enabled output. Never recorded in the
+ * history and never on the bus */
+void notify_error(struct wm *wm, const char *text);
+/* The config parsed this time: the error plate goes, if there was one */
+void notify_error_clear(struct wm *wm);
+/* Put the error plates where the outputs are now: a new output, a mode change, a
+ * monitor switched off or on. A no-op when no error is on screen */
+void notify_error_refresh(struct wm *wm);
+/* An output is gone: its error plate goes with it */
+void notify_output_gone(struct wm *wm, struct output *output);
 
 /* Shows the message notify_show() had to hold back because the layout had no box
  * to place a plate in yet — the first output is the first chance. A no-op when
