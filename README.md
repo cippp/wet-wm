@@ -182,8 +182,12 @@ They import the harness from `../umbrella/test` and need umbrella's
 `WLR_RENDERER=gles2`. `--suite unit` covers the config parser, the monitor
 rules and the background decoders, and needs neither.
 
-## Credits
+## Vibe coding
 
-The compositor, the effects and the scenarios are the work of this project's
-author. This README was written with **DeepSeek** (the model behind
-[Freebuff](https://freebuff.com)), working with them on the code.
+This is a **vibe coding** project: most of the code and documentation were
+written with [DeepSeek](https://www.deepseek.com) in
+[Freebuff](https://freebuff.com), after many discussions with
+[Lumo](https://lumo.proton.me), and with ideas from
+[scenefx](https://github.com/wlrfx/scenefx). The human maintainer set the
+direction and tested the result; correctness rests on the test suites, pixel
+checks and benchmarks, not on the authorship.
