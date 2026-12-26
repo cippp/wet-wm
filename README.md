@@ -131,6 +131,12 @@ exec = waybar
 `spawn` goes through `/bin/sh -c`, so `~`, `$HOME` and pipes work, and `exec =`
 programs start once, when the compositor's socket exists.
 
+## Wallpapers
+
+`wallpapers/` holds a set of rain, umbrella and wet-glass backdrops for the
+project. Point `background` at one of them to use it; the list is in
+[`wallpapers/README.md`](wallpapers/README.md).
+
 ## Scripts
 
 `scripts/` has small examples of the runtime interfaces, one each in POSIX
