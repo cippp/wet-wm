@@ -42,7 +42,7 @@ jobs:
       - name: Check out the wlroots fork
         uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/dwl2-wlroots
+          repository: ${{ github.repository_owner }}/wlrain
           ref: cippp
           path: wlrain
           ssh-key: ${{ secrets.WLROOTS_DEPLOY_KEY }}
@@ -50,7 +50,7 @@ jobs:
       - name: Check out the control channel's repository
         uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/dwl2-fx-test
+          repository: ${{ github.repository_owner }}/umbrella
           ref: main
           path: umbrella
           ssh-key: ${{ secrets.UMBRELLA_DEPLOY_KEY }}
