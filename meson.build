@@ -469,6 +469,20 @@ if test_client != ''
 	xwayland_program = find_program('Xwayland', required: false)
 	xwininfo_program = find_program('xwininfo', required: false)
 	xprop_program = find_program('xprop', required: false)
+	# An X11 window on a slide: its one surface has no clip tree, so the test
+	# reads the animated box's far corner while the spring runs
+	if xterm_program.found() and xwayland_program.found()
+		test(
+			'x11_slide',
+			python3,
+			args: [
+				files('test/x11_slide.py'),
+				wet_exe.full_path(),
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
+	endif
 	if xterm_program.found() and xwayland_program.found() \
 			and xwininfo_program.found() and xprop_program.found()
 		test(

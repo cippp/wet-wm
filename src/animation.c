@@ -97,15 +97,22 @@ static void animation_surface_walk_buffer(struct wlr_scene_buffer *buffer,
 	}
 }
 
-static void animation_fit_content(struct client *client, struct wlr_box box) {
-	if (client->toplevel == NULL || client->scene_tree == NULL) {
-		return;
+static struct wlr_scene_buffer *animation_content_buffer(struct client *client) {
+	if (client->scene_tree == NULL || client_surface(client) == NULL) {
+		return NULL;
 	}
 	struct animation_surface_walk walk = { .surface = client_surface(client) };
 	wlr_scene_node_for_each_buffer(&client->scene_tree->node,
 		animation_surface_walk_buffer, &walk);
-	if (walk.found == NULL || walk.found->buffer == NULL ||
-			walk.found->buffer->buffer == NULL) {
+	if (walk.found == NULL || walk.found->buffer == NULL) {
+		return NULL;
+	}
+	return walk.found->buffer;
+}
+
+static void animation_fit_content(struct client *client, struct wlr_box box) {
+	struct wlr_scene_buffer *buffer = animation_content_buffer(client);
+	if (buffer == NULL || buffer->buffer == NULL) {
 		return;
 	}
 	// The client answers the configure at once, so on the way from a tile to a
@@ -114,17 +121,35 @@ static void animation_fit_content(struct client *client, struct wlr_box box) {
 	// the smaller one at the top-left with the backdrop showing inside the
 	// frame. Drawing the whole buffer at the animated size makes the content
 	// follow the box in both directions until the client has its final size.
-	wlr_scene_buffer_set_source_box(walk.found->buffer, NULL);
-	wlr_scene_buffer_set_dest_size(walk.found->buffer, box.width, box.height);
+	// An X11 window has no clip tree, so the same scaling is its only fit: its
+	// one surface is drawn at the animated size for the length of the arc.
+	wlr_scene_buffer_set_source_box(buffer, NULL);
+	wlr_scene_buffer_set_dest_size(buffer, box.width, box.height);
+}
+
+/* Put the content back to its own size at the end of an arc. The xdg clip is
+ * reset by client_animation_stop(), which reconfigures its surface; X11 has no
+ * clip and no subsurface tree to do that for it. */
+static void animation_reset_content(struct client *client) {
+	struct wlr_scene_buffer *buffer = animation_content_buffer(client);
+	struct wlr_surface *surface = client_surface(client);
+	if (buffer == NULL || surface == NULL) {
+		return;
+	}
+	wlr_scene_buffer_set_source_box(buffer, NULL);
+	wlr_scene_buffer_set_dest_size(buffer, surface->current.width,
+		surface->current.height);
 }
 
 /* One frame of a slide: the group at the interpolated corner, the content clipped
  * to the interpolated size, and the frame built around it. The clip is what makes
  * a window that is still drawing its old, larger buffer fit the box it is being
- * given; a client that has not answered the configure yet simply draws the old
- * one at the top-left of the box, which is one or two frames. X11 has no tree to
- * clip (one surface, no subsurfaces), so there the size waits for the client and
- * only the corner slides. */
+ * given. Both the xdg tree's clip and the window buffer's own destination size
+ * are set from the box, so an old buffer fits in either direction and a new
+ * smaller one does not sit at the top-left with the backdrop inside the frame.
+ * X11 has no tree to clip (one surface, no subsurfaces); its surface buffer is
+ * still drawn at the animated size, which is what keeps its content in the
+ * frame while the client catches up with the configure. */
 static void animation_apply(struct client *client, struct wlr_box box) {
 	struct wlr_box previous = client->anim.shown;
 	client->anim.shown = box;
@@ -142,8 +167,8 @@ static void animation_apply(struct client *client, struct wlr_box box) {
 			.height = box.height,
 		};
 		wlr_scene_subsurface_tree_set_clip(&client->scene_tree->node, &clip);
-		animation_fit_content(client, box);
 	}
+	animation_fit_content(client, box);
 	// The ring, the shadow, the blur and the bar are built from the box the
 	// window has (client_frame_box() answers the one being drawn), so they follow
 	// the slide instead of staying around the tile it left. Nothing about them
@@ -350,6 +375,9 @@ void client_animation_stop(struct client *client) {
 		client->anim.leaving = false;
 		wlr_scene_node_set_enabled(&client->group->node, false);
 		client_arrange_abandon(client);
+		if (client->toplevel == NULL) {
+			animation_reset_content(client);
+		}
 		damage_box(client, last);
 		if (client->minimized) {
 			// The window has landed in its cell: the icon answers it with the
@@ -376,6 +404,8 @@ void client_animation_stop(struct client *client) {
 		client->anim.to.y);
 	if (client->toplevel != NULL) {
 		wlr_scene_subsurface_tree_set_clip(&client->scene_tree->node, NULL);
+	} else {
+		animation_reset_content(client);
 	}
 	client_apply_effects(client);
 	damage_box(client, last);
