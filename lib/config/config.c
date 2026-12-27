@@ -81,6 +81,7 @@ enum key_type {
 	// `default`, `cloth`, ...: a named set of warp springs, which also writes
 	// the three numeric warp fields
 	KEY_WARP_PRESET,
+	KEY_BLUR_STYLE,
 	// `float`, `all` or `none`: where a title bar of the WM's own is drawn
 	KEY_TITLEBAR,
 	// `bar` and `menu_prefer`: the names a launcher shows, separated by spaces.
@@ -474,6 +475,14 @@ static const struct key keys[] = {
 	{ "blur", KEY_BLUR, offsetof(struct config, blur_passes),
 			offsetof(struct config, blur_radius), 0, 8, 0, 0,
 			"blur = <passes 0..8> <radius 0..64>", false, true },
+	// The blur's post-processing, not its thickness: `kawase` (the default) is
+	// the chain alone, `win11` adds saturation, a tint and light noise (Acrylic;
+	// with `blur_cache = 1` the cached wallpaper is Mica), `macos` adds more
+	// saturation and a tint and no noise. Each preset's values live next to
+	// effects_refresh() in src/effects.c
+	{ "blur_style", KEY_BLUR_STYLE, offsetof(struct config, blur_style), 0,
+			0, 0, BLUR_STYLE_KAWASE, 0,
+			"blur_style = <kawase|win11|macos>", false, true },
 	{ "shadow", KEY_FLOAT, offsetof(struct config, shadow_sigma), 0, 0, 200,
 			0, 0, "shadow = <sigma 0..200>", false, true },
 	// The wobble of a dragged window: how far it may trail behind the pointer,
@@ -792,6 +801,10 @@ void config_defaults(struct config *config) {
 		case KEY_WARP_PRESET:
 			*(enum warp_preset *)(base + key->offset) =
 				(enum warp_preset)key->def_a;
+			break;
+		case KEY_BLUR_STYLE:
+			*(enum blur_style *)(base + key->offset) =
+				(enum blur_style)key->def_a;
 			break;
 		case KEY_TITLEBAR:
 			*(enum titlebar *)(base + key->offset) =
@@ -1243,6 +1256,31 @@ void warp_preset_values(enum warp_preset preset, float *stiffness,
 		*move_factor = 1.0f;
 		break;
 	}
+}
+
+static const char *const blur_style_names[] = {
+	[BLUR_STYLE_KAWASE] = "kawase",
+	[BLUR_STYLE_WIN11] = "win11",
+	[BLUR_STYLE_MACOS] = "macos",
+};
+
+bool blur_style_from_name(const char *name, enum blur_style *style) {
+	for (size_t i = 0; i < sizeof(blur_style_names)
+			/ sizeof(blur_style_names[0]); i++) {
+		if (strcmp(name, blur_style_names[i]) == 0) {
+			*style = (enum blur_style)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *blur_style_to_name(enum blur_style style) {
+	if (style < 0 || (size_t)style >= sizeof(blur_style_names)
+			/ sizeof(blur_style_names[0])) {
+		return "?";
+	}
+	return blur_style_names[style];
 }
 
 static const char *const titlebar_names[] = {
@@ -2033,6 +2071,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 		*(enum warp_preset *)(base + key->offset) = preset;
 		warp_preset_values(preset, &config->warp_stiffness,
 			&config->warp_drag, &config->warp_move_factor);
+		return true;
+	}
+	case KEY_BLUR_STYLE: {
+		enum blur_style style;
+		if (!blur_style_from_name(value, &style)) {
+			break;
+		}
+		*(enum blur_style *)(base + key->offset) = style;
 		return true;
 	}
 	case KEY_TITLEBAR: {
@@ -3274,6 +3320,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, warp_preset_to_name(
 					*(const enum warp_preset *)(base + key->offset)));
+			break;
+		case KEY_BLUR_STYLE:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, blur_style_to_name(
+					*(const enum blur_style *)(base + key->offset)));
 			break;
 		case KEY_FOCUS_TRANSITION:
 			dump_origin(out, config, key);

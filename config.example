@@ -515,6 +515,13 @@ shadow = 12
 # default, is no blur and no blur nodes at all.
 blur = 2 4
 
+# The blur's look, not its thickness: `kawase` (the default) is the plain chain,
+# `win11` adds more saturation, a dark grey tint and light grain (Acrylic; with
+# `blur_cache = 1` the cached wallpaper is Mica), `macos` adds more saturation
+# and a dark blue-grey tint and no grain. The passes and radius stay the `blur`
+# line's choice, and `0` there is still no blur node at all.
+blur_style = kawase
+
 # A window's blur samples the cached backdrop instead of re-blurring the
 # wallpaper every frame. 0 or 1, default 0. Measured in tiling (a window
 # over the whole output, December 2026): the blur's own GPU cost drops by

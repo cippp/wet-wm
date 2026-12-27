@@ -118,6 +118,8 @@ static void test_defaults(void) {
 	CHECK("the border exists by default", config.border_width > 0);
 	CHECK("no effects by default", config.blur_passes == 0
 			&& config.blur_radius == 0 && config.shadow_sigma == 0.0f);
+	CHECK("the blur look is the plain chain by default",
+			config.blur_style == BLUR_STYLE_KAWASE);
 	CHECK("the cache is off by default", !config.blur_cache);
 	CHECK("a window is opaque by default, and its frame with it",
 			config.opacity == 100 && !config.opacity_effects);
@@ -169,6 +171,7 @@ static void test_every_key(void) {
 		"blur = 3 5\n"
 		"shadow = 9\n"
 		"blur_cache = 1\n"
+		"blur_style = macos\n"
 		"gradient = 45\n"
 		"gradient_from = #112233\n"
 		"gradient_to = 445566\n"
@@ -275,6 +278,7 @@ static void test_every_key(void) {
 	CHECK("blur", config.blur_passes == 3 && config.blur_radius == 5);
 	CHECK("shadow", config.shadow_sigma > 8.9f && config.shadow_sigma < 9.1f);
 	CHECK("blur_cache", config.blur_cache);
+	CHECK("blur_style", config.blur_style == BLUR_STYLE_MACOS);
 	CHECK("gradient", config.gradient
 			&& config.gradient_angle > 44.9f && config.gradient_angle < 45.1f);
 	CHECK("gradient_from", config.gradient_from == 0xff112233);
@@ -1743,6 +1747,72 @@ static void test_warp_springs(void) {
 			&& fabsf(config.warp_stiffness - 8.0f) < 0.001f);
 }
 
+/* The blur's look presets: the default is the plain chain, the names read and
+ * write back through the dump, and an unknown one is a warning that leaves the
+ * default. */
+static void test_blur_style(void) {
+	char err[256] = "";
+	struct config config;
+	if (!parse("", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: blur style default: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the blur style starts at kawase",
+			config.blur_style == BLUR_STYLE_KAWASE);
+
+	for (int s = BLUR_STYLE_KAWASE; s <= BLUR_STYLE_MACOS; s++) {
+		char line[64];
+		snprintf(line, sizeof(line), "blur_style = %s\n",
+				blur_style_to_name((enum blur_style)s));
+		if (!parse(line, &config, err, sizeof(err), NULL)
+				|| config.blur_style != (enum blur_style)s) {
+			fprintf(stderr, "config: blur style %s failed\n", line);
+			failures++;
+		}
+	}
+
+	if (!parse("blur_style = win11\n", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: blur style win11: %s\n", err);
+		failures++;
+		return;
+	}
+	char *text = NULL;
+	size_t size = 0;
+	FILE *out = open_memstream(&text, &size);
+	if (out == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	struct config_location location = { .inline_text = true,
+		.text = "$WET_CONFIG" };
+	config_dump(&config, &location, out);
+	fclose(out);
+	struct config again;
+	if (text != NULL && parse_inline(settings_lines(text), &again, err,
+			sizeof(err), NULL)) {
+		CHECK("the blur style dump reads back",
+				again.blur_style == BLUR_STYLE_WIN11);
+	} else {
+		CHECK("the blur style dump reads back", false);
+	}
+	free(text);
+
+	struct warnings warnings = {0};
+	if (!parse("blur_style = frosted\n", &config, err, sizeof(err),
+			&warnings)) {
+		fprintf(stderr, "config: unknown blur style: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("an unknown blur style is a warning and leaves the default",
+			warnings.count == 1
+			&& strstr(warnings.text[0], "line 1") != NULL
+			&& strstr(warnings.text[0], "blur_style") != NULL
+			&& config.blur_style == BLUR_STYLE_KAWASE);
+}
+
 int main(void) {
 	test_defaults();
 	test_every_key();
@@ -1766,6 +1836,7 @@ int main(void) {
 	test_rule_sendfollow();
 	test_workspace_transition();
 	test_warp_springs();
+	test_blur_style();
 
 	if (failures != 0) {
 		fprintf(stderr, "config: %d check(s) failed\n", failures);

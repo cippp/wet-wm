@@ -1513,6 +1513,9 @@ struct wm {
 	// the nodes are destroyed, not just drawn invisible.
 	int blur_passes;
 	int blur_radius;
+	// The blur's post-processing preset (see enum blur_style): the tail's
+	// saturation, noise and tint; the chain's thickness stays blur_passes/radius
+	enum blur_style blur_style;
 	float shadow_sigma;
 	// The glow ring around a window and its falloff
 	int glow;

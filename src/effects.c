@@ -1461,9 +1461,63 @@ void effects_refresh_frames(struct wm *wm) {
 	}
 }
 
+/* The tail of the blur chain, per style. `kawase` is the neutral one: no noise,
+ * no gain, no contrast or saturation change and no tint, so the frame is the
+ * one before `blur_style` existed, byte for byte. The other two match the
+ * captures in TEMP/osx-like/stills: Windows 11's Acrylic is a thicker blur with
+ * more saturation, a dark grey tint and light grain (with `blur_cache = 1` the
+ * cached wallpaper is Mica); macOS's vibrancy is more saturation and a dark
+ * blue-grey tint with no grain. The colours are display values, the same space
+ * the chain works in. These are starting values from the captures, to tune on
+ * hardware; the chain's passes and radius stay the `blur` line's choice. */
+struct blur_style_values {
+	float noise;
+	float brightness;
+	float contrast;
+	float saturation;
+	float tint[3];
+	float tint_amount;
+};
+
+static struct blur_style_values blur_style_values(enum blur_style style) {
+	switch (style) {
+	case BLUR_STYLE_WIN11:
+		return (struct blur_style_values) {
+			.noise = 0.02f,
+			.brightness = 1.0f,
+			.contrast = 1.0f,
+			.saturation = 1.25f,
+			.tint = { 0x20 / 255.0f, 0x20 / 255.0f, 0x20 / 255.0f },
+			.tint_amount = 0.30f,
+		};
+	case BLUR_STYLE_MACOS:
+		return (struct blur_style_values) {
+			.noise = 0.0f,
+			.brightness = 1.0f,
+			.contrast = 1.0f,
+			.saturation = 1.6f,
+			.tint = { 0x1a / 255.0f, 0x1d / 255.0f, 0x24 / 255.0f },
+			.tint_amount = 0.35f,
+		};
+	case BLUR_STYLE_KAWASE:
+	default:
+		return (struct blur_style_values) {
+			.noise = 0.0f,
+			.brightness = 1.0f,
+			.contrast = 1.0f,
+			.saturation = 1.0f,
+			.tint = { 0.0f, 0.0f, 0.0f },
+			.tint_amount = 0.0f,
+		};
+	}
+}
+
 void effects_refresh(struct wm *wm) {
-	wlr_scene_set_blur_data(wm->scene, wm->blur_passes, wm->blur_radius, 0.0f,
-		1.0f, 1.0f, 1.0f);
+	struct blur_style_values blur = blur_style_values(wm->blur_style);
+	wlr_scene_set_blur_data(wm->scene, wm->blur_passes, wm->blur_radius,
+		blur.noise, blur.brightness, blur.contrast, blur.saturation);
+	wlr_scene_set_blur_tint(wm->scene, blur.tint[0], blur.tint[1],
+		blur.tint[2], blur.tint_amount);
 	// The scene draws the popups' content, so their corners are its setting and
 	// not a walk of ours; the blur behind them is the node above
 	wlr_scene_set_popup_corner_radii(wm->scene, wm->corner_radii);

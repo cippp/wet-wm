@@ -90,6 +90,17 @@ enum warp_preset {
 	WARP_PRESET_NITROGLYCERIN,
 };
 
+/* The look of the blur's post-processing: the plain dual-Kawase with no
+ * post-processing (`kawase`, the default and what the compositor drew before
+ * the line existed), Windows 11's Acrylic/Mica (more saturation, a tint and
+ * light noise) and macOS's vibrancy (more saturation and a tint, no noise).
+ * The chain's thickness (`blur = passes radius`) is a separate choice. */
+enum blur_style {
+	BLUR_STYLE_KAWASE,
+	BLUR_STYLE_WIN11,
+	BLUR_STYLE_MACOS,
+};
+
 /* Where the WM draws a title bar of its own: on the floating windows only, which
  * is the default — a tiled window has no pixel to spare and nothing to drag it
  * by, a floating one has both — or on every window, or nowhere. `none` is the
@@ -568,6 +579,8 @@ struct config {
 	// "no effects": the nodes are destroyed, not drawn invisible
 	int blur_passes;
 	int blur_radius;
+	// The blur's post-processing: see enum blur_style
+	enum blur_style blur_style;
 	float shadow_sigma;
 	int border_width;
 	// The floating window's border, when it differs from `border`'s: a float
@@ -951,6 +964,8 @@ bool warp_preset_from_name(const char *name, enum warp_preset *preset);
 const char *warp_preset_to_name(enum warp_preset preset);
 void warp_preset_values(enum warp_preset preset, float *stiffness,
 		float *drag, float *move_factor);
+bool blur_style_from_name(const char *name, enum blur_style *style);
+const char *blur_style_to_name(enum blur_style style);
 bool titlebar_from_name(const char *name, enum titlebar *titlebar);
 const char *titlebar_to_name(enum titlebar titlebar);
 bool rule_inhibit_from_name(const char *name, enum rule_inhibit *inhibit);

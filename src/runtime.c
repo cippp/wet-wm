@@ -325,6 +325,7 @@ static const struct effective_field effective_fields[] = {
 	EFFECTIVE(frame),
 	EFFECTIVE(blur_passes),
 	EFFECTIVE(blur_radius),
+	EFFECTIVE(blur_style),
 	EFFECTIVE(shadow_sigma),
 	EFFECTIVE(glow),
 	EFFECTIVE(glow_range),

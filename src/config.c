@@ -237,6 +237,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	snprintf(wm->shot_dir, sizeof(wm->shot_dir), "%s", config->shot_dir);
 	wm->blur_passes = config->blur_passes;
 	wm->blur_radius = config->blur_radius;
+	wm->blur_style = config->blur_style;
 	wm->shadow_sigma = config->shadow_sigma;
 	wm->glow = config->glow;
 	wm->glow_range = config->glow_range;
