@@ -1283,12 +1283,9 @@ void layer_surface_update_blur(struct layer_surface *layer_surface) {
 	wlr_scene_node_set_position(&layer_surface->blur->node, 0, 0);
 }
 
-/* The radii of a layer surface, dwl's `layer_corner_radii()`: the corners of the
- * box that do not sit on the output's edge get the configured radius, and the
- * ones that do get none. Rounding a corner at the edge of the screen cuts a
- * notch of the backdrop into it, and a surface that covers the whole output (a
- * wallpaper) would then keep no rounding at all. An overhanging corner counts as
- * being at the edge, which is what `<` and `>` say. */
+/* The radii of a layer surface: the compositor places it in the layout and
+ * wlrain's fx_layer_corner_radii() keeps the corners that do not touch the
+ * output's edge. */
 static struct fx_corner_radii layer_corner_radii(struct wm *wm,
 		struct layer_surface *layer_surface) {
 	struct wlr_layer_surface_v1 *ls = layer_surface->layer_surface;
@@ -1300,17 +1297,7 @@ static struct fx_corner_radii layer_corner_radii(struct wm *wm,
 		.width = ls->surface->current.width,
 		.height = ls->surface->current.height,
 	};
-	if (box.width <= 0 || box.height <= 0) {
-		return corner_radii_all(0);
-	}
-	bool top = box.y > output_box.y;
-	bool left = box.x > output_box.x;
-	bool right = box.x + box.width < output_box.x + output_box.width;
-	bool bottom = box.y + box.height < output_box.y + output_box.height;
-	return corner_radii_new(top && left ? wm->corner_radii.top_left : 0,
-		top && right ? wm->corner_radii.top_right : 0,
-		bottom && right ? wm->corner_radii.bottom_right : 0,
-		bottom && left ? wm->corner_radii.bottom_left : 0);
+	return fx_layer_corner_radii(box, output_box, wm->corner_radii);
 }
 
 /* Called whenever the effects change: a layer surface takes the same corner
