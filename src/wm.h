@@ -1259,6 +1259,17 @@ struct wm {
 		char error[NOTIFY_HISTORY_TEXT];
 		struct wlr_buffer *error_buffer;
 		bool sticky;
+		// The OSD (`osd` on the channel, notify_osd()): a value plate of the
+		// WM's own — volume, brightness — separate from the toast and from
+		// the error. No history, no bus, no sound, its own clock
+		// (`osd_timeout`) and a bar under the text for the value 0..100
+		struct {
+			struct wlr_scene_tree *tree;
+			struct wlr_scene_rect *bar;
+			struct wl_event_source *timer;
+			struct wlr_box box;
+			bool has_box;
+		} osd;
 	} notify;
 	// The messages that have left the plate: the last NOTIFY_HISTORY of them,
 	// newest first, the badge's two answers — whether anything arrived since the
@@ -2104,6 +2115,12 @@ bool notify_init(struct wm *wm);
 void notify_fini(struct wm *wm);
 void notify_show(struct wm *wm, const char *text, enum notify_urgency urgency,
 		const struct notify_detail *detail);
+/* The OSD: a value plate of the WM's own (volume, brightness) at the top of the
+ * output the pointer is on, for `osd_timeout` ms, with a bar under the text for
+ * `value` 0..100. It is not a notification — no history entry, no bus, no sound
+ * — and `osd_timeout = 0` draws nothing. A second call replaces the plate and
+ * restarts its clock */
+void notify_osd(struct wm *wm, const char *text, int value);
 /* An error of the WM's own (a config line that does not parse): a plate like
  * the toast but with no clock — it stays until a click on it or a message that
  * replaces it — and one copy on every enabled output. Never recorded in the
@@ -2326,6 +2343,7 @@ void cmd_animation_clock(struct control *control, int argc, char **argv,
 void cmd_outputs(struct control *control, int argc, char **argv, void *data);
 void cmd_xwayland(struct control *control, int argc, char **argv, void *data);
 void cmd_notify(struct control *control, int argc, char **argv, void *data);
+void cmd_osd(struct control *control, int argc, char **argv, void *data);
 void cmd_output_dpms(struct control *control, int argc, char **argv, void *data);
 void cmd_quit(struct control *control, int argc, char **argv, void *data);
 

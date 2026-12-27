@@ -194,6 +194,10 @@ static const struct key keys[] = {
 	// the effect off, as every other 0 is
 	{ "notify_timeout", KEY_INT, offsetof(struct config, notify_timeout), 0, 0,
 			60000, 4000, 0, "notify_timeout = <ms 0..60000>", false, true },
+	// The OSD's own clock (`osd` on the channel): a value plate that is not a
+	// notification, so it does not take the toast's time. 0 is off
+	{ "osd_timeout", KEY_INT, offsetof(struct config, osd_timeout), 0, 0,
+			60000, 1500, 0, "osd_timeout = <ms 0..60000>", false, true },
 	// The idle inhibitor the bar's dot and `inhibit_idle` put on: a screen that
 	// stays awake is one somebody may forget, so it goes out on its own unless
 	// the file says it may stay. 0 is a switch that stays where it was put

@@ -33,6 +33,11 @@
  * sentence, and a plate across the whole screen is not a notification */
 #define NOTIFY_MAX_WIDTH 0.8
 
+/* The OSD's value bar: its height, and how far it sits from the plate's bottom
+ * edge (inside NOTIFY_PAD, so it is drawn on the plate and not beside it) */
+#define OSD_BAR_HEIGHT 4
+#define OSD_BAR_MARGIN 3
+
 /* One error plate: the WM's own message on one output. The buffer is shared;
  * the tree above the scene and its place on the layout's coordinates are per
  * output (see notify_error()) */
@@ -501,6 +506,98 @@ void notify_show(struct wm *wm, const char *text,
 #endif
 }
 
+static void notify_osd_dismiss(struct wm *wm) {
+	if (wm->notify.osd.tree != NULL) {
+		wlr_scene_node_destroy(&wm->notify.osd.tree->node);
+		wm->notify.osd.tree = NULL;
+	}
+	wm->notify.osd.bar = NULL;
+	wm->notify.osd.has_box = false;
+}
+
+static int notify_osd_timeout(void *data) {
+	struct wm *wm = data;
+	// Not a notification: no history entry, no bus close, just off the screen
+	notify_osd_dismiss(wm);
+	return 0;
+}
+
+void notify_osd(struct wm *wm, const char *text, int value) {
+	if (value < 0) {
+		value = 0;
+	}
+	if (value > 100) {
+		value = 100;
+	}
+	// `osd_timeout = 0` is the effect off, and a build without a font has
+	// nothing to draw: the caller's log line is all there is
+	if (wm->config.osd_timeout == 0 || !wm->notify.text) {
+		return;
+	}
+#ifdef HAVE_FCFT
+	struct wlr_box box;
+	if (!notify_box(wm, &box)) {
+		wlr_log(WLR_INFO, "wet: no screen yet, no OSD");
+		return;
+	}
+	notify_osd_dismiss(wm);
+	struct wlr_buffer *buffer = notify_draw(wm, text, NOTIFY_NORMAL, NULL);
+	if (buffer == NULL) {
+		wlr_log(WLR_ERROR, "wet: cannot draw the OSD: %s", text);
+		return;
+	}
+	struct wlr_scene_tree *tree = wlr_scene_tree_create(&wm->scene->tree);
+	struct wlr_scene_buffer *scene_buffer = tree != NULL
+		? wlr_scene_buffer_create(tree, buffer) : NULL;
+	wlr_buffer_drop(buffer);
+	if (tree == NULL || scene_buffer == NULL) {
+		if (tree != NULL) {
+			wlr_scene_node_destroy(&tree->node);
+		}
+		wlr_log(WLR_ERROR, "wet: cannot draw the OSD: %s", text);
+		return;
+	}
+	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
+		wlr_scene_buffer_set_corner_radii(scene_buffer, wm->corner_radii);
+	}
+	struct wlr_box placed;
+	notify_place_buffer(scene_buffer, &box, &placed);
+	wm->notify.osd.tree = tree;
+	wm->notify.osd.box = placed;
+	wm->notify.osd.has_box = true;
+
+	// The bar is the plate's inner width: `value` of 100 fills it, and the
+	// fill is the message colour on the plate the toast uses. The message's
+	// own box is also its bottom padding, so the bar sits in that padding
+	int inner = placed.width - 2 * NOTIFY_PAD;
+	if (inner < 0) {
+		inner = 0;
+	}
+	int bar_width = inner * value / 100;
+	float color[4];
+	color_rgba(wm->config.notify_text_color, color);
+	wm->notify.osd.bar = wlr_scene_rect_create(tree, bar_width,
+		OSD_BAR_HEIGHT, color);
+	if (wm->notify.osd.bar != NULL) {
+		wlr_scene_node_set_position(&wm->notify.osd.bar->node,
+			placed.x + NOTIFY_PAD,
+			placed.y + placed.height - OSD_BAR_MARGIN - OSD_BAR_HEIGHT);
+		if (bar_width <= 0) {
+			wlr_scene_node_set_enabled(&wm->notify.osd.bar->node, false);
+		}
+	}
+
+	if (wm->notify.osd.timer == NULL) {
+		wm->notify.osd.timer = wl_event_loop_add_timer(
+			wl_display_get_event_loop(wm->display), notify_osd_timeout, wm);
+	}
+	if (wm->notify.osd.timer != NULL) {
+		wl_event_source_timer_update(wm->notify.osd.timer,
+			wm->config.osd_timeout);
+	}
+#endif
+}
+
 void notify_error_clear(struct wm *wm) {
 	if (wm->notify.sticky) {
 		notify_plates_destroy(wm);
@@ -667,9 +764,14 @@ bool notify_init(struct wm *wm) {
 
 void notify_fini(struct wm *wm) {
 	notify_dismiss(wm);
+	notify_osd_dismiss(wm);
 	if (wm->notify.timer != NULL) {
 		wl_event_source_remove(wm->notify.timer);
 		wm->notify.timer = NULL;
+	}
+	if (wm->notify.osd.timer != NULL) {
+		wl_event_source_remove(wm->notify.osd.timer);
+		wm->notify.osd.timer = NULL;
 	}
 	wm->notify.text = false;
 }

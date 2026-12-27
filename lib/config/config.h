@@ -506,6 +506,9 @@ struct config {
 	// How long the toast stays on screen, in ms. 0 is the effect switched off:
 	// nothing is drawn and the message is only logged
 	int notify_timeout;
+	// How long the OSD (volume, brightness) stays on screen, in ms: its own
+	// clock, not the toast's. 0 is the effect switched off
+	int osd_timeout;
 	// The plate and its letters, for an ordinary message and for one a client
 	// marked as critical (`urgency = 2` on the bus): a colour with an alpha, so a
 	// translucent plate is the last two digits

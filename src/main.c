@@ -315,6 +315,7 @@ static const struct control_entry control_commands[] = {
 	{ "outputs", cmd_outputs, "outputs" },
 	{ "xwayland", cmd_xwayland, "xwayland" },
 	{ "notify", cmd_notify, "notify <text...>" },
+	{ "osd", cmd_osd, "osd <name> <value 0..100> [text...]" },
 	{ "output_dpms", cmd_output_dpms, "output_dpms <name>" },
 	{ "spawn_client", cmd_spawn_client, "spawn_client <command>" },
 	{ "settle", cmd_settle, "settle" },

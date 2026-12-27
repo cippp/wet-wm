@@ -218,6 +218,12 @@ workspace 3 = chat
 # screen — at startup too, held until the first output is there. 0 is the effect off — the message is a log line and nothing is drawn.
 notify_timeout = 4000
 
+# How long the OSD stays on screen, in milliseconds: the value plate (`osd` on
+# the control channel, for volume and brightness) with a bar under its text.
+# It is not a notification — no history entry, no bus, no sound — so it has its
+# own clock. 0 is the effect off: the command answers and nothing is drawn.
+osd_timeout = 1500
+
 # The plate that message is drawn on, and its letters: `#RRGGBB`, or
 # `#RRGGBBAA` with the alpha last (a translucent plate). The dark plate and the
 # light letters are what every toast looks like, so these are the defaults.

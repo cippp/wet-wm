@@ -1773,6 +1773,46 @@ void cmd_notify(struct control *control, int argc, char **argv, void *data) {
 	control_reply_ok(control, argv[0]);
 }
 
+/* osd <name> <value> [text...]
+ *
+ * The WM's OSD: a value plate for `osd_timeout` ms, with a bar under the text
+ * for `value` (0..100). `name` says what the value is (`volume`); the message is
+ * the rest of the line, or `<name> <value>%` when the line stops at the value.
+ * Not a notification: no history entry, no bus, no sound. A second command
+ * replaces the plate and restarts the clock.
+ */
+void cmd_osd(struct control *control, int argc, char **argv, void *data) {
+	struct wm *wm = data;
+
+	if (argc < 3) {
+		control_reply_err(control, argv[0],
+			"usage: %s <name> <value 0..100> [text...]", argv[0]);
+		return;
+	}
+	char *end = NULL;
+	long value = strtol(argv[2], &end, 10);
+	if (end == argv[2] || *end != '\0' || value < 0 || value > 100) {
+		control_reply_err(control, argv[0], "value must be 0..100");
+		return;
+	}
+	char text[256] = "";
+	if (argc >= 4) {
+		size_t length = 0;
+		for (int i = 3; i < argc; i++) {
+			length += (size_t)snprintf(text + length,
+				sizeof(text) - length, "%s%s", i > 3 ? " " : "",
+				argv[i]);
+			if (length >= sizeof(text)) {
+				break;
+			}
+		}
+	} else {
+		snprintf(text, sizeof(text), "%s %ld%%", argv[1], value);
+	}
+	notify_osd(wm, text, (int)value);
+	control_reply_ok(control, argv[0]);
+}
+
 void cmd_xwayland(struct control *control, int argc, char **argv, void *data) {
 	struct wm *wm = data;
 
