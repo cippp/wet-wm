@@ -537,6 +537,7 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 	bar_output_remove(output);
 	infobar_output_remove(output);
 	notify_output_gone(wm, output);
+	welcome_output_gone(wm, output);
 	wl_list_remove(&output->request_state.link);
 	if (output->retry != NULL) {
 		wl_event_source_remove(output->retry);
@@ -764,6 +765,7 @@ static void outputs_places_refresh(struct wm *wm) {
 		infobar_output_place(wm, output);
 	}
 	notify_error_refresh(wm);
+	welcome_refresh(wm);
 }
 
 /* The vignette of one screen: a fullscreen rect above the windows, with the
@@ -915,6 +917,7 @@ static void output_detach(struct wm *wm, struct output *output) {
 	bar_output_remove(output);
 	infobar_output_remove(output);
 	notify_output_gone(wm, output);
+	welcome_output_gone(wm, output);
 	if (output->blur_cache != NULL) {
 		wlr_scene_node_destroy(&output->blur_cache->node);
 		output->blur_cache = NULL;

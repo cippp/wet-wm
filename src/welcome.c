@@ -9,25 +9,41 @@
  * path the config would come from, which is the one thing a person cannot guess
  * (`$WET_CONFIG`, or the XDG directory the WM looked in).
  *
- * It is put away by the first key or press and never comes back: it is a
- * signpost, not a widget, and a plate that stayed under the fingers while a
- * session started would be a plate in the way.
+ * It is sticky and on every enabled output, like the config error plate: a
+ * click on any copy takes all of them off, and a config read clears it for good.
+ * Keys do not take it down — the session with no config has the launcher open
+ * over it, and Escape closes the launcher, not the signpost.
  */
 #include "welcome.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include <wayland-server-core.h>
+#include <wlr/types/wlr_buffer.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "menu.h"
 #include "text.h"
 #include "wm.h"
 
 #define WELCOME_PAD 18
 #define WELCOME_GAP 6
 #define WELCOME_MAX_LINES 8
+
+/* One plate: the signpost on one output. The lines are drawn per plate, so a
+ * plate on a smaller screen is sized for that screen */
+struct welcome_plate {
+	struct wl_list link;
+	struct output *output;
+	struct wlr_scene_tree *tree;
+	struct wlr_box box;
+	bool has_box;
+};
 
 /* The plate's lines, in the order they are read: what this is, what the keys do,
  * where the file goes, and what to write in it. The first one is the only one in
@@ -63,35 +79,42 @@ static int welcome_lines(struct wm *wm, char lines[WELCOME_MAX_LINES]
 	return count;
 }
 
-void welcome_close(struct wm *wm) {
-	if (wm->welcome.tree != NULL) {
-		wlr_scene_node_destroy(&wm->welcome.tree->node);
-		wm->welcome.tree = NULL;
+void welcome_init(struct wm *wm) {
+	wl_list_init(&wm->welcome.plates);
+}
+
+static void welcome_plates_destroy(struct wm *wm) {
+	struct welcome_plate *plate, *next;
+	wl_list_for_each_safe(plate, next, &wm->welcome.plates, link) {
+		if (plate->tree != NULL) {
+			wlr_scene_node_destroy(&plate->tree->node);
+		}
+		wl_list_remove(&plate->link);
+		free(plate);
 	}
+}
+
+void welcome_close(struct wm *wm) {
+	welcome_plates_destroy(wm);
 	wm->welcome.open = false;
 }
 
-void welcome_show(struct wm *wm) {
-	if (wm->welcome.open || wm->welcome.shown || !wm->config_none) {
+/* One plate's tree for `screen`: the box is as wide as its longest line and
+ * centred on the screen, and without a font there is nothing to draw */
+static void welcome_plate_build(struct wm *wm, struct welcome_plate *plate,
+		const struct wlr_box *screen) {
+	if (plate->tree != NULL) {
+		wlr_scene_node_destroy(&plate->tree->node);
+		plate->tree = NULL;
+	}
+	plate->has_box = false;
+	struct fcft_font *font = text_font(wm->config.font);
+	int line_height = text_height(font);
+	if (line_height <= 0) {
 		return;
 	}
-	if (text_height(text_font(wm->config.font)) <= 0) {
-		// No font, no plate: the log line is the whole thing (as with the
-		// toast), and there is nothing to draw that a person could read
-		return;
-	}
-	struct output *output = first_output(wm);
-	if (output == NULL) {
-		return;
-	}
-	struct wlr_box screen = output->box;
-	if (screen.width <= 0 || screen.height <= 0) {
-		return;
-	}
-
 	char lines[WELCOME_MAX_LINES][512];
 	int count = welcome_lines(wm, lines);
-	int line_height = text_height(text_font(wm->config.font));
 
 	struct wlr_scene_tree *tree = wlr_scene_tree_create(&wm->scene->tree);
 	if (tree == NULL) {
@@ -99,11 +122,15 @@ void welcome_show(struct wm *wm) {
 	}
 	// The plate is as wide as its longest line and no wider than the screen:
 	// a path longer than that is cut with the ellipsis text_draw() makes
-	int max_width = screen.width - 2 * WELCOME_PAD;
+	int max_width = screen->width - 2 * WELCOME_PAD;
+	if (max_width < 0) {
+		wlr_scene_node_destroy(&tree->node);
+		return;
+	}
 	int width = 0;
 	for (int i = 0; i < count; i++) {
-		struct wlr_buffer *buffer = text_draw(text_font(wm->config.font),
-			lines[i], 0xffffffff, 0x00000000, 0, max_width);
+		struct wlr_buffer *buffer = text_draw(font, lines[i],
+			0xffffffff, 0x00000000, 0, max_width);
 		if (buffer == NULL) {
 			continue;
 		}
@@ -116,32 +143,32 @@ void welcome_show(struct wm *wm) {
 	int height = count * line_height + (count - 1) * WELCOME_GAP
 		+ 2 * WELCOME_PAD;
 	struct wlr_box box = {
-		.x = screen.x + (screen.width - width) / 2,
-		.y = screen.y + (screen.height - height) / 2,
+		.x = screen->x + (screen->width - width) / 2,
+		.y = screen->y + (screen->height - height) / 2,
 		.width = width,
 		.height = height,
 	};
 	float plate_color[4];
 	color_rgba(wm->config.notify_color, plate_color);
-	struct wlr_scene_rect *plate = wlr_scene_rect_create(tree, box.width,
+	struct wlr_scene_rect *rect = wlr_scene_rect_create(tree, box.width,
 		box.height, plate_color);
-	if (plate == NULL) {
+	if (rect == NULL) {
 		wlr_scene_node_destroy(&tree->node);
 		return;
 	}
 	// The plate's corners are the windows', like the toast's
 	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
-		wlr_scene_rect_set_corner_radii(plate, wm->corner_radii);
+		wlr_scene_rect_set_corner_radii(rect, wm->corner_radii);
 	}
-	wlr_scene_node_set_position(&plate->node, box.x, box.y);
+	wlr_scene_node_set_position(&rect->node, box.x, box.y);
 
 	for (int i = 0; i < count; i++) {
 		// The first line is the plate's reason for being there, in the colour
 		// the toast uses for a message that is not a client's
 		uint32_t ink = i == 0 ? wm->config.notify_critical_color
 			: wm->config.notify_text_color;
-		struct wlr_buffer *buffer = text_draw(text_font(wm->config.font),
-			lines[i], ink, 0x00000000, 0, box.width - 2 * WELCOME_PAD);
+		struct wlr_buffer *buffer = text_draw(font, lines[i], ink,
+			0x00000000, 0, box.width - 2 * WELCOME_PAD);
 		if (buffer == NULL) {
 			continue;
 		}
@@ -154,15 +181,100 @@ void welcome_show(struct wm *wm) {
 		wlr_scene_node_set_position(&node->node, box.x + WELCOME_PAD,
 			box.y + WELCOME_PAD + i * (line_height + WELCOME_GAP));
 	}
-	wm->welcome.tree = tree;
-	wm->welcome.box = box;
-	wm->welcome.open = true;
-	wm->welcome.shown = true;
-	wlr_scene_node_raise_to_top(&tree->node);
-	// The log has the same thing for a session whose screen nobody is looking
-	// at — a session manager's log, a VT that is not the one in front
-	for (int i = 0; i < count; i++) {
-		wlr_log(WLR_INFO, "wet: %s", lines[i]);
+	plate->tree = tree;
+	plate->box = box;
+	plate->has_box = true;
+}
+
+void welcome_refresh(struct wm *wm) {
+	if (!wm->welcome.open) {
+		return;
+	}
+	struct output *output;
+	wl_list_for_each(output, &wm->outputs, link) {
+		struct welcome_plate *plate = NULL, *found;
+		wl_list_for_each(found, &wm->welcome.plates, link) {
+			if (found->output == output) {
+				plate = found;
+				break;
+			}
+		}
+		if (output->off) {
+			if (plate != NULL && plate->tree != NULL) {
+				wlr_scene_node_destroy(&plate->tree->node);
+				plate->tree = NULL;
+				plate->has_box = false;
+			}
+			continue;
+		}
+		struct wlr_box screen;
+		wlr_output_layout_get_box(wm->output_layout, output->wlr_output,
+			&screen);
+		if (screen.width <= 0 || screen.height <= 0) {
+			continue;
+		}
+		if (plate == NULL) {
+			plate = calloc(1, sizeof(*plate));
+			if (plate == NULL) {
+				continue;
+			}
+			plate->output = output;
+			wl_list_insert(&wm->welcome.plates, &plate->link);
+		}
+		welcome_plate_build(wm, plate, &screen);
+	}
+}
+
+void welcome_show(struct wm *wm) {
+	if (!wm->config_none) {
+		return;
+	}
+	if (text_height(text_font(wm->config.font)) <= 0) {
+		// No font, no plate and no menu: the log line is the whole thing (as
+		// with the toast), and there is nothing to draw that a person could
+		// read. Said once, not on every output
+		if (!wm->welcome.shown) {
+			wm->welcome.shown = true;
+			wlr_log(WLR_ERROR, "wet: no font, so the signpost and the menu "
+				"cannot be drawn");
+		}
+		return;
+	}
+	if (first_output(wm) == NULL) {
+		return;
+	}
+	if (!wm->welcome.shown) {
+		wm->welcome.shown = true;
+		wm->welcome.open = true;
+		// The log has the same thing for a session whose screen nobody is
+		// looking at — a session manager's log, a VT that is not the one in
+		// front
+		char lines[WELCOME_MAX_LINES][512];
+		int count = welcome_lines(wm, lines);
+		for (int i = 0; i < count; i++) {
+			wlr_log(WLR_INFO, "wet: %s", lines[i]);
+		}
+	}
+	welcome_refresh(wm);
+	// The launcher, once and by itself: on a session with no config there is
+	// no terminal and no window, and the default keys cannot get a program
+	// started without it. A config read (`reload`) does not open it again
+	if (!wm->welcome.menu_shown && wm->config_none) {
+		wm->welcome.menu_shown = true;
+		menu_open(wm);
+	}
+}
+
+void welcome_output_gone(struct wm *wm, struct output *output) {
+	struct welcome_plate *plate, *next;
+	wl_list_for_each_safe(plate, next, &wm->welcome.plates, link) {
+		if (plate->output == output) {
+			if (plate->tree != NULL) {
+				wlr_scene_node_destroy(&plate->tree->node);
+			}
+			wl_list_remove(&plate->link);
+			free(plate);
+		}
 	}
 }
 
@@ -170,11 +282,16 @@ bool welcome_click(struct wm *wm, double x, double y) {
 	if (!wm->welcome.open) {
 		return false;
 	}
-	// A press anywhere is a person who has started using the session: the plate
-	// goes. On the plate the press is the plate's — it is not passed on, since
-	// there is nothing under it a person meant — and anywhere else it is the
-	// window's, and goes on
-	bool inside = wlr_box_contains_point(&wm->welcome.box, x, y);
-	welcome_close(wm);
-	return inside;
+	struct welcome_plate *plate;
+	wl_list_for_each(plate, &wm->welcome.plates, link) {
+		if (plate->tree == NULL || !plate->has_box
+				|| !wlr_box_contains_point(&plate->box, x, y)) {
+			continue;
+		}
+		// The signpost is the session's, not one screen's: one click takes it
+		// off every output
+		welcome_close(wm);
+		return true;
+	}
+	return false;
 }

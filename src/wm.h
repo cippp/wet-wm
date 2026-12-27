@@ -1164,13 +1164,16 @@ struct wm {
 		int month, year;
 	} calendar;
 	// The plate a session with no config file shows (src/welcome.c): what the
-	// default keys do and the lines a file needs. `shown` is "it has been up",
-	// because it is a signpost and not a widget: a session shows it once
+	// default keys do and the lines a file needs. Sticky, one plate per enabled
+	// output (the error plate's mechanism): a click on any copy takes them off,
+	// as does a config read. `shown` is "it has been up", because it is a
+	// signpost and not a widget: a session shows it once; `menu_shown` is the
+	// launcher opened by itself, once, for the same session
 	struct {
-		struct wlr_scene_tree *tree;
-		struct wlr_box box;
+		struct wl_list plates; // struct welcome_plate
 		bool open;
 		bool shown;
+		bool menu_shown;
 	} welcome;
 	// The launcher's menu (src/menu.c): the plate with a field and the entries
 	// of the desktop. `all` is what `lib/desktop` read when it opened — the

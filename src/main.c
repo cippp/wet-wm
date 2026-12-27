@@ -7,6 +7,7 @@
 
 #include "modules.h"
 #include "protocols/protocols.h"
+#include "welcome.h"
 
 #include <wlr/types/wlr_presentation_time.h>
 
@@ -598,6 +599,8 @@ int main(int argc, char **argv) {
 		wlr_log(WLR_INFO, "wet: no text for messages (built without fcft, or no "
 			"font matches)");
 	}
+	// The list of signpost plates, before a config read can try to clear it
+	welcome_init(&wm);
 	// The players the notifications start, and the one signal source that
 	// reaps them
 	sound_init(&wm);

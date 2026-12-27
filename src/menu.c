@@ -733,10 +733,24 @@ void menu_open(struct wm *wm) {
 	// time, and the arrow keys belong to the one that is up
 	calendar_close(wm);
 	history_close(wm);
-	// The screen of the window with the focus, or the first one when nothing
-	// has it: a menu on a screen nobody is looking at is no menu
+	// The screen of the window with the focus, then the screen the pointer is
+	// over when nothing has it (the signpost's session opens the menu with no
+	// windows at all, and the pointer says which screen is being looked at),
+	// and the first one when neither answers: a menu on a screen nobody is
+	// looking at is no menu
 	struct output *output = output_of_client(wm,
 			find_client(wm, wm->focused));
+	if (output == NULL) {
+		struct wlr_output *at_point = wlr_output_layout_output_at(
+			wm->output_layout, wm->pointer_x, wm->pointer_y);
+		struct output *iter;
+		wl_list_for_each(iter, &wm->outputs, link) {
+			if (iter->wlr_output == at_point) {
+				output = iter;
+				break;
+			}
+		}
+	}
 	if (output == NULL) {
 		output = first_output(wm);
 	}

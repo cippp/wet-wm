@@ -792,14 +792,14 @@ void pointer_button(struct wm *wm, uint32_t time_msec, uint32_t button,
 		// The title of a cell is the pointer's, not a press's: a press is a
 		// new intent, and the popup goes first without taking the press
 		infobar_tip_hide(wm);
-		// The signpost of a session with no config goes with the first press,
-		// and only a press on it stops there
-		if (welcome_click(wm, wm->pointer_x, wm->pointer_y)) {
+		// The menu is above everything the rest of these are: a press on a row
+		// runs it, and a press anywhere else puts the plate away. The signpost
+		// of a session with no config sits under the menu: a click on its own
+		// plate takes it off every screen, and one elsewhere is not its own
+		if (menu_click(wm, wm->pointer_x, wm->pointer_y)) {
 			return;
 		}
-		// The menu is above everything the rest of these are: a press on a row
-		// runs it, and a press anywhere else puts the plate away
-		if (menu_click(wm, wm->pointer_x, wm->pointer_y)) {
+		if (welcome_click(wm, wm->pointer_x, wm->pointer_y)) {
 			return;
 		}
 		// The calendar is above everything while it is up: every press is the
@@ -2263,9 +2263,6 @@ static void keybinding_run(struct wm *wm, const struct keybinding *binding) {
  * the binding says and are matched as a whole, so Super+q and Super+Shift+q are
  * two different keys and Ctrl+q is a third. */
 bool handle_keybinding(struct wm *wm, xkb_keysym_t sym, uint32_t mods) {
-	// A key is a person at the keyboard, bound or not: the signpost of a session
-	// with no config file goes, here and in the handler that passes a key on
-	welcome_close(wm);
 	const struct keybinding *binding = keybinding_find(wm, sym, mods);
 	if (binding == NULL) {
 		return false;
@@ -2330,9 +2327,6 @@ void handle_keyboard_key(struct wl_listener *listener, void *data) {
 	struct wlr_keyboard *wlr_keyboard = keyboard->wlr_keyboard;
 
 	idle_activity(wm);
-	// The first key of a session with no config file takes its signpost down: the
-	// plate said what to type, and the person is typing
-	welcome_close(wm);
 	if (wm->lock != NULL) {
 		// The lock's surface is what the keys are for: no binding of the file's
 		// runs and no session action happens from a key while the session is
