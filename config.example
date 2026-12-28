@@ -222,6 +222,16 @@ notify_timeout = 4000
 # the control channel, for volume and brightness) with a bar under its text.
 # It is not a notification — no history entry, no bus, no sound — so it has its
 # own clock. 0 is the effect off: the command answers and nothing is drawn.
+#
+# The same OSD also has a drop directory, `$XDG_RUNTIME_DIR/wet/osd` (created
+# 0700 at startup and watched with inotify, no `wet --tick`): a file written
+# there is shown as an OSD and removed when its `osd_timeout` is up. The name is
+# the OSD and the content is the value 0..100 (`printf 70 > .../osd/volume`
+# shows `volume 70%` with a 70% bar); a `.txt` file shows its text with no bar
+# (`hello.txt` with `hello` shows `hello`). Files dropped together are shown
+# one after another; a plain `>` and an atomic save both count; anything that
+# is not a value or `.txt`, a symlink or an oversized file is ignored and
+# removed.
 osd_timeout = 1500
 
 # The plate that message is drawn on, and its letters: `#RRGGBB`, or

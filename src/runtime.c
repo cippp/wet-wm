@@ -35,6 +35,7 @@
 #include "wm.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -42,6 +43,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -1114,6 +1116,258 @@ static void settings_watch_start(struct wm *wm) {
 	wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
 }
 
+/* The OSD drop directory: `$XDG_RUNTIME_DIR/wet/osd`. A file written there —
+ * by a volume script, a brightness daemon, anything that can write a file — is
+ * shown as the WM's OSD and removed when its `osd_timeout` is up. Files are
+ * watched with inotify in the Wayland loop, not the one-second tick: the file's
+ * `IN_CLOSE_WRITE` (a plain `>`) or `IN_MOVED_TO` (an editor's atomic save) is
+ * the moment it appears. The name is the OSD: `volume` with `70` shows
+ * `volume 70%` and a 70% bar; a `.txt` file shows its text with no bar. Files
+ * that are symlinks, not regular, empty, too large or do not parse are ignored
+ * with a line in the log and removed, so a bad drop cannot stick around */
+#define OSD_FILE_MAX 4096
+#define OSD_TEXT_MAX 256
+
+static bool osd_file_read(const char *path, char *text, size_t textlen,
+		int *value) {
+	struct stat st;
+
+	if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode)
+			|| st.st_size <= 0 || st.st_size > OSD_FILE_MAX) {
+		return false;
+	}
+	int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	if (fd < 0) {
+		return false;
+	}
+	char buffer[OSD_FILE_MAX + 1];
+	ssize_t n = read(fd, buffer, sizeof(buffer) - 1);
+	close(fd);
+	if (n <= 0) {
+		return false;
+	}
+	buffer[n] = '\0';
+	size_t length = (size_t)n;
+	while (length > 0 && isspace((unsigned char)buffer[length - 1])) {
+		buffer[--length] = '\0';
+	}
+	char *start = buffer;
+	while (*start != '\0' && isspace((unsigned char)*start)) {
+		start++;
+	}
+	if (*start == '\0') {
+		return false;
+	}
+	const char *base = strrchr(path, '/');
+	base = base != NULL ? base + 1 : path;
+	size_t namelen = strlen(base);
+	if (namelen > 4 && strcmp(base + namelen - 4, ".txt") == 0) {
+		// A free message: one line on the plate, newlines folded to spaces
+		size_t out = 0;
+		for (const char *c = start; *c != '\0' && out + 1 < textlen; c++) {
+			text[out++] = (*c == '\n' || *c == '\r') ? ' ' : *c;
+		}
+		text[out] = '\0';
+		if (out == 0) {
+			return false;
+		}
+		*value = 0;
+		return true;
+	}
+	char *end = NULL;
+	long parsed = strtol(start, &end, 10);
+	while (end != NULL && *end != '\0' && isspace((unsigned char)*end)) {
+		end++;
+	}
+	if (end == start || (end != NULL && *end != '\0') || parsed < 0
+			|| parsed > 100) {
+		return false;
+	}
+	snprintf(text, textlen, "%s %ld%%", base, parsed);
+	*value = (int)parsed;
+	return true;
+}
+
+static void runtime_osd_show_next(struct wm *wm);
+
+static int runtime_osd_timer_expire(void *data) {
+	struct wm *wm = data;
+
+	if (wm->osd_current != NULL) {
+		unlink(wm->osd_current);
+		free(wm->osd_current);
+		wm->osd_current = NULL;
+	}
+	runtime_osd_show_next(wm);
+	return 0;
+}
+
+static void runtime_osd_show_next(struct wm *wm) {
+	while (wm->osd_queue_count > 0) {
+		char *path = wm->osd_queue[0];
+		wm->osd_queue_count--;
+		memmove(wm->osd_queue, wm->osd_queue + 1,
+			(size_t)wm->osd_queue_count * sizeof(wm->osd_queue[0]));
+		char text[OSD_TEXT_MAX];
+		int value = 0;
+		if (!osd_file_read(path, text, sizeof(text), &value)) {
+			unlink(path);
+			free(path);
+			continue;
+		}
+		if (wm->config.osd_timeout == 0) {
+			// osd_timeout = 0 is the effect off: the file is still
+			// consumed and removed, nothing is drawn
+			unlink(path);
+			free(path);
+			continue;
+		}
+		wm->osd_current = path;
+		notify_osd(wm, text, value);
+		if (wm->osd_timer != NULL) {
+			wl_event_source_timer_update(wm->osd_timer,
+				wm->config.osd_timeout);
+		}
+		return;
+	}
+}
+
+static void runtime_osd_add(struct wm *wm, const char *name) {
+	char path[PATH_MAX];
+
+	if (name[0] == '\0' || name[0] == '.') {
+		return;
+	}
+	if (snprintf(path, sizeof(path), "%s/%s", wm->osd_dir, name)
+			>= (int)sizeof(path)) {
+		return;
+	}
+	char text[OSD_TEXT_MAX];
+	int value = 0;
+	if (!osd_file_read(path, text, sizeof(text), &value)) {
+		wlr_log(WLR_INFO, "wet: osd: ignoring %s (not a value or .txt)",
+			path);
+		unlink(path);
+		return;
+	}
+	for (int i = 0; i < wm->osd_queue_count; i++) {
+		if (strcmp(wm->osd_queue[i], path) == 0) {
+			return;
+		}
+	}
+	if (wm->osd_queue_count >= (int)(sizeof(wm->osd_queue)
+			/ sizeof(wm->osd_queue[0]))) {
+		wlr_log(WLR_INFO, "wet: osd: queue full, ignoring %s", path);
+		unlink(path);
+		return;
+	}
+	char *copy = strdup(path);
+	if (copy == NULL) {
+		return;
+	}
+	wm->osd_queue[wm->osd_queue_count++] = copy;
+}
+
+static int runtime_osd_watch_event(int fd, uint32_t mask, void *data) {
+	struct wm *wm = data;
+	(void)mask;
+
+	char buffer[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+	for (;;) {
+		ssize_t n = read(fd, buffer, sizeof(buffer));
+		if (n <= 0) {
+			break;
+		}
+		for (char *ptr = buffer; ptr < buffer + n;) {
+			const struct inotify_event *event =
+				(const struct inotify_event *)ptr;
+			if (event->mask & (IN_CLOSE_WRITE | IN_MOVED_TO)
+					&& event->len > 0) {
+				runtime_osd_add(wm, event->name);
+			}
+			ptr += sizeof(struct inotify_event) + event->len;
+		}
+	}
+	if (wm->osd_current == NULL) {
+		runtime_osd_show_next(wm);
+	}
+	return 0;
+}
+
+static void runtime_osd_clear_dir(const char *directory) {
+	DIR *dir = opendir(directory);
+	if (dir == NULL) {
+		return;
+	}
+	struct dirent *entry;
+	while ((entry = readdir(dir)) != NULL) {
+		if (strcmp(entry->d_name, ".") == 0
+				|| strcmp(entry->d_name, "..") == 0) {
+			continue;
+		}
+		char path[PATH_MAX];
+		if (snprintf(path, sizeof(path), "%s/%s", directory,
+				entry->d_name) < (int)sizeof(path)) {
+			unlink(path);
+		}
+	}
+	closedir(dir);
+}
+
+static void runtime_osd_watch_start(struct wm *wm) {
+	wm->osd_watch_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	if (wm->osd_watch_fd < 0) {
+		wlr_log(WLR_ERROR, "wet: osd: inotify: %s", strerror(errno));
+		return;
+	}
+	if (inotify_add_watch(wm->osd_watch_fd, wm->osd_dir,
+			IN_CLOSE_WRITE | IN_MOVED_TO) < 0) {
+		wlr_log(WLR_ERROR, "wet: osd: cannot watch %s: %s", wm->osd_dir,
+			strerror(errno));
+		close(wm->osd_watch_fd);
+		wm->osd_watch_fd = -1;
+		return;
+	}
+	struct wl_event_loop *loop = wl_display_get_event_loop(wm->display);
+	wm->osd_watch = wl_event_loop_add_fd(loop, wm->osd_watch_fd,
+		WL_EVENT_READABLE, runtime_osd_watch_event, wm);
+	wm->osd_timer = wl_event_loop_add_timer(loop, runtime_osd_timer_expire,
+		wm);
+	if (wm->osd_watch == NULL || wm->osd_timer == NULL) {
+		wlr_log(WLR_ERROR, "wet: osd: cannot add the watcher to the loop");
+		if (wm->osd_watch != NULL) {
+			wl_event_source_remove(wm->osd_watch);
+			wm->osd_watch = NULL;
+		}
+		if (wm->osd_timer != NULL) {
+			wl_event_source_remove(wm->osd_timer);
+			wm->osd_timer = NULL;
+		}
+		close(wm->osd_watch_fd);
+		wm->osd_watch_fd = -1;
+	}
+}
+
+void runtime_osd_fini(struct wm *wm) {
+	if (wm->osd_watch != NULL) {
+		wl_event_source_remove(wm->osd_watch);
+		wm->osd_watch = NULL;
+	}
+	if (wm->osd_timer != NULL) {
+		wl_event_source_remove(wm->osd_timer);
+		wm->osd_timer = NULL;
+	}
+	if (wm->osd_watch_fd >= 0) {
+		close(wm->osd_watch_fd);
+		wm->osd_watch_fd = -1;
+	}
+	while (wm->osd_queue_count > 0) {
+		free(wm->osd_queue[--wm->osd_queue_count]);
+	}
+	free(wm->osd_current);
+	wm->osd_current = NULL;
+}
+
 /* The directory is one session's, and `flock` on `wet/lock` is what says so: held
  * for the session's life and released when the process ends. A second session
  * started from inside one — `~/wet` in a terminal, which is how the wayland
@@ -1146,6 +1400,8 @@ static bool runtime_owner_claim(const char *directory) {
 void runtime_start(struct wm *wm) {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
 	char directory[PATH_MAX];
+
+	wm->osd_watch_fd = -1;
 
 	// Without a runtime directory there is nowhere of this session's own to
 	// write: /tmp is shared, and a file another session could write into is not
@@ -1193,6 +1449,16 @@ void runtime_start(struct wm *wm) {
 	}
 	if (rules_runtime_apply(wm, NULL, 0)) {
 		config_stamp_get(wm->rules_path, &wm->rules_stamp);
+	}
+	// The OSD drop directory: created beside the files, cleared of what an
+	// earlier session left, and watched for new drops
+	snprintf(wm->osd_dir, sizeof(wm->osd_dir), "%s/wet/osd", runtime);
+	if (mkdir(wm->osd_dir, 0700) != 0 && errno != EEXIST) {
+		wlr_log(WLR_ERROR, "wet: %s: %s", wm->osd_dir, strerror(errno));
+		wm->osd_dir[0] = '\0';
+	} else {
+		runtime_osd_clear_dir(wm->osd_dir);
+		runtime_osd_watch_start(wm);
 	}
 	runtime_changed(wm);
 	session_write(wm);

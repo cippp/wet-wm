@@ -996,6 +996,17 @@ struct wm {
 	struct config_stamp session_stamp;
 	struct config_stamp rules_stamp;
 	struct wl_event_source *settings_watch;
+	// The OSD drop directory, $XDG_RUNTIME_DIR/wet/osd (src/runtime.c): a
+	// file written there is shown as an OSD and removed when its time is up.
+	// Files found together wait in this queue, oldest first, and are shown
+	// one after another; `osd_current` is the file on screen now
+	char osd_dir[PATH_MAX];
+	int osd_watch_fd;
+	struct wl_event_source *osd_watch;
+	struct wl_event_source *osd_timer;
+	char *osd_queue[16];
+	int osd_queue_count;
+	char *osd_current;
 	// The panel that is waiting for the grace before it is brought back: a
 	// cable that blips is not a screen that is gone (see outputs_revive_soon())
 	struct wl_event_source *revive_timer;
@@ -2601,6 +2612,7 @@ void output_effects_resized(struct wm *wm, struct output *output);
  * config is applied and the outputs are there, so the files describe a session
  * and not a half-built one */
 void runtime_start(struct wm *wm);
+void runtime_osd_fini(struct wm *wm);
 /* A change one of the two files describes: a window, the focus, a workspace, a
  * setting. Writing is cheap and idempotent, so the calls are wherever the change
  * happens rather than in a frame */

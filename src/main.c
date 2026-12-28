@@ -41,6 +41,7 @@ void wm_fini(struct wm *wm) {
 		wl_event_source_remove(wm->settings_watch);
 		wm->settings_watch = NULL;
 	}
+	runtime_osd_fini(wm);
 	if (wm->revive_timer != NULL) {
 		// Same loop, same reason: a panel that is waiting for its grace
 		wl_event_source_remove(wm->revive_timer);
