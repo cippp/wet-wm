@@ -46,6 +46,16 @@ struct wlr_buffer *text_draw_icon(struct fcft_font *font, const char *text,
 		uint32_t fg, uint32_t bg, int pad, int max_width,
 		const struct icon_image *icon, int gap);
 
+/* A card: the title in bold on its first row, the body wrapped under it on the
+ * rows below, and an icon at the left edge, centred on the card. `max_width`
+ * caps the whole buffer (< 0: the content's own width, and the body is only
+ * broken at its newlines); a line that does not fit ends in an ellipsis. The
+ * body may be empty, which is a card with the title alone. NULL when there is
+ * nothing to draw, or when nothing could be allocated */
+struct wlr_buffer *text_draw_card(struct fcft_font *font, const char *title,
+		const char *body, uint32_t fg, uint32_t bg, int pad, int max_width,
+		const struct icon_image *icon, int gap);
+
 /* The same line in a box exactly `width` px wide, the text at its left edge and
  * the rest of the box transparent: a slot whose text changes width does not
  * move what is beside it. The line is cut with an ellipsis like any other when

@@ -175,8 +175,8 @@ static bool icon_without_suffix(const struct icon_theme *theme, const char *name
  * decodes without a theme, or another name. False when none of them is in the
  * theme: the message is drawn without a picture */
 static bool notify_icon(struct wm *wm, const char *app_id, const char *app_icon,
-		struct icon_image *image) {
-	if (wm->config.notify_icon_size <= 0) {
+		int size, struct icon_image *image) {
+	if (size <= 0) {
 		return false;
 	}
 	char err[256] = "";
@@ -196,23 +196,21 @@ static bool notify_icon(struct wm *wm, const char *app_id, const char *app_icon,
 		// `Icon=/usr/share/pixmaps/foo.png` is a path and not a name — the
 		// library decodes it without a theme — and the rest is the theme's
 		// own lookup
-		found = icon_lookup(&theme, name, wm->config.notify_icon_size, image,
+		found = icon_lookup(&theme, name, size, image,
 			err, sizeof(err));
 		if (!found) {
-			found = icon_without_suffix(&theme, name,
-				wm->config.notify_icon_size, image);
+			found = icon_without_suffix(&theme, name, size, image);
 		}
 		if (!found && strcmp(name, app_id) != 0) {
-			found = icon_lookup(&theme, app_id, wm->config.notify_icon_size,
-				image, err, sizeof(err));
+			found = icon_lookup(&theme, app_id, size, image, err,
+				sizeof(err));
 		}
 	}
 	if (!found && app_icon != NULL && app_icon[0] != '\0') {
-		found = icon_lookup(&theme, app_icon, wm->config.notify_icon_size,
-			image, err, sizeof(err));
+		found = icon_lookup(&theme, app_icon, size, image, err,
+			sizeof(err));
 		if (!found) {
-			found = icon_without_suffix(&theme, app_icon,
-				wm->config.notify_icon_size, image);
+			found = icon_without_suffix(&theme, app_icon, size, image);
 		}
 	}
 	icon_theme_fini(&theme);
@@ -223,9 +221,12 @@ static bool notify_icon(struct wm *wm, const char *app_id, const char *app_icon,
  * whole box and the line over it. The colours are the config's, read here rather
  * than at start-up, because the config is loaded after this module is
  * initialized — and a critical message is the critical pair */
+#define NOTIFY_AVATAR_SCALE 2
+
 static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
 		enum notify_urgency urgency, const struct notify_detail *detail,
-		const uint32_t *own_foreground, const uint32_t *own_background) {
+		const uint32_t *own_foreground, const uint32_t *own_background,
+		int max_width) {
 	bool critical = urgency >= NOTIFY_CRITICAL;
 	// The OSD has colours of its own; a toast's are the urgency's
 	uint32_t foreground = own_foreground != NULL ? *own_foreground
@@ -234,21 +235,27 @@ static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
 	uint32_t background = own_background != NULL ? *own_background
 		: critical ? wm->config.notify_critical_color
 			: wm->config.notify_color;
+	// A body makes the plate a card: the summary is the bold title, the body
+	// the rows under it, and the icon is an avatar twice the toast's size
+	bool card = detail != NULL && detail->body != NULL
+		&& detail->body[0] != '\0';
+	int icon_size = wm->config.notify_icon_size > 0
+		? (card ? wm->config.notify_icon_size * NOTIFY_AVATAR_SCALE
+			: wm->config.notify_icon_size) : 0;
 	// The client's own pixels first, if it sent any: a client that hands over a
 	// picture means that picture, and the theme is what a client with no
 	// picture falls back to
 	struct icon_image icon;
 	bool has_icon = false;
 	bool moved = false;
-	if (detail != NULL && detail->image != NULL
-			&& wm->config.notify_icon_size > 0) {
+	if (detail != NULL && detail->image != NULL && icon_size > 0) {
 		icon.pixels = detail->image;
 		icon.width = detail->image_width;
 		icon.height = detail->image_height;
 		has_icon = true;
-	} else {
+	} else if (icon_size > 0) {
 		has_icon = notify_icon(wm, detail != NULL ? detail->app_id : NULL,
-			detail != NULL ? detail->app_icon : NULL, &icon);
+			detail != NULL ? detail->app_icon : NULL, icon_size, &icon);
 		moved = has_icon;
 	}
 	// The toast's own pattern, or the session's one font when the file names
@@ -256,9 +263,17 @@ static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
 	// window it names, and that is a size apart more often than a font apart
 	struct fcft_font *font = text_font(wm->config.notify_font[0] != '\0'
 			? wm->config.notify_font : wm->config.font);
-	struct wlr_buffer *buffer = text_draw_icon(font, text, foreground,
-		background, NOTIFY_PAD, -1, has_icon ? &icon : NULL,
-		NOTIFY_ICON_GAP);
+	struct wlr_buffer *buffer;
+	if (card) {
+		buffer = text_draw_card(font,
+			detail->title != NULL ? detail->title : "", detail->body,
+			foreground, background, NOTIFY_PAD,
+			max_width >= 0 ? max_width : -1,
+			has_icon ? &icon : NULL, NOTIFY_ICON_GAP);
+	} else {
+		buffer = text_draw_icon(font, text, foreground, background,
+			NOTIFY_PAD, -1, has_icon ? &icon : NULL, NOTIFY_ICON_GAP);
+	}
 	if (moved) {
 		icon_image_fini(&icon);
 	}
@@ -550,7 +565,7 @@ void notify_show(struct wm *wm, const char *text,
 	}
 
 	struct wlr_buffer *buffer = notify_draw(wm, text, urgency, detail, NULL,
-		NULL);
+		NULL, (int)(box.width * NOTIFY_MAX_WIDTH));
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the message: %s", text);
 		return;
@@ -651,7 +666,7 @@ void notify_osd(struct wm *wm, const char *text, int value) {
 	}
 	notify_osd_dismiss(wm);
 	struct wlr_buffer *buffer = notify_draw(wm, text, NOTIFY_NORMAL, NULL,
-		&wm->config.osd_text_color, &wm->config.osd_color);
+		&wm->config.osd_text_color, &wm->config.osd_color, -1);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the OSD: %s", text);
 		return;
@@ -851,7 +866,7 @@ void notify_error(struct wm *wm, const char *text) {
 	}
 #ifdef HAVE_FCFT
 	struct wlr_buffer *buffer = notify_draw(wm, text, NOTIFY_CRITICAL, NULL,
-		NULL, NULL);
+		NULL, NULL, -1);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the error: %s", text);
 		return;

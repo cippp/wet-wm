@@ -2130,6 +2130,12 @@ enum notify_urgency {
  * (where the icon comes from) and the sound it asked for. A message of the WM's
  * own has none of it, which is a NULL detail */
 struct notify_detail {
+	// A bus notification's summary and body: when the body is not empty the
+	// plate is a card — the title in bold on its first row, the body wrapped
+	// under it and the icon enlarged at the left. `notify_show()`'s `text` is
+	// still the one line (`summary — body`) for the history and the log
+	const char *title;
+	const char *body;
 	const char *app_id;
 	// The `app_icon` argument: a file the client hands over, or the name it
 	// uses for its icon in the theme. Read after `app_id`, which is the entry

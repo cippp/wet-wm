@@ -28,9 +28,10 @@
 #define NOTIFY_INTERFACE "org.freedesktop.Notifications"
 #define NOTIFY_NAME "org.freedesktop.Notifications"
 
-/* The toast is one line of text (src/notify.c draws a single line), so a summary
- * and a body share it with a dash between them, and a message longer than this
- * is cut: a plate scaled down to nothing is not a message either */
+/* A notification is a title and a body, or one line when the body is empty: the
+ * one line keeps the dash between them for the history and the log, and the card
+ * itself takes the two apart again. A message longer than this is cut: a plate
+ * scaled down to nothing is not a message either */
 #define NOTIFY_TEXT_MAX 512
 
 /* The biggest picture a client may hand over, on a side: an icon on a plate is
@@ -188,8 +189,8 @@ static void notify_bus_image(DBusMessageIter *value, struct notify_detail *detai
 /* GetCapabilities: what this server can do, and nothing it cannot. Actions, a
  * picture and an urgency are there — the plate is clickable, draws the client's
  * icon or the pixels it hands over, and has a critical colour — and mark-up and
- * persistence are not: the plate is one line of plain text and the message goes
- * when its clock says */
+ * persistence are not: the plate draws plain text (a card when there is a body)
+ * and the message goes when its clock says */
 static DBusMessage *notify_bus_capabilities(DBusMessage *call) {
 	DBusMessage *reply = dbus_message_new_method_return(call);
 	if (reply == NULL) {
@@ -239,10 +240,10 @@ static DBusMessage *notify_bus_server_information(DBusMessage *call) {
 	return reply;
 }
 
-/* Notify: the summary and the body on one plate, the id the client gets back,
- * and the timeout it asked for. A timeout of 0 is "never expires" and a negative
- * one is the server's default, which is the config's `notify_timeout` — the same
- * clock the channel's message gets */
+/* Notify: the summary and the body on one plate (a card when there is a body),
+ * the id the client gets back, and the timeout it asked for. A timeout of 0 is
+ * "never expires" and a negative one is the server's default, which is the
+ * config's `notify_timeout` — the same clock the channel's message gets */
 static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	struct wm *wm = bus->wm;
 	DBusMessageIter arguments;
@@ -407,6 +408,8 @@ static void notify_bus_notify(struct notify_bus *bus, DBusMessage *message) {
 	dbus_message_iter_append_basic(&array, DBUS_TYPE_UINT32, &id);
 	notify_bus_send(bus, reply);
 
+	detail.title = summary;
+	detail.body = body;
 	detail.app_id = app_id;
 	detail.app_icon = app_icon;
 	detail.sound_file = sound_file;

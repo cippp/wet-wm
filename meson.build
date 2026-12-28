@@ -470,6 +470,18 @@ if test_client != ''
 			suite: 'gpu',
 			timeout: 120,
 		)
+		# The card a notification with a body is: bold title, body rows, big
+		# avatar (test/notify_card.py)
+		test(
+			'notify_card',
+			python3,
+			args: [
+				files('test/notify_card.py'),
+				wet_exe.full_path(),
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
 		# A config error is not a toast: it stays until clicked and it is on
 		# every output (test/config_error.py)
 		test(
