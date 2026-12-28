@@ -43,7 +43,17 @@ if not found then
 	lines[#lines + 1] = "blur = 2 4"
 end
 
-local temporary = path .. ".script-new"
+-- The pid in the temp name keeps two scripts off the same file. Lua has no
+-- getpid(): `/proc/self/stat` read here belongs to this process and its first
+-- field is the pid.
+local pid = "0"
+local stat = io.open("/proc/self/stat", "r")
+if stat then
+	local line = stat:read("*l")
+	stat:close()
+	pid = (line and line:match("^(%d+)")) or pid
+end
+local temporary = path .. "." .. pid .. ".script-new"
 local out = io.open(temporary, "w")
 if not out then
 	io.stderr:write("toggle-blur: cannot write " .. temporary .. "\n")

@@ -48,8 +48,9 @@ def read(path):
 
 
 def write_atomic(path, text):
-    """A temp file next to the target and a rename, so a half write is not read."""
-    temporary = path + ".script-new"
+    """A temp file next to the target and a rename, so a half write is not read.
+    The pid in its name keeps two scripts off the same temp file."""
+    temporary = "%s.%d.script-new" % (path, os.getpid())
     with open(temporary, "w") as file:
         file.write(text)
     os.chmod(temporary, 0o600)

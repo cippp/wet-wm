@@ -24,9 +24,10 @@
  * bringing it back after a restart is a different feature (session restore) with
  * a switch of its own.
  *
- * Written atomically — a `.new` file and a `rename` — because a reader that
- * opens one while it is being written (a bar, a script, `watch cat`) must not see
- * half of it. A change is written when it happens and not once per frame: the
+ * Written atomically — a `<file>.<pid>.new` file and a `rename` — because a
+ * reader that opens one while it is being written (a bar, a script, `watch
+ * cat`) must not see half of it, and the pid in the temp name keeps two
+ * writers (the compositor and a script) off the same file. A change is written when it happens and not once per frame: the
  * calls are in the few places something changes (a window maps, the focus moves,
  * a workspace is switched, a setting is applied), so a frame that draws the same
  * state writes nothing.
@@ -133,15 +134,17 @@ static void text_add_clean(struct text *text, const char *value, bool token) {
  * line. A failure is logged once and not retried here — the next change writes
  * the whole thing again. */
 static void file_write(const char *path, const struct text *text) {
-	// Sized to the path, so the `.new` name cannot be cut and the compiler has
-	// nothing to warn about
-	size_t size = strlen(path) + sizeof(".new");
+	// Sized to the path and the pid, so the name cannot be cut and the compiler
+	// has nothing to warn about: `.`, at most ten digits, `.new` and the NUL
+	size_t size = strlen(path) + 16;
 	char *temporary = malloc(size);
 	if (temporary == NULL) {
 		wlr_log(WLR_ERROR, "wet: %s: out of memory", path);
 		return;
 	}
-	snprintf(temporary, size, "%s.new", path);
+	// The pid in the name: a script writing the same file at the same time
+	// opens its own temp and not this one, so the two writes cannot mix
+	snprintf(temporary, size, "%s.%d.new", path, (int)getpid());
 	if (text->failed) {
 		wlr_log(WLR_ERROR, "wet: %s: out of memory, not written", path);
 		return;
@@ -1404,6 +1407,40 @@ void runtime_osd_fini(struct wm *wm) {
  * keep the files away from the session that could have had them. */
 static int owner_fd = -1;
 
+/* A temp file a crashed writer left in `wet/`: `<file>.<pid>.new` from this
+ * compositor or `<file>.<pid>.script-new` from a script. Removed at startup,
+ * when the directory is this session's and nobody is writing to it */
+static void runtime_temp_clean(const char *directory) {
+	DIR *dir = opendir(directory);
+	if (dir == NULL) {
+		return;
+	}
+	static const char *suffixes[] = { ".new", ".script-new" };
+	struct dirent *entry;
+	while ((entry = readdir(dir)) != NULL) {
+		size_t len = strlen(entry->d_name);
+		bool stale = false;
+		for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]);
+				i++) {
+			size_t suffix = strlen(suffixes[i]);
+			if (len > suffix && strcmp(entry->d_name + len - suffix,
+					suffixes[i]) == 0) {
+				stale = true;
+				break;
+			}
+		}
+		if (!stale) {
+			continue;
+		}
+		char path[PATH_MAX];
+		if (snprintf(path, sizeof(path), "%s/%s", directory,
+				entry->d_name) < (int)sizeof(path)) {
+			unlink(path);
+		}
+	}
+	closedir(dir);
+}
+
 static bool runtime_owner_claim(const char *directory) {
 	char path[PATH_MAX];
 
@@ -1446,6 +1483,7 @@ void runtime_start(struct wm *wm) {
 			directory);
 		return;
 	}
+	runtime_temp_clean(directory);
 	// Only now: an empty path is what says there is no file to write, so a
 	// directory that could not be made does not leave a path that half works
 	runtime_state_path(wm->state_path, sizeof(wm->state_path));
