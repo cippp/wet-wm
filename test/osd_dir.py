@@ -9,6 +9,8 @@ the plate is there without `wet --tick` and without waiting for a tick:
   (IN_MOVED_TO) both show the plate;
 * `volume` with `70` draws `volume 70%` with a 70% bar; a `.txt` file shows its
   text and no bar;
+* a value above 100 (a PipeWire boost) is accepted up to 150 with a full bar,
+  and past 150 it is ignored and removed like any other bad drop;
 * the file stays while its OSD is on screen and is gone after `osd_timeout`;
 * writing the file that is on screen again updates its plate at once and
   restarts its clock, instead of queueing behind itself;
@@ -22,7 +24,8 @@ Mutations caught: no IN_MOVED_TO (an atomic save never shows); no IN_CLOSE_WRITE
 a single slot without the queue (the second file is lost or both get removed at
 the first timeout); a rewrite of the visible file queued instead of updating the
 plate (the old value stays up); the runtime clock not restarted on that update
-(the file is unlinked early, while its plate is still up).
+(the file is unlinked early, while its plate is still up); the value limit back
+at 100 (a 130 file is ignored: the OSD draws nothing).
 """
 
 import os
@@ -115,9 +118,11 @@ def check_bar(compositor, background, value, what):
     drawn_bar = bar(drawn)
     expect(drawn_bar is not None, what + ": the OSD has no bar")
     inner = drawn["width"] - 2 * PAD
-    expect(abs(drawn_bar["width"] - inner * value / 100) <= 3,
+    # Above 100 the bar is full (the text carries the number)
+    share = min(value, 100)
+    expect(abs(drawn_bar["width"] - inner * share / 100) <= 3,
            "%s: the bar is %d px of %d inner px, not %d%%"
-           % (what, drawn_bar["width"], inner, value))
+           % (what, drawn_bar["width"], inner, share))
     return drawn
 
 
@@ -192,6 +197,21 @@ def main():
                "the refreshed file is still there after its new osd_timeout")
         expect(plate(compositor, background) is None,
                "the refreshed OSD is still there after its new osd_timeout")
+
+        # 2c. A value above 100 (a PipeWire boost): accepted up to 150 with a
+        # full bar; past 150 it is ignored and removed
+        drop_atomic(osd_dir, runtime, "volume", "130\n")
+        check_bar(compositor, background, 130, "volume 130 (over 100)")
+        path = os.path.join(osd_dir, "volume")
+        time.sleep(WAIT)
+        expect(not os.path.exists(path),
+               "the 130 file is still there after its OSD ended")
+        drop_atomic(osd_dir, runtime, "volume", "160\n")
+        time.sleep(0.25)
+        expect(plate(compositor, background) is None,
+               "volume 160 drew an OSD, past the 150 limit")
+        expect(not os.path.exists(os.path.join(osd_dir, "volume")),
+               "volume 160 was not removed")
 
         # 3. Two files at once: shown one after the other, neither lost
         drop_atomic(osd_dir, runtime, "volume", "30\n")

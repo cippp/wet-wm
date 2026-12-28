@@ -11,13 +11,17 @@ badge stays dim), no bus, no sound. What the scenario measures:
 * the bar is 45% of the plate's inner width for `osd volume 45`, and 90% for
   `osd volume 90` — a second command replaces the plate (the plate's width is
   the new message's, not the old one's) and restarts its clock;
+* a value above 100 (a PipeWire boost) is accepted up to 150: the bar is full
+  and does not spill past the plate; 151 is refused;
 * after `osd_timeout` the plate is gone with nothing pressed;
 * `osd_timeout = 0` is the effect off: the command answers and draws nothing.
 
 Mutations caught: no timer on the OSD (the plate is still there after
 `osd_timeout`); the bar width not computed from the value (45 and 90 draw the
 same bar); the OSD recorded in the history (the badge lights); the old plate
-left on screen (the plate's box keeps the first message's width).
+left on screen (the plate's box keeps the first message's width); the bar not
+clamped above 100 (130 spills past the plate and its box grows); the limit back
+at 100 (130 is refused).
 
 Skipped when the build has no fcft: without a font there is nothing to draw.
 """
@@ -182,6 +186,36 @@ def main():
         # Not a notification: the history badge stays dim
         expect(is_dim(pixel(second["image"], *badge)),
                "the OSD left a history entry: the badge is lit")
+
+        # Above 100 (a PipeWire boost): accepted up to 150, the bar is full and
+        # its box is the 100 one's (same fixed message, so the same plate); 151
+        # is refused. Above the limit the bar would spill past the plate
+        compositor.ok("osd volume 100 a fixed message")
+        full = plate(compositor, background)
+        expect(full is not None, "osd volume 100 drew nothing")
+        full_bar = bar(full)
+        expect(full_bar is not None, "the OSD for 100 has no bar")
+        compositor.ok("osd volume 130 a fixed message")
+        boost = plate(compositor, background)
+        expect(boost is not None, "osd volume 130 drew nothing")
+        boost_bar = bar(boost)
+        expect(boost_bar is not None, "the OSD for 130 has no bar")
+        inner3 = boost["width"] - 2 * PAD
+        expect(boost_bar["width"] == inner3,
+               "the bar for 130 is %d px of %d inner px, not full"
+               % (boost_bar["width"], inner3))
+        expect(boost["width"] == full["width"]
+               and boost_bar["width"] == full_bar["width"],
+               "the bar for 130 spilled past the plate: width %d then %d, bar "
+               "%d then %d"
+               % (full["width"], boost["width"], full_bar["width"],
+                  boost_bar["width"]))
+        try:
+            compositor.ok("osd volume 151")
+        except fx.ScenarioError:
+            pass
+        else:
+            raise fx.ScenarioError("osd volume 151 was accepted, past 150")
 
         # Its own clock: the plate goes by itself
         time.sleep(TIMEOUT_MS / 1000 + 0.4)

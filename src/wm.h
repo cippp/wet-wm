@@ -2150,9 +2150,10 @@ void notify_show(struct wm *wm, const char *text, enum notify_urgency urgency,
 		const struct notify_detail *detail);
 /* The OSD: a value plate of the WM's own (volume, brightness) at the top of the
  * output the pointer is on, for `osd_timeout` ms, with a bar under the text for
- * `value` 0..100. It is not a notification — no history entry, no bus, no sound
- * — and `osd_timeout = 0` draws nothing. A second call replaces the plate and
- * restarts its clock */
+ * `value` 0..OSD_VALUE_MAX. It is not a notification — no history entry, no bus,
+ * no sound — and `osd_timeout = 0` draws nothing. A second call replaces the
+ * plate and restarts its clock */
+#define OSD_VALUE_MAX 150
 void notify_osd(struct wm *wm, const char *text, int value);
 /* An error of the WM's own (a config line that does not parse): a plate like
  * the toast but with no clock — it stays until a click on it or a message that

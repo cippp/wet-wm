@@ -226,8 +226,9 @@ notify_timeout = 4000
 # The same OSD also has a drop directory, `$XDG_RUNTIME_DIR/wet/osd` (created
 # 0700 at startup and watched with inotify, no `wet --tick`): a file written
 # there is shown as an OSD and removed when its `osd_timeout` is up. The name is
-# the OSD and the content is the value 0..100 (`printf 70 > .../osd/volume`
-# shows `volume 70%` with a 70% bar); a `.txt` file shows its text with no bar
+# the OSD and the content is the value 0..150 (`printf 70 > .../osd/volume`
+# shows `volume 70%` with a 70% bar; 150 is a PipeWire boost and the bar is full
+# above 100, the text carries the number); a `.txt` file shows its text with no bar
 # (`hello.txt` with `hello` shows `hello`). Files dropped together are shown
 # one after another; a plain `>` and an atomic save both count; anything that
 # is not a value or `.txt`, a symlink or an oversized file is ignored and

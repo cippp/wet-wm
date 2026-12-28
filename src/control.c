@@ -1776,23 +1776,27 @@ void cmd_notify(struct control *control, int argc, char **argv, void *data) {
 /* osd <name> <value> [text...]
  *
  * The WM's OSD: a value plate for `osd_timeout` ms, with a bar under the text
- * for `value` (0..100). `name` says what the value is (`volume`); the message is
- * the rest of the line, or `<name> <value>%` when the line stops at the value.
- * Not a notification: no history entry, no bus, no sound. A second command
- * replaces the plate and restarts the clock.
+ * for `value` (0..OSD_VALUE_MAX, 150 for a PipeWire boost). `name` says what
+ * the value is (`volume`); the message is the rest of the line, or
+ * `<name> <value>%` when the line stops at the value. Not a notification: no
+ * history entry, no bus, no sound. A second command replaces the plate and
+ * restarts the clock.
  */
 void cmd_osd(struct control *control, int argc, char **argv, void *data) {
 	struct wm *wm = data;
 
 	if (argc < 3) {
 		control_reply_err(control, argv[0],
-			"usage: %s <name> <value 0..100> [text...]", argv[0]);
+			"usage: %s <name> <value 0..%d> [text...]", argv[0],
+			OSD_VALUE_MAX);
 		return;
 	}
 	char *end = NULL;
 	long value = strtol(argv[2], &end, 10);
-	if (end == argv[2] || *end != '\0' || value < 0 || value > 100) {
-		control_reply_err(control, argv[0], "value must be 0..100");
+	if (end == argv[2] || *end != '\0' || value < 0
+			|| value > OSD_VALUE_MAX) {
+		control_reply_err(control, argv[0], "value must be 0..%d",
+			OSD_VALUE_MAX);
 		return;
 	}
 	char text[256] = "";

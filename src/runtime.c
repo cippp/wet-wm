@@ -1122,7 +1122,8 @@ static void settings_watch_start(struct wm *wm) {
  * watched with inotify in the Wayland loop, not the one-second tick: the file's
  * `IN_CLOSE_WRITE` (a plain `>`) or `IN_MOVED_TO` (an editor's atomic save) is
  * the moment it appears. The name is the OSD: `volume` with `70` shows
- * `volume 70%` and a 70% bar; a `.txt` file shows its text with no bar. Files
+ * `volume 70%` and a 70% bar, and `130` shows `volume 130%` with a full bar;
+ * a `.txt` file shows its text with no bar. Files
  * that are symlinks, not regular, empty, too large or do not parse are ignored
  * with a line in the log and removed, so a bad drop cannot stick around */
 #define OSD_FILE_MAX 4096
@@ -1180,7 +1181,7 @@ static bool osd_file_read(const char *path, char *text, size_t textlen,
 		end++;
 	}
 	if (end == start || (end != NULL && *end != '\0') || parsed < 0
-			|| parsed > 100) {
+			|| parsed > OSD_VALUE_MAX) {
 		return false;
 	}
 	snprintf(text, textlen, "%s %ld%%", base, parsed);

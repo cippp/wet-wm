@@ -635,8 +635,8 @@ void notify_osd(struct wm *wm, const char *text, int value) {
 	if (value < 0) {
 		value = 0;
 	}
-	if (value > 100) {
-		value = 100;
+	if (value > OSD_VALUE_MAX) {
+		value = OSD_VALUE_MAX;
 	}
 	// `osd_timeout = 0` is the effect off, and a build without a font has
 	// nothing to draw: the caller's log line is all there is
@@ -685,12 +685,17 @@ void notify_osd(struct wm *wm, const char *text, int value) {
 
 	// The bar is the plate's inner width: `value` of 100 fills it, and the
 	// fill is the message colour on the plate the toast uses. The message's
-	// own box is also its bottom padding, so the bar sits in that padding
+	// own box is also its bottom padding, so the bar sits in that padding.
+	// Above 100 (a PipeWire boost up to OSD_VALUE_MAX) the bar stays full and
+	// the text carries the number
 	int inner = placed.width - 2 * NOTIFY_PAD;
 	if (inner < 0) {
 		inner = 0;
 	}
 	int bar_width = inner * value / 100;
+	if (bar_width > inner) {
+		bar_width = inner;
+	}
 	float color[4];
 	color_rgba(wm->config.osd_bar_color, color);
 	wm->notify.osd.bar = wlr_scene_rect_create(tree, bar_width,
