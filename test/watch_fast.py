@@ -116,7 +116,7 @@ def main():
         wait_for(lambda: "settings applied from" in log_tail()[before:],
                  "settings applied")
         wait_for(lambda: "out_gaps = 12" in read(settings_path),
-                 "settings written back with out_gaps = 12")
+                 "settings has out_gaps = 12")
 
         # 3. rules appended with a plain `>>`: IN_CLOSE_WRITE
         before = len(log_tail())

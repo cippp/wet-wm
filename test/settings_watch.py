@@ -12,10 +12,11 @@ What that has to be right about, each read in pixels:
 * an edit to the settings file applies: the compositor is the second reader of a
   file it writes, and the tick that applies it is the same one that used to read
   the config file;
-* after applying it, the compositor writes the file again — it is the dump of
-  what is in effect — and that write is not read back as another edit: a loop of
-  applies would rewrite the file every second, so a file that keeps its stamp
-  through two ticks is what says there is none;
+* after applying it, the file stays the dump of what is in effect — the
+  compositor rewrites it when its bytes differ — and the compositor's own write
+  is not read back as another edit: a loop of applies would rewrite the file
+  every second, so a file that keeps its stamp through two ticks is what says
+  there is none;
 * `reload` still means the config file, and it wins: the runtime file is where a
   session is changed, the file is where it starts from, and a key that is pressed
   is a person asking for the second one;

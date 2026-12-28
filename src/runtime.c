@@ -385,6 +385,48 @@ static void settings_effective(struct wm *wm, struct config *effective) {
 	}
 }
 
+/* Whether the file already has exactly these bytes: a rewrite of the same text
+ * is a rename with a new mtime under a reader. */
+static bool text_same_file(const char *path, const struct text *text) {
+	if (text->failed) {
+		return false;
+	}
+	const char *data = text->data != NULL ? text->data : "";
+	size_t length = text->length;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) {
+		return false;
+	}
+	char buffer[4096];
+	size_t offset = 0;
+	bool same = true;
+	ssize_t n;
+	while ((n = read(fd, buffer, sizeof(buffer))) > 0) {
+		if (offset > length || (size_t)n > length - offset
+				|| memcmp(data + offset, buffer, (size_t)n) != 0) {
+			same = false;
+			break;
+		}
+		offset += (size_t)n;
+	}
+	if (n < 0) {
+		same = false;
+	}
+	close(fd);
+	return same && offset == length;
+}
+
+/* Whether the file on disk still has the content the compositor last read or
+ * wrote. If it does not, an edit is waiting for the watcher, and a write here
+ * would put what was in effect a moment ago over it — the edit is gone without
+ * a line in the log. */
+static bool file_unchanged(const char *path, const struct config_stamp *stamp) {
+	struct config_stamp now;
+
+	config_stamp_get(path, &now);
+	return config_stamp_same(&now, stamp);
+}
+
 static void settings_write(struct wm *wm) {
 	struct config_location location = {0};
 	struct config effective;
@@ -419,43 +461,17 @@ static void settings_write(struct wm *wm) {
 	text_add(&text, "%s", dump);
 	free(dump);
 
-	file_write(wm->settings_path, &text);
-	// The bytes this write put there, not whatever a `stat` says after it: an
-	// edit between the rename and the stamp is still the person's edit
-	config_stamp_set(&wm->settings_stamp, text.data, text.length);
+	// The bytes the file should have are already there: no rename, no new
+	// mtime. Otherwise an edit that landed while this state was being built
+	// stays for the watcher instead of being overwritten by the older dump
+	if (!text_same_file(wm->settings_path, &text)
+			&& file_unchanged(wm->settings_path, &wm->settings_stamp)) {
+		file_write(wm->settings_path, &text);
+		// The bytes this write put there, not whatever a `stat` says after it:
+		// an edit between the rename and the stamp is still the person's edit
+		config_stamp_set(&wm->settings_stamp, text.data, text.length);
+	}
 	free(text.data);
-}
-
-/* Whether the file already has exactly these bytes: `session` is rewritten
- * after an arrangement, and a focus or a workspace switch that left it the same
- * must not change its mtime under a reader. */
-static bool text_same_file(const char *path, const struct text *text) {
-	if (text->failed) {
-		return false;
-	}
-	const char *data = text->data != NULL ? text->data : "";
-	size_t length = text->length;
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0) {
-		return false;
-	}
-	char buffer[4096];
-	size_t offset = 0;
-	bool same = true;
-	ssize_t n;
-	while ((n = read(fd, buffer, sizeof(buffer))) > 0) {
-		if (offset > length || (size_t)n > length - offset
-				|| memcmp(data + offset, buffer, (size_t)n) != 0) {
-			same = false;
-			break;
-		}
-		offset += (size_t)n;
-	}
-	if (n < 0) {
-		same = false;
-	}
-	close(fd);
-	return same && offset == length;
 }
 
 /* The session as it stands: the workspaces' layout, mfact and nmaster, and
@@ -493,10 +509,11 @@ static void session_write(struct wm *wm) {
 		text_add(&text, " layout %s\n",
 			client->floating ? "float" : "tile");
 	}
-	if (!text_same_file(wm->session_path, &text)) {
+	if (!text_same_file(wm->session_path, &text)
+			&& file_unchanged(wm->session_path, &wm->session_stamp)) {
 		file_write(wm->session_path, &text);
+		config_stamp_set(&wm->session_stamp, text.data, text.length);
 	}
-	config_stamp_set(&wm->session_stamp, text.data, text.length);
 	free(text.data);
 }
 
