@@ -234,6 +234,28 @@ notify_timeout = 4000
 # removed.
 osd_timeout = 1500
 
+# Where the OSD sits on the output under the pointer, and how far from the
+# edges it touches: the middle of the top edge and 24 px are what it always was.
+# `top-center`, `top-left`, `top-right`, `bottom-left`, `bottom-center`,
+# `bottom-right`.
+osd_position = top-center
+osd_margin = 24
+
+# The OSD's corners, in pixels: -1 (the default) is the windows' `corner_radii`,
+# 0 is square corners, and a positive number is the OSD's own radius.
+osd_radius = -1
+
+# The OSD's own plate, letters and bar: the plate is the toast's dark colour
+# and the letters are light. `#RRGGBB`, or `#RRGGBBAA` with the alpha last.
+osd_color = #1d2021
+osd_text_color = #ebdbb2
+
+# The bar under the OSD's text is a gradient from its first colour to its end
+# colour, left to right. The same colour in both is the solid bar it always
+# was; the defaults are the text colour in both stops.
+osd_bar_color = #ebdbb2
+osd_bar_end_color = #ebdbb2
+
 # The plate that message is drawn on, and its letters: `#RRGGBB`, or
 # `#RRGGBBAA` with the alpha last (a translucent plate). The dark plate and the
 # light letters are what every toast looks like, so these are the defaults.

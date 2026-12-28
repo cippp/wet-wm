@@ -196,6 +196,14 @@ static void test_every_key(void) {
 		"cursor_theme = Bibata-Modern-Classic\n"
 		"cursor_size = 32\n"
 		"notify_timeout = 2500\n"
+		"osd_timeout = 1700\n"
+		"osd_position = bottom-right\n"
+		"osd_margin = 18\n"
+		"osd_radius = 12\n"
+		"osd_color = #112233\n"
+		"osd_text_color = #445566\n"
+		"osd_bar_color = #778899\n"
+		"osd_bar_end_color = #aabbcc\n"
 		"notify_color = #101010\n"
 		"notify_text_color = #f0f0f0\n"
 		/* A translucent plate: the alpha is the last two digits */
@@ -277,6 +285,14 @@ static void test_every_key(void) {
 	CHECK("smart_border off", !config.smart_border);
 	CHECK("blur", config.blur_passes == 3 && config.blur_radius == 5);
 	CHECK("shadow", config.shadow_sigma > 8.9f && config.shadow_sigma < 9.1f);
+	CHECK("osd_timeout", config.osd_timeout == 1700);
+	CHECK("osd_position", config.osd_position == OSD_POSITION_BOTTOM_RIGHT);
+	CHECK("osd_margin", config.osd_margin == 18);
+	CHECK("osd_radius", config.osd_radius == 12);
+	CHECK("osd_color", config.osd_color == 0xff112233);
+	CHECK("osd_text_color", config.osd_text_color == 0xff445566);
+	CHECK("osd_bar_color", config.osd_bar_color == 0xff778899);
+	CHECK("osd_bar_end_color", config.osd_bar_end_color == 0xffaabbcc);
 	CHECK("blur_cache", config.blur_cache);
 	CHECK("blur_style", config.blur_style == BLUR_STYLE_MACOS);
 	CHECK("gradient", config.gradient

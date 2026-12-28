@@ -224,12 +224,16 @@ static bool notify_icon(struct wm *wm, const char *app_id, const char *app_icon,
  * than at start-up, because the config is loaded after this module is
  * initialized — and a critical message is the critical pair */
 static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
-		enum notify_urgency urgency, const struct notify_detail *detail) {
+		enum notify_urgency urgency, const struct notify_detail *detail,
+		const uint32_t *own_foreground, const uint32_t *own_background) {
 	bool critical = urgency >= NOTIFY_CRITICAL;
-	uint32_t foreground = critical ? wm->config.notify_critical_text_color
-		: wm->config.notify_text_color;
-	uint32_t background = critical ? wm->config.notify_critical_color
-		: wm->config.notify_color;
+	// The OSD has colours of its own; a toast's are the urgency's
+	uint32_t foreground = own_foreground != NULL ? *own_foreground
+		: critical ? wm->config.notify_critical_text_color
+			: wm->config.notify_text_color;
+	uint32_t background = own_background != NULL ? *own_background
+		: critical ? wm->config.notify_critical_color
+			: wm->config.notify_color;
 	// The client's own pixels first, if it sent any: a client that hands over a
 	// picture means that picture, and the theme is what a client with no
 	// picture falls back to
@@ -360,6 +364,41 @@ static void notify_place_buffer(struct wlr_scene_buffer *scene_buffer,
 	notify_place_size(scene_buffer, width, height, box, top_offset, placed);
 }
 
+/* The OSD at its configured position on the pointer's output: its horizontal
+ * edge (left, centre or right), its vertical one (top, where the stack offset
+ * applies, or bottom) and `osd_margin` from the edges it touches */
+static void notify_place_osd(struct wlr_scene_buffer *scene_buffer,
+		int width, int height, const struct wlr_box *box, int margin,
+		enum osd_position position, int top_offset, struct wlr_box *placed) {
+	int max = (int)(box->width * NOTIFY_MAX_WIDTH);
+	if (width > max && max > 0) {
+		height = height * max / width;
+		wlr_scene_buffer_set_dest_size(scene_buffer, max, height);
+		width = max;
+	}
+	bool bottom = position == OSD_POSITION_BOTTOM_LEFT
+		|| position == OSD_POSITION_BOTTOM_CENTER
+		|| position == OSD_POSITION_BOTTOM_RIGHT;
+	int x;
+	if (position == OSD_POSITION_TOP_LEFT
+			|| position == OSD_POSITION_BOTTOM_LEFT) {
+		x = box->x + margin;
+	} else if (position == OSD_POSITION_TOP_RIGHT
+			|| position == OSD_POSITION_BOTTOM_RIGHT) {
+		x = box->x + box->width - margin - width;
+	} else {
+		x = box->x + (box->width - width) / 2;
+	}
+	if (x < box->x) {
+		x = box->x;
+	}
+	int y = bottom ? box->y + box->height - margin - height
+		: box->y + margin + top_offset;
+	wlr_scene_node_set_position(&scene_buffer->node, x, y);
+	*placed = (struct wlr_box){ .x = x, .y = y, .width = width,
+		.height = height };
+}
+
 /* The toast and the OSD are one column at the top of the pointer's screen, in
  * the order they appeared: the older at the top, the newer below it with
  * NOTIFY_STACK_GAP between them. Called whenever one appears or leaves, so the
@@ -380,18 +419,28 @@ static void notify_stack_place(struct wm *wm) {
 	if (!notify_box(wm, &screen)) {
 		return;
 	}
-	bool toast_first = toast && (!osd || wm->notify.seq <= wm->notify.osd.seq);
+	enum osd_position position = wm->config.osd_position;
+	bool osd_bottom = position == OSD_POSITION_BOTTOM_LEFT
+		|| position == OSD_POSITION_BOTTOM_CENTER
+		|| position == OSD_POSITION_BOTTOM_RIGHT;
+	// A bottom OSD is out of the toast's way and does not stack with it; a
+	// top one takes its row in the column in the order it appeared
+	bool toast_first = toast && (!osd || osd_bottom
+		|| wm->notify.seq <= wm->notify.osd.seq);
 	int top_offset = 0;
 	if (toast_first) {
 		notify_place_buffer(wm->notify.scene_buffer, wm->notify.width,
 			wm->notify.height, &screen, top_offset, &wm->notify.box);
 		wm->notify.has_box = true;
-		top_offset = wm->notify.box.height + NOTIFY_STACK_GAP;
+		if (osd && !osd_bottom) {
+			top_offset = wm->notify.box.height + NOTIFY_STACK_GAP;
+		}
 	}
 	if (osd) {
-		notify_place_buffer(wm->notify.osd.scene_buffer,
+		notify_place_osd(wm->notify.osd.scene_buffer,
 			wm->notify.osd.width, wm->notify.osd.height, &screen,
-			top_offset, &wm->notify.osd.box);
+			wm->config.osd_margin, position,
+			osd_bottom ? 0 : top_offset, &wm->notify.osd.box);
 		wm->notify.osd.has_box = true;
 		// The bar is a node of the same tree, not part of the buffer: it
 		// moves with the plate when the stack puts the OSD in a new row
@@ -401,7 +450,7 @@ static void notify_stack_place(struct wm *wm) {
 				wm->notify.osd.box.y + wm->notify.osd.box.height
 					- OSD_BAR_MARGIN - OSD_BAR_HEIGHT);
 		}
-		if (!toast_first) {
+		if (!toast_first && !osd_bottom) {
 			top_offset = wm->notify.osd.box.height + NOTIFY_STACK_GAP;
 		}
 	}
@@ -500,7 +549,8 @@ void notify_show(struct wm *wm, const char *text,
 		return;
 	}
 
-	struct wlr_buffer *buffer = notify_draw(wm, text, urgency, detail);
+	struct wlr_buffer *buffer = notify_draw(wm, text, urgency, detail, NULL,
+		NULL);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the message: %s", text);
 		return;
@@ -600,7 +650,8 @@ void notify_osd(struct wm *wm, const char *text, int value) {
 		return;
 	}
 	notify_osd_dismiss(wm);
-	struct wlr_buffer *buffer = notify_draw(wm, text, NOTIFY_NORMAL, NULL);
+	struct wlr_buffer *buffer = notify_draw(wm, text, NOTIFY_NORMAL, NULL,
+		&wm->config.osd_text_color, &wm->config.osd_color);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the OSD: %s", text);
 		return;
@@ -616,8 +667,11 @@ void notify_osd(struct wm *wm, const char *text, int value) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the OSD: %s", text);
 		return;
 	}
-	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
-		wlr_scene_buffer_set_corner_radii(scene_buffer, wm->corner_radii);
+	// The OSD's own radius, or the windows' when none was set
+	struct fx_corner_radii osd_radii = wm->config.osd_radius < 0
+		? wm->corner_radii : corner_radii_all(wm->config.osd_radius);
+	if (!fx_corner_radii_is_empty(&osd_radii)) {
+		wlr_scene_buffer_set_corner_radii(scene_buffer, osd_radii);
 	}
 	wm->notify.osd.tree = tree;
 	wm->notify.osd.scene_buffer = scene_buffer;
@@ -638,10 +692,26 @@ void notify_osd(struct wm *wm, const char *text, int value) {
 	}
 	int bar_width = inner * value / 100;
 	float color[4];
-	color_rgba(wm->config.notify_text_color, color);
+	color_rgba(wm->config.osd_bar_color, color);
 	wm->notify.osd.bar = wlr_scene_rect_create(tree, bar_width,
 		OSD_BAR_HEIGHT, color);
 	if (wm->notify.osd.bar != NULL) {
+		// A gradient from the bar's colour to its end colour: with the same
+		// colour in both stops it is the solid bar the OSD always had
+		float stops[8];
+		color_rgba(wm->config.osd_bar_color, &stops[0]);
+		color_rgba(wm->config.osd_bar_end_color, &stops[4]);
+		struct fx_gradient gradient = {
+			.kind = FX_GRADIENT_LINEAR,
+			.angle = 90,
+			.range = { .x = 0, .y = 0, .width = bar_width,
+				.height = OSD_BAR_HEIGHT },
+			.origin = { 0.5f, 0.5f },
+			.blend = true,
+			.colors_size = 2,
+			.colors = stops,
+		};
+		wlr_scene_rect_set_gradient(wm->notify.osd.bar, &gradient);
 		wlr_scene_node_set_position(&wm->notify.osd.bar->node,
 			placed.x + NOTIFY_PAD,
 			placed.y + placed.height - OSD_BAR_MARGIN - OSD_BAR_HEIGHT);
@@ -775,7 +845,8 @@ void notify_error(struct wm *wm, const char *text) {
 		return;
 	}
 #ifdef HAVE_FCFT
-	struct wlr_buffer *buffer = notify_draw(wm, text, NOTIFY_CRITICAL, NULL);
+	struct wlr_buffer *buffer = notify_draw(wm, text, NOTIFY_CRITICAL, NULL,
+		NULL, NULL);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the error: %s", text);
 		return;

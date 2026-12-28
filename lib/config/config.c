@@ -78,6 +78,8 @@ enum key_type {
 	KEY_NEW_WINDOW,
 	// `cascade`, `cursor`, `center` or `automatic`: where a floating window goes
 	KEY_PLACEMENT,
+	// `top-center`, `bottom-right`, ...: where the OSD plate sits
+	KEY_OSD_POSITION,
 	// `default`, `cloth`, ...: a named set of warp springs, which also writes
 	// the three numeric warp fields
 	KEY_WARP_PRESET,
@@ -199,6 +201,30 @@ static const struct key keys[] = {
 	// notification, so it does not take the toast's time. 0 is off
 	{ "osd_timeout", KEY_INT, offsetof(struct config, osd_timeout), 0, 0,
 			60000, 1500, 0, "osd_timeout = <ms 0..60000>", false, true },
+	// Where the OSD sits on the pointer's output and how far from its edges:
+	// the middle of the top edge and 24 px are what it always was
+	{ "osd_position", KEY_OSD_POSITION, offsetof(struct config, osd_position), 0,
+			0, 0, OSD_POSITION_TOP_CENTER, 0,
+			"osd_position = <top-center|top-left|top-right|bottom-left|"
+			"bottom-center|bottom-right>", false, true },
+	{ "osd_margin", KEY_INT, offsetof(struct config, osd_margin), 0, 0, 256, 24, 0,
+			"osd_margin = <px 0..256>", false, true },
+	// The OSD's corners: -1 is the windows' `corner_radii` (what it always
+	// used), 0 is square and a positive number is the OSD's own radius
+	{ "osd_radius", KEY_INT, offsetof(struct config, osd_radius), 0, -1, 200, -1,
+			0, "osd_radius = <px -1..200, -1 = corner_radii>", false, true },
+	// The OSD's own plate, letters and bar stops: the bar is a gradient from
+	// `osd_bar_color` to `osd_bar_end_color`, and the same colour for both is
+	// the solid bar it always was
+	{ "osd_color", KEY_COLOR, offsetof(struct config, osd_color), 0, 0, 0,
+			0xff1d2021, 0, "osd_color = <#RRGGBB[AA]>", false, true },
+	{ "osd_text_color", KEY_COLOR, offsetof(struct config, osd_text_color), 0, 0,
+			0, 0xffebdbb2, 0, "osd_text_color = <#RRGGBB[AA]>", false, true },
+	{ "osd_bar_color", KEY_COLOR, offsetof(struct config, osd_bar_color), 0, 0, 0,
+			0xffebdbb2, 0, "osd_bar_color = <#RRGGBB[AA]>", false, true },
+	{ "osd_bar_end_color", KEY_COLOR, offsetof(struct config, osd_bar_end_color),
+			0, 0, 0, 0xffebdbb2, 0,
+			"osd_bar_end_color = <#RRGGBB[AA]>", false, true },
 	// The idle inhibitor the bar's dot and `inhibit_idle` put on: a screen that
 	// stays awake is one somebody may forget, so it goes out on its own unless
 	// the file says it may stay. 0 is a switch that stays where it was put
@@ -798,6 +824,10 @@ void config_defaults(struct config *config) {
 			*(enum placement *)(base + key->offset) =
 				(enum placement)key->def_a;
 			break;
+		case KEY_OSD_POSITION:
+			*(enum osd_position *)(base + key->offset) =
+				(enum osd_position)key->def_a;
+			break;
 		case KEY_WARP_PRESET:
 			*(enum warp_preset *)(base + key->offset) =
 				(enum warp_preset)key->def_a;
@@ -1202,6 +1232,15 @@ static const char *const placement_names[] = {
 	[PLACEMENT_AUTOMATIC] = "automatic",
 };
 
+static const char *const osd_position_names[] = {
+	[OSD_POSITION_TOP_CENTER] = "top-center",
+	[OSD_POSITION_TOP_LEFT] = "top-left",
+	[OSD_POSITION_TOP_RIGHT] = "top-right",
+	[OSD_POSITION_BOTTOM_LEFT] = "bottom-left",
+	[OSD_POSITION_BOTTOM_CENTER] = "bottom-center",
+	[OSD_POSITION_BOTTOM_RIGHT] = "bottom-right",
+};
+
 static const char *const warp_preset_names[] = {
 	[WARP_PRESET_DEFAULT] = "default",
 	[WARP_PRESET_CLOTH] = "cloth",
@@ -1537,6 +1576,25 @@ const char *warp_preset_to_name(enum warp_preset preset) {
 		return "?";
 	}
 	return warp_preset_names[preset];
+}
+
+bool osd_position_from_name(const char *name, enum osd_position *position) {
+	for (size_t i = 0; i < sizeof(osd_position_names)
+			/ sizeof(osd_position_names[0]); i++) {
+		if (strcmp(name, osd_position_names[i]) == 0) {
+			*position = (enum osd_position)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *osd_position_to_name(enum osd_position position) {
+	if (position < 0 || (size_t)position >= sizeof(osd_position_names)
+			/ sizeof(osd_position_names[0])) {
+		return "?";
+	}
+	return osd_position_names[position];
 }
 
 const char *placement_to_name(enum placement placement) {
@@ -2061,6 +2119,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum placement *)(base + key->offset) = placement;
+		return true;
+	}
+	case KEY_OSD_POSITION: {
+		enum osd_position position;
+		if (!osd_position_from_name(value, &position)) {
+			break;
+		}
+		*(enum osd_position *)(base + key->offset) = position;
 		return true;
 	}
 	case KEY_WARP_PRESET: {
@@ -3315,6 +3381,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, placement_to_name(
 					*(const enum placement *)(base + key->offset)));
+			break;
+		case KEY_OSD_POSITION:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, osd_position_to_name(
+					*(const enum osd_position *)(base + key->offset)));
 			break;
 		case KEY_WARP_PRESET:
 			dump_origin(out, config, key);

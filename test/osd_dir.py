@@ -121,6 +121,19 @@ def check_bar(compositor, background, value, what):
     return drawn
 
 
+def check_bar_soon(compositor, background, value, what, timeout=1.5):
+    """The inotify event and the control connection are two fds: let the
+    event be processed before calling the frame wrong."""
+    deadline = time.time() + timeout
+    while True:
+        try:
+            return check_bar(compositor, background, value, what)
+        except fx.ScenarioError:
+            if time.time() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 def main():
     if shutil.which("fc-match") is None:
         print("skipped: no fontconfig, so a message cannot be drawn")
@@ -166,8 +179,8 @@ def main():
         time.sleep(0.45)
         drop_plain(osd_dir, "volume", "60\n")
         drop_plain(osd_dir, "volume", "55\n")
-        time.sleep(0.15)
-        check_bar(compositor, background, 55, "volume 55 after two quick rewrites")
+        check_bar_soon(compositor, background, 55,
+                       "volume 55 after two quick rewrites")
         path = os.path.join(osd_dir, "volume")
         time.sleep(0.45)
         expect(os.path.exists(path),

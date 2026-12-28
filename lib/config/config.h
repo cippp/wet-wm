@@ -76,6 +76,18 @@ enum placement {
 	PLACEMENT_AUTOMATIC,
 };
 
+/* Where the OSD plate sits on the pointer's output: its horizontal and vertical
+ * edge (the middle of the top edge is the default, which is what it always
+ * was). `osd_margin` is the gap from the edges it touches */
+enum osd_position {
+	OSD_POSITION_TOP_CENTER,
+	OSD_POSITION_TOP_LEFT,
+	OSD_POSITION_TOP_RIGHT,
+	OSD_POSITION_BOTTOM_LEFT,
+	OSD_POSITION_BOTTOM_CENTER,
+	OSD_POSITION_BOTTOM_RIGHT,
+};
+
 /* The named sets of wobble springs: the model's defaults, and the KWin
  * wobbly-windows presets translated to this model's ranges. The preset writes
  * the three numbers (`warp_stiffness`, `warp_drag`, `warp_move_factor`) and a
@@ -397,7 +409,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 120
+#define CONFIG_KEY_MAX 128
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -520,6 +532,19 @@ struct config {
 	// How long the OSD (volume, brightness) stays on screen, in ms: its own
 	// clock, not the toast's. 0 is the effect switched off
 	int osd_timeout;
+	// Where the OSD sits on the pointer's output, how far from its edges, and
+	// its corners: -1 is the windows' `corner_radii` (what it always used), 0
+	// is square corners and a positive number is the OSD's own radius
+	enum osd_position osd_position;
+	int osd_margin;
+	int osd_radius;
+	// The OSD's own colours: the plate, its letters, and the bar's two stops.
+	// The bar is a gradient from the first to the second; the same colour for
+	// both is the solid bar it always was
+	uint32_t osd_color;
+	uint32_t osd_text_color;
+	uint32_t osd_bar_color;
+	uint32_t osd_bar_end_color;
 	// The plate and its letters, for an ordinary message and for one a client
 	// marked as critical (`urgency = 2` on the bus): a colour with an alpha, so a
 	// translucent plate is the last two digits
@@ -960,6 +985,8 @@ bool new_window_from_name(const char *name, enum new_window *place);
 const char *new_window_to_name(enum new_window place);
 bool placement_from_name(const char *name, enum placement *placement);
 const char *placement_to_name(enum placement placement);
+bool osd_position_from_name(const char *name, enum osd_position *position);
+const char *osd_position_to_name(enum osd_position position);
 bool warp_preset_from_name(const char *name, enum warp_preset *preset);
 const char *warp_preset_to_name(enum warp_preset preset);
 void warp_preset_values(enum warp_preset preset, float *stiffness,
