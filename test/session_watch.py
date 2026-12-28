@@ -4,8 +4,9 @@
 `state` is the output-only view of the session; `session` is the working side of
 it, written by the compositor and read back. A line is changed the way a shell
 changes one — `sed` on a workspace's `layout`, `mfact` or `nmaster`, or on a
-client's `workspace`, `output` or `layout` — and the compositor applies it on the
-next tick (about a second), without a socket or Python.
+client's `workspace`, `output` or `layout` — and the compositor applies it when
+the file is written (the inotify watch; `test/watch_fast.py` times it), without
+a socket or Python.
 
 What this checks:
 

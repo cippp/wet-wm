@@ -2336,7 +2336,7 @@ void cmd_tick(struct control *control, int argc, char **argv, void *data) {
 		return;
 	}
 	char err[256] = "";
-	if (!runtime_watch_now(wm, err, sizeof(err))) {
+	if (!runtime_watch_now(wm, err, sizeof(err), true)) {
 		control_reply_err(control, argv[0], "%s",
 			err[0] != '\0' ? err : "a runtime file did not apply");
 		return;

@@ -1072,7 +1072,7 @@ shot_dir = ~/Pictures
 # start it). Past that window the next launch runs the script again — once per
 # launch, not once per window. A script that wants a rule for the windows that
 # come after it writes `rule = ...` lines into `$XDG_RUNTIME_DIR/wet/rules`,
-# which is read on the next tick after the config file's rules and kept across
+# which is read when it is written, after the config file's rules and kept across
 # a `reload`; the same line written twice is one rule.
 # rule = vivaldi-snapshot * spawn vivaldi.sh
 #

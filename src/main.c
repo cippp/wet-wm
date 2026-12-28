@@ -36,11 +36,8 @@ void wm_fini(struct wm *wm) {
 		wl_list_remove(&fading->link);
 		free(fading);
 	}
-	if (wm->settings_watch != NULL) {
-		// The source belongs to the display's loop, so it goes before the loop
-		wl_event_source_remove(wm->settings_watch);
-		wm->settings_watch = NULL;
-	}
+	// The sources belong to the display's loop, so they go before the loop
+	runtime_watch_fini(wm);
 	runtime_osd_fini(wm);
 	if (wm->revive_timer != NULL) {
 		// Same loop, same reason: a panel that is waiting for its grace

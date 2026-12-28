@@ -16,7 +16,8 @@
  * `state` is output only: nothing reads it back, so there is no precedence to
  * decide and a damaged file is thrown away and written again at the next change.
  * `settings` and `session` are both — what the compositor is set to, and the
- * live way to change it: both are watched here, and an edit applies in a second.
+ * live way to change it: both are watched here with inotify on the directory, and
+ * an edit applies when it is written.
  * The config file is still read at startup and on `reload`, which is where "put
  * it back the way the file says" comes from; nothing else reads it, so there is
  * one watcher and one answer to what is in effect. That is also why these are
@@ -468,8 +469,7 @@ static void session_write(struct wm *wm) {
 	struct text text = {0};
 	text_add(&text,
 		"# wet session: the workspaces and windows, written by the compositor\n"
-		"# and read back. Edit a line and it applies on the next tick (about a\n"
-		"# second):\n"
+		"# and read back. Edit a line and it applies when it is written:\n"
 		"#   workspace <n> layout <name> mfact <percent> nmaster <n>\n"
 		"#   client <id> workspace <n> output <name> layout <tile|float>\n"
 		"# Add `close` to a client line to ask that window to close. The count\n"
@@ -816,32 +816,38 @@ static bool session_apply(struct wm *wm, const char *path, char *err,
 	return true;
 }
 
-/* The session file once a second, on the same tick as `settings`: a stat and
- * a stamp compare, so the file is only read when somebody else wrote it. */
-static bool session_watch_check(struct wm *wm, char *error, size_t errorlen) {
+/* The session file, read when the inotify watch says it changed or when the
+ * one-second fallback timer runs: a stamp compare, so the file is only read when
+ * somebody else wrote it. */
+static bool session_watch_check(struct wm *wm, char *error, size_t errorlen,
+		bool force) {
 	if (wm->session_path[0] == '\0') {
 		return true;
 	}
 	struct config_stamp now;
 	config_stamp_get(wm->session_path, &now);
-	if (config_stamp_same(&now, &wm->session_stamp)) {
+	bool same = config_stamp_same(&now, &wm->session_stamp);
+	if (same && (!force || !wm->session_failed)) {
 		return true;
 	}
 	// Taken before the read, so a file caught half-written is reported once and
 	// not once per tick until the next save
 	wm->session_stamp = now;
 	if (!now.present) {
+		wm->session_failed = false;
 		wlr_log(WLR_INFO, "wet: session file is gone, writing it again");
 		session_write(wm);
 		return true;
 	}
 	if (now.size == 0) {
+		wm->session_failed = false;
 		wlr_log(WLR_INFO, "wet: session is empty, keeping what is on "
 			"screen");
 		return true;
 	}
 	char err[256] = "";
 	if (!session_apply(wm, wm->session_path, err, sizeof(err))) {
+		wm->session_failed = true;
 		wlr_log(WLR_ERROR, "wet: session changed, keeping what is on "
 			"screen: %s", err);
 		if (error != NULL && errorlen > 0) {
@@ -849,6 +855,7 @@ static bool session_watch_check(struct wm *wm, char *error, size_t errorlen) {
 		}
 		return false;
 	}
+	wm->session_failed = false;
 	wlr_log(WLR_INFO, "wet: session applied from %s", wm->session_path);
 	return true;
 }
@@ -981,26 +988,30 @@ bool rules_runtime_apply(struct wm *wm, char *err, size_t errlen) {
 	return true;
 }
 
-/* The rules file once a second, on the same tick as `settings`: a stat and a
- * stamp compare, so the file is only read when somebody else wrote it. */
-static bool rules_watch_check(struct wm *wm, char *error, size_t errorlen) {
+/* The rules file, on the same watch and fallback timer as `settings`: a stamp
+ * compare, so the file is only read when somebody else wrote it. */
+static bool rules_watch_check(struct wm *wm, char *error, size_t errorlen,
+		bool force) {
 	if (wm->rules_path[0] == '\0') {
 		return true;
 	}
 	struct config_stamp now;
 	config_stamp_get(wm->rules_path, &now);
-	if (config_stamp_same(&now, &wm->rules_stamp)) {
+	bool same = config_stamp_same(&now, &wm->rules_stamp);
+	if (same && (!force || !wm->rules_failed)) {
 		return true;
 	}
 	// Taken before the read, so a file caught half-written is reported once
 	wm->rules_stamp = now;
 	char err[256] = "";
 	if (!rules_runtime_apply(wm, err, sizeof(err))) {
+		wm->rules_failed = true;
 		if (error != NULL && errorlen > 0) {
 			snprintf(error, errorlen, "%s", err);
 		}
 		return false;
 	}
+	wm->rules_failed = false;
 	wlr_log(WLR_INFO, "wet: rules applied from %s", wm->rules_path);
 	return true;
 }
@@ -1018,20 +1029,23 @@ bool runtime_state_path(char *buffer, size_t size) {
 	return true;
 }
 
-/* The settings file once a second, and its stamp compared with the one the
- * compositor's own last write left: a file that is not what was written is an
- * edit, and it is applied the way a `reload` is. A `stat` and not an inotify
- * watch, because a file saved by writing another one and renaming it over this
- * one keeps the path and loses the inode — and a second is the debounce: a file
- * caught half-written does not parse, and what is on screen stays as it was
- * until it does. */
+/* The settings file, and its stamp compared with the one the compositor's own
+ * last write left: a file that is not what was written is an edit, and it is
+ * applied the way a `reload` is. The inotify watch is on the `wet/` directory
+ * and not on the file, because an atomic save (vim, `sed -i`, the sample
+ * scripts) replaces the inode: `IN_MOVED_TO` names the file that arrived,
+ * `IN_CLOSE_WRITE` the plain `>` once closed, `IN_DELETE` a file taken away —
+ * the save applies at once and not at the next tick. The timer is the slow
+ * safety net for what inotify missed, and the stamp is still the debounce */
 #define SETTINGS_WATCH_MS 1000
 
-static bool settings_watch_check(struct wm *wm, char *error, size_t errorlen) {
+static bool settings_watch_check(struct wm *wm, char *error, size_t errorlen,
+		bool force) {
 	struct config_stamp now;
 
 	config_stamp_get(wm->settings_path, &now);
-	if (config_stamp_same(&now, &wm->settings_stamp)) {
+	bool same = config_stamp_same(&now, &wm->settings_stamp);
+	if (same && (!force || !wm->settings_failed)) {
 		return true;
 	}
 	// Taken before the read, so a file caught half-written is reported once and
@@ -1042,12 +1056,14 @@ static bool settings_watch_check(struct wm *wm, char *error, size_t errorlen) {
 	// for a moment would jump to the float layout. A save that is one is seen
 	// again at the next tick, with something in it
 	if (now.size == 0) {
+		wm->settings_failed = false;
 		wlr_log(WLR_INFO, "wet: settings is empty, keeping what is on "
 			"screen");
 		return true;
 	}
 	char err[256] = "";
 	if (!config_apply_settings(wm, wm->settings_path, err, sizeof(err))) {
+		wm->settings_failed = true;
 		wlr_log(WLR_ERROR, "wet: settings changed, keeping what is on "
 			"screen: %s", err);
 		if (error != NULL && errorlen > 0) {
@@ -1055,6 +1071,7 @@ static bool settings_watch_check(struct wm *wm, char *error, size_t errorlen) {
 		}
 		return false;
 	}
+	wm->settings_failed = false;
 	// Said at INFO because it is the only sign a person gets that their
 	// save was the one that moved the session, and it names the file
 	wlr_log(WLR_INFO, "wet: settings applied from %s",
@@ -1062,19 +1079,23 @@ static bool settings_watch_check(struct wm *wm, char *error, size_t errorlen) {
 	return true;
 }
 
-/* One pass of the watcher, for the timer and for `wet --tick`: both files are
- * compared with the content hashes of the last write, so an unchanged file is
- * read once a second and an edit applies even when the timer has not reached
- * its second yet. The error names the line that did not apply, for `--tick`. */
-bool runtime_watch_now(struct wm *wm, char *err, size_t errlen) {
+/* One pass of the watcher, for the timer, the inotify event and `wet --tick`:
+ * both files are compared with the content hashes of the last write, so an
+ * unchanged file is skipped and an edit applies even when the timer has not
+ * reached its second yet. `force` is `wet --tick`: read the files even if the
+ * stamp says they were read, so a bad line still fails the command after the
+ * inotify watcher has already reported and skipped it. The error names the line
+ * that did not apply, for `--tick`. */
+bool runtime_watch_now(struct wm *wm, char *err, size_t errlen, bool force) {
 	char settings_err[256] = "";
 	char session_err[256] = "";
 	char rules_err[256] = "";
 	bool settings = settings_watch_check(wm, settings_err,
-					sizeof(settings_err));
+					sizeof(settings_err), force);
 	bool session = session_watch_check(wm, session_err,
-					sizeof(session_err));
-	bool rules = rules_watch_check(wm, rules_err, sizeof(rules_err));
+					sizeof(session_err), force);
+	bool rules = rules_watch_check(wm, rules_err, sizeof(rules_err),
+			force);
 	if (wm->settings_watch != NULL) {
 		wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
 	}
@@ -1092,7 +1113,39 @@ bool runtime_watch_now(struct wm *wm, char *err, size_t errlen) {
 }
 
 static int settings_watch_tick(void *data) {
-	runtime_watch_now(data, NULL, 0);
+	runtime_watch_now(data, NULL, 0, false);
+	return 0;
+}
+
+/* A name in `wet/` changed: if it is one of the three files read back, one
+ * pass of the watcher now. The compositor's own write is one of these events
+ * too (`settings.<pid>.new` renamed to `settings`), and the pass sees the
+ * stamp it left and does nothing, so the watch cannot answer itself */
+static int settings_watch_event(int fd, uint32_t mask, void *data) {
+	struct wm *wm = data;
+	(void)mask;
+	bool changed = false;
+
+	char buffer[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+	for (;;) {
+		ssize_t n = read(fd, buffer, sizeof(buffer));
+		if (n <= 0) {
+			break;
+		}
+		for (char *ptr = buffer; ptr < buffer + n;) {
+			const struct inotify_event *event =
+				(const struct inotify_event *)ptr;
+			if (event->len > 0 && (strcmp(event->name, "settings") == 0
+					|| strcmp(event->name, "session") == 0
+					|| strcmp(event->name, "rules") == 0)) {
+				changed = true;
+			}
+			ptr += sizeof(struct inotify_event) + event->len;
+		}
+	}
+	if (changed) {
+		runtime_watch_now(wm, NULL, 0, false);
+	}
 	return 0;
 }
 
@@ -1109,6 +1162,33 @@ static void settings_watch_start(struct wm *wm) {
 	if (wm->rules_path[0] != '\0') {
 		config_stamp_get(wm->rules_path, &wm->rules_stamp);
 	}
+	char directory[PATH_MAX];
+	snprintf(directory, sizeof(directory), "%s", wm->settings_path);
+	char *slash = strrchr(directory, '/');
+	if (slash != NULL) {
+		*slash = '\0';
+	}
+	wm->settings_watch_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	if (wm->settings_watch_fd >= 0) {
+		if (inotify_add_watch(wm->settings_watch_fd, directory,
+				IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE) < 0) {
+			wlr_log(WLR_INFO, "wet: cannot watch %s with inotify: %s; "
+				"the one-second tick stays", directory,
+				strerror(errno));
+			close(wm->settings_watch_fd);
+			wm->settings_watch_fd = -1;
+		} else {
+			wm->settings_dir_watch = wl_event_loop_add_fd(loop,
+				wm->settings_watch_fd, WL_EVENT_READABLE,
+				settings_watch_event, wm);
+			if (wm->settings_dir_watch == NULL) {
+				wlr_log(WLR_ERROR, "wet: cannot add the settings "
+					"watcher to the loop; the tick stays");
+				close(wm->settings_watch_fd);
+				wm->settings_watch_fd = -1;
+			}
+		}
+	}
 	wm->settings_watch = wl_event_loop_add_timer(loop, settings_watch_tick,
 		wm);
 	if (wm->settings_watch == NULL) {
@@ -1117,6 +1197,21 @@ static void settings_watch_start(struct wm *wm) {
 		return;
 	}
 	wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
+}
+
+void runtime_watch_fini(struct wm *wm) {
+	if (wm->settings_dir_watch != NULL) {
+		wl_event_source_remove(wm->settings_dir_watch);
+		wm->settings_dir_watch = NULL;
+	}
+	if (wm->settings_watch_fd >= 0) {
+		close(wm->settings_watch_fd);
+		wm->settings_watch_fd = -1;
+	}
+	if (wm->settings_watch != NULL) {
+		wl_event_source_remove(wm->settings_watch);
+		wm->settings_watch = NULL;
+	}
 }
 
 /* The OSD drop directory: `$XDG_RUNTIME_DIR/wet/osd`. A file written there —
@@ -1461,6 +1556,7 @@ void runtime_start(struct wm *wm) {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
 	char directory[PATH_MAX];
 
+	wm->settings_watch_fd = -1;
 	wm->osd_watch_fd = -1;
 
 	// Without a runtime directory there is nowhere of this session's own to
@@ -1503,7 +1599,7 @@ void runtime_start(struct wm *wm) {
 			"# wet rules: extra `rule = ...` lines, written by a script and\n"
 			"# applied after the config file's rules. One rule per line, in\n"
 			"# the config file's syntax; a line written twice is one rule.\n"
-			"# Read on the next tick, and kept across a `reload`.\n";
+			"# Read when it is written, and kept across a `reload`.\n";
 		ssize_t ignored = write(rules_fd, header, sizeof(header) - 1);
 		(void)ignored;
 		close(rules_fd);

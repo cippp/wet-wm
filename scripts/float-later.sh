@@ -37,9 +37,4 @@ fi
 
 rule="rule = $app_id * float"
 grep -Fxq "$rule" "$rules" 2>/dev/null || printf '%s\n' "$rule" >> "$rules"
-
-# Apply the file now instead of waiting for the one-second watcher tick. A busy
-# control channel is not an error here: the watcher still applies it.
-if command -v wet >/dev/null 2>&1; then
-	wet --tick >/dev/null 2>&1 || true
-fi
+# The write applies it: the compositor watches `wet/` with inotify.

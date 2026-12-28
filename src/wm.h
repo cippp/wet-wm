@@ -989,13 +989,22 @@ struct wm {
 	// watched like `settings` and applied after the config file's rules
 	char rules_path[PATH_MAX];
 	// The settings and session files as this compositor last wrote them, and
-	// the tick that reads them again when somebody else changed them (see
+	// the watcher that reads them again when somebody else changed them (see
 	// runtime_start()): a write of our own is not an edit, and the stamp is how
-	// the tick knows
+	// the watcher knows. The inotify fd on the `wet/` directory is the prompt
+	// path (a save applies at once); the timer is the slow safety net
 	struct config_stamp settings_stamp;
 	struct config_stamp session_stamp;
 	struct config_stamp rules_stamp;
+	// The last read of the file failed to apply: the stamp says "seen" (a bad
+	// line is reported once, not once per tick), and this says a forced pass
+	// (`wet --tick`) must try the file again
+	bool settings_failed;
+	bool session_failed;
+	bool rules_failed;
 	struct wl_event_source *settings_watch;
+	int settings_watch_fd;
+	struct wl_event_source *settings_dir_watch;
 	// The OSD drop directory, $XDG_RUNTIME_DIR/wet/osd (src/runtime.c): a
 	// file written there is shown as an OSD and removed when its time is up.
 	// Files found together wait in this queue, oldest first, and are shown
@@ -2629,6 +2638,7 @@ void output_effects_resized(struct wm *wm, struct output *output);
  * config is applied and the outputs are there, so the files describe a session
  * and not a half-built one */
 void runtime_start(struct wm *wm);
+void runtime_watch_fini(struct wm *wm);
 void runtime_osd_fini(struct wm *wm);
 /* A change one of the two files describes: a window, the focus, a workspace, a
  * setting. Writing is cheap and idempotent, so the calls are wherever the change
@@ -2636,7 +2646,7 @@ void runtime_osd_fini(struct wm *wm);
 void runtime_changed(struct wm *wm);
 void runtime_state_changed(struct wm *wm);
 void runtime_session_changed(struct wm *wm);
-bool runtime_watch_now(struct wm *wm, char *err, size_t errlen);
+bool runtime_watch_now(struct wm *wm, char *err, size_t errlen, bool force);
 /* Where the state file is: the same name the compositor writes, for a reader that
  * is not a compositor */
 bool runtime_state_path(char *buffer, size_t size);

@@ -16,17 +16,15 @@ Two ways to start it:
   rule = firefox "Developer Tools" spawn python3 $HOME/.config/wet/scripts/send-window.py 4
 
 The files and socket it uses are wet's script interfaces: `state` is read,
-`session` is edited and applied with `wet --tick`, and the control channel is
-`$UMBRELLA_CONTROL` or `$XDG_RUNTIME_DIR/umbrella-wm.sock`. The channel and
-`wet --tick` need a session started with `wet --control`; without it the files
-are still applied by the one-second watcher.
+`session` is edited and applied at once (the compositor watches `wet/` with
+inotify), and the control channel is `$UMBRELLA_CONTROL` or
+`$XDG_RUNTIME_DIR/umbrella-wm.sock`. The channel needs a session started with
+`wet --control`; the file edit needs no socket.
 """
 
 import os
 import re
-import shutil
 import socket
-import subprocess
 import sys
 
 
@@ -69,14 +67,6 @@ def focused_client(state):
         if "focused" in fields[:geometry]:
             return int(fields[1])
     return None
-
-
-def apply_now():
-    wet = shutil.which("wet")
-    if wet is None:
-        return
-    subprocess.run([wet, "--tick"], stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL)
 
 
 def channel_command(line):
@@ -157,7 +147,6 @@ def main():
     if not found:
         die("no client %d in %s" % (client_id, session_path))
     write_atomic(session_path, "\n".join(lines) + "\n")
-    apply_now()
     if follow:
         channel_command("workspace %d" % workspace)
 

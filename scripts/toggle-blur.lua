@@ -62,7 +62,4 @@ end
 out:write(table.concat(lines, "\n") .. "\n")
 out:close()
 os.rename(temporary, path)
-
--- Apply the file now and not on the next watcher tick, when `wet` is on PATH.
--- A busy control channel is fine: the watcher still applies the file.
-os.execute("command -v wet >/dev/null 2>&1 && wet --tick >/dev/null 2>&1 || true")
+-- The rename applies it: the compositor watches `wet/` with inotify.

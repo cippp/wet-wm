@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""`wet --tick`: one pass of the watcher now, without waiting for the second.
+"""`wet --tick`: one forced pass of the watcher now.
 
-The runtime files apply on a one-second timer, which is fine for a person and
-slow for a script that edits `session` and reads `state` on the next line. The
-session's control channel gets a `tick` command that runs the same pass, and
-`wet --tick` asks for it and waits for the reply: the layout's windows are
-committed when it returns, and a file that does not apply is a failure.
+The runtime files apply when they are written (the inotify watch), and the
+session's control channel gets a `tick` command for a script or a diagnostic
+that wants a deterministic pass anyway, even if the watcher already saw the
+file: it reads the files again (a failure is retried; an unchanged file that was
+applied is not re-applied), and `wet --tick` asks for it and waits for the
+reply: the layout's windows are committed when it returns, and a file that does
+not apply is a failure.
 """
 
 import os
