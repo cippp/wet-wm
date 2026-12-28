@@ -28,6 +28,8 @@
 #define NOTIFY_MARGIN 24
 /* ...and between an icon and the text after it */
 #define NOTIFY_ICON_GAP 8
+/* The space between the toast and the OSD when both are at the top */
+#define NOTIFY_STACK_GAP 8
 
 /* No message is wider than this share of the output: a config error is a
  * sentence, and a plate across the whole screen is not a notification */
@@ -69,13 +71,18 @@ static void notify_plates_destroy(struct wm *wm) {
 	wm->notify.sticky = false;
 }
 
+static void notify_stack_place(struct wm *wm);
+
 static void notify_dismiss(struct wm *wm) {
 	if (wm->notify.tree != NULL) {
 		wlr_scene_node_destroy(&wm->notify.tree->node);
 		wm->notify.tree = NULL;
 	}
+	wm->notify.scene_buffer = NULL;
 	wm->notify.has_box = false;
 	notify_plates_destroy(wm);
+	// The OSD, if it is up, moves up into the place the toast left
+	notify_stack_place(wm);
 }
 
 #ifdef HAVE_FCFT
@@ -329,7 +336,7 @@ static bool notify_box(struct wm *wm, struct wlr_box *box) {
  * config error is a line, and a line nobody can finish reading is not a
  * message. The box it ended up in is the caller's, for the click test */
 static void notify_place_size(struct wlr_scene_buffer *scene_buffer,
-		int width, int height, const struct wlr_box *box,
+		int width, int height, const struct wlr_box *box, int top_offset,
 		struct wlr_box *placed) {
 	int max = (int)(box->width * NOTIFY_MAX_WIDTH);
 	if (width > max && max > 0) {
@@ -341,25 +348,68 @@ static void notify_place_size(struct wlr_scene_buffer *scene_buffer,
 	if (x < box->x) {
 		x = box->x;
 	}
-	wlr_scene_node_set_position(&scene_buffer->node, x,
-		box->y + NOTIFY_MARGIN);
-	*placed = (struct wlr_box){ .x = x, .y = box->y + NOTIFY_MARGIN,
-		.width = width, .height = height };
+	int y = box->y + NOTIFY_MARGIN + top_offset;
+	wlr_scene_node_set_position(&scene_buffer->node, x, y);
+	*placed = (struct wlr_box){ .x = x, .y = y, .width = width,
+		.height = height };
 }
 
 static void notify_place_buffer(struct wlr_scene_buffer *scene_buffer,
-		const struct wlr_box *box, struct wlr_box *placed) {
-	int width = scene_buffer->dst_width > 0 ? scene_buffer->dst_width
-		: scene_buffer->buffer != NULL ? scene_buffer->buffer->width : 0;
-	int height = scene_buffer->dst_height > 0 ? scene_buffer->dst_height
-		: scene_buffer->buffer != NULL ? scene_buffer->buffer->height : 0;
-	notify_place_size(scene_buffer, width, height, box, placed);
+		int width, int height, const struct wlr_box *box, int top_offset,
+		struct wlr_box *placed) {
+	notify_place_size(scene_buffer, width, height, box, top_offset, placed);
 }
 
-static void notify_place(struct wm *wm, struct wlr_scene_buffer *scene_buffer,
-		const struct wlr_box *box) {
-	notify_place_buffer(scene_buffer, box, &wm->notify.box);
-	wm->notify.has_box = true;
+/* The toast and the OSD are one column at the top of the pointer's screen, in
+ * the order they appeared: the older at the top, the newer below it with
+ * NOTIFY_STACK_GAP between them. Called whenever one appears or leaves, so the
+ * one left moves up; a plate that is not on screen is not placed. Guards
+ * `shutting_down`: notify_fini() dismisses the plates while the scene goes. */
+static void notify_stack_place(struct wm *wm) {
+	if (wm->shutting_down) {
+		return;
+	}
+	bool toast = wm->notify.tree != NULL
+		&& wm->notify.scene_buffer != NULL;
+	bool osd = wm->notify.osd.tree != NULL
+		&& wm->notify.osd.scene_buffer != NULL;
+	if (!toast && !osd) {
+		return;
+	}
+	struct wlr_box screen;
+	if (!notify_box(wm, &screen)) {
+		return;
+	}
+	bool toast_first = toast && (!osd || wm->notify.seq <= wm->notify.osd.seq);
+	int top_offset = 0;
+	if (toast_first) {
+		notify_place_buffer(wm->notify.scene_buffer, wm->notify.width,
+			wm->notify.height, &screen, top_offset, &wm->notify.box);
+		wm->notify.has_box = true;
+		top_offset = wm->notify.box.height + NOTIFY_STACK_GAP;
+	}
+	if (osd) {
+		notify_place_buffer(wm->notify.osd.scene_buffer,
+			wm->notify.osd.width, wm->notify.osd.height, &screen,
+			top_offset, &wm->notify.osd.box);
+		wm->notify.osd.has_box = true;
+		// The bar is a node of the same tree, not part of the buffer: it
+		// moves with the plate when the stack puts the OSD in a new row
+		if (wm->notify.osd.bar != NULL) {
+			wlr_scene_node_set_position(&wm->notify.osd.bar->node,
+				wm->notify.osd.box.x + NOTIFY_PAD,
+				wm->notify.osd.box.y + wm->notify.osd.box.height
+					- OSD_BAR_MARGIN - OSD_BAR_HEIGHT);
+		}
+		if (!toast_first) {
+			top_offset = wm->notify.osd.box.height + NOTIFY_STACK_GAP;
+		}
+	}
+	if (toast && !toast_first) {
+		notify_place_buffer(wm->notify.scene_buffer, wm->notify.width,
+			wm->notify.height, &screen, top_offset, &wm->notify.box);
+		wm->notify.has_box = true;
+	}
 }
 
 #endif
@@ -471,7 +521,13 @@ void notify_show(struct wm *wm, const char *text,
 		wlr_scene_buffer_set_corner_radii(scene_buffer, wm->corner_radii);
 	}
 	wm->notify.tree = tree;
-	notify_place(wm, scene_buffer, &box);
+	wm->notify.scene_buffer = scene_buffer;
+	wm->notify.width = scene_buffer->buffer != NULL
+		? scene_buffer->buffer->width : 0;
+	wm->notify.height = scene_buffer->buffer != NULL
+		? scene_buffer->buffer->height : 0;
+	wm->notify.seq = ++wm->notify.sequence;
+	notify_stack_place(wm);
 
 	if (wm->notify.timer == NULL) {
 		wm->notify.timer = wl_event_loop_add_timer(
@@ -511,8 +567,11 @@ static void notify_osd_dismiss(struct wm *wm) {
 		wlr_scene_node_destroy(&wm->notify.osd.tree->node);
 		wm->notify.osd.tree = NULL;
 	}
+	wm->notify.osd.scene_buffer = NULL;
 	wm->notify.osd.bar = NULL;
 	wm->notify.osd.has_box = false;
+	// The toast, if it is up, moves up into the place the OSD left
+	notify_stack_place(wm);
 }
 
 static int notify_osd_timeout(void *data) {
@@ -560,11 +619,15 @@ void notify_osd(struct wm *wm, const char *text, int value) {
 	if (!fx_corner_radii_is_empty(&wm->corner_radii)) {
 		wlr_scene_buffer_set_corner_radii(scene_buffer, wm->corner_radii);
 	}
-	struct wlr_box placed;
-	notify_place_buffer(scene_buffer, &box, &placed);
 	wm->notify.osd.tree = tree;
-	wm->notify.osd.box = placed;
-	wm->notify.osd.has_box = true;
+	wm->notify.osd.scene_buffer = scene_buffer;
+	wm->notify.osd.width = scene_buffer->buffer != NULL
+		? scene_buffer->buffer->width : 0;
+	wm->notify.osd.height = scene_buffer->buffer != NULL
+		? scene_buffer->buffer->height : 0;
+	wm->notify.osd.seq = ++wm->notify.sequence;
+	notify_stack_place(wm);
+	struct wlr_box placed = wm->notify.osd.box;
 
 	// The bar is the plate's inner width: `value` of 100 fills it, and the
 	// fill is the message colour on the plate the toast uses. The message's
@@ -675,7 +738,7 @@ void notify_error_refresh(struct wm *wm) {
 			plate->height = wm->notify.error_buffer->height;
 		}
 		notify_place_size(plate->buffer, plate->width, plate->height,
-			&screen, &plate->box);
+			&screen, 0, &plate->box);
 		plate->has_box = true;
 	}
 #endif

@@ -1237,11 +1237,23 @@ struct wm {
 	// everything, for `notify_timeout` ms. One at a time
 	struct {
 		struct wlr_scene_tree *tree;
+		struct wlr_scene_buffer *scene_buffer;
+		// The plate's size as drawn: the scene drops the buffer after the first
+		// frame (the texture stays), so the stack that places it again needs
+		// the numbers kept here
+		int width;
+		int height;
 		// Where the plate is, in the layout's coordinates, for as long as it is
 		// on screen: the pointer's click test is this box
 		struct wlr_box box;
 		bool has_box;
 		struct wl_event_source *timer;
+		// The toast and the OSD are a column at the top of the screen:
+		// the one that appeared first is at the top, the next below it,
+		// and when one leaves the other moves up (`notify_stack_place()`).
+		// `sequence` counts appearances; the lower seq is the higher plate
+		unsigned long long sequence;
+		unsigned long long seq;
 		// Whether a font was loaded: a build without fcft draws nothing and the
 		// log line is the whole message
 		bool text;
@@ -1279,10 +1291,14 @@ struct wm {
 		// (`osd_timeout`) and a bar under the text for the value 0..100
 		struct {
 			struct wlr_scene_tree *tree;
+			struct wlr_scene_buffer *scene_buffer;
+			int width;
+			int height;
 			struct wlr_scene_rect *bar;
 			struct wl_event_source *timer;
 			struct wlr_box box;
 			bool has_box;
+			unsigned long long seq;
 		} osd;
 	} notify;
 	// The messages that have left the plate: the last NOTIFY_HISTORY of them,
