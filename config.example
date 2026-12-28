@@ -224,7 +224,7 @@ notify_timeout = 4000
 # own clock. 0 is the effect off: the command answers and nothing is drawn.
 #
 # The same OSD also has a drop directory, `$XDG_RUNTIME_DIR/wet/osd` (created
-# 0700 at startup and watched with inotify, no `wet --tick`): a file written
+# 0700 at startup and watched with inotify): a file written
 # there is shown as an OSD and removed when its `osd_timeout` is up. The name is
 # the OSD and the content is the value 0..150 (`printf 70 > .../osd/volume`
 # shows `volume 70%` with a 70% bar; 150 is a PipeWire boost and the bar is full

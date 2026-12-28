@@ -487,7 +487,12 @@ rule = backapp "Back" workspace 2 follow
         with open(session, "w") as file:
             file.write(text.replace("client 1 workspace 2",
                                     "client 1 workspace 1"))
-        compositor.ok("tick")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            record = state_of(compositor, 1)
+            if record[record.index("workspace") + 1] == "1":
+                break
+            time.sleep(0.01)
         compositor.ok("settle")
         record = state_of(compositor, 1)
         expect(record[record.index("workspace") + 1] == "1",

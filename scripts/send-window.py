@@ -26,6 +26,7 @@ import os
 import re
 import socket
 import sys
+import time
 
 
 def die(message):
@@ -67,6 +68,28 @@ def focused_client(state):
         if "focused" in fields[:geometry]:
             return int(fields[1])
     return None
+
+
+def wait_moved(state_path, client_id, workspace, timeout=3.0):
+    """Waits for the compositor to apply the session edit: with inotify that is
+    a few milliseconds, without it the one-second timer is the fallback. The
+    workspace switch must come after the window is on the destination, or the
+    view lands on the old window's workspace for a moment."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            state = read(state_path)
+        except OSError:
+            state = ""
+        for line in state.splitlines():
+            fields = line.split()
+            if (len(fields) > 4 and fields[0] == "client"
+                    and fields[1] == str(client_id)
+                    and fields[2] == "workspace"
+                    and fields[3] == str(workspace)):
+                return True
+        time.sleep(0.01)
+    return False
 
 
 def channel_command(line):
@@ -148,6 +171,9 @@ def main():
         die("no client %d in %s" % (client_id, session_path))
     write_atomic(session_path, "\n".join(lines) + "\n")
     if follow:
+        if not wait_moved(state_path, client_id, workspace):
+            die("client %d did not reach workspace %d; see wet's log"
+                % (client_id, workspace))
         channel_command("workspace %d" % workspace)
 
 

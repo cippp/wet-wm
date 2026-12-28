@@ -15,7 +15,12 @@ The interfaces they use:
 | `$XDG_RUNTIME_DIR/wet/rules` | write `rule = ...` lines, merged after the config file's rules for the windows that come next |
 | `$XDG_RUNTIME_DIR/wet/settings` | edit the live config, in the config file's own syntax; the watcher reads it back |
 | `$UMBRELLA_CONTROL` or `$XDG_RUNTIME_DIR/umbrella-wm.sock` | the control channel: one command per line, replies end in `OK <command>` or `ERR <command>: <message>`; the session must be started with `wet --control` (the `--test` fixture has its own) |
-| `wet --tick` | read and apply the files now, even if the inotify watcher already saw them, and fail if one does not apply (needs the control channel: `wet --control`); the sample scripts do not need it; `wet --ls` prints the state as a tree |
+| `wet --ls` | print the state as a tree |
+
+`settings`, `session` and `rules` are applied by the compositor's inotify watch
+shortly after the write returns. A script that reads `state` right after an edit
+must wait for the line it asked for, as `send-window.py --follow` does; a
+`settings` read straight after its own write is the file the script wrote.
 
 The files:
 

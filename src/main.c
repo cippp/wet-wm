@@ -171,100 +171,10 @@ static int config_dump_main(void) {
 	return 0;
 }
 
-/* `--tick`: ask the running session to run one pass of its watcher now and
- * wait for the reply. The socket is the session's control channel, so this is
- * one command like any other; a file that does not apply is an error, and a
- * layout that changed is answered after its windows commit. */
-static int tick_main(void) {
-	const char *path = getenv("UMBRELLA_CONTROL");
-	char socket_path[PATH_MAX];
-
-	if (path == NULL || path[0] == '\0') {
-		const char *runtime = getenv("XDG_RUNTIME_DIR");
-		if (runtime == NULL || runtime[0] != '/') {
-			fprintf(stderr, "wet: --tick: no $XDG_RUNTIME_DIR and no "
-				"$UMBRELLA_CONTROL\n");
-			return 1;
-		}
-		snprintf(socket_path, sizeof(socket_path), "%s/umbrella-wm.sock",
-			runtime);
-		path = socket_path;
-	}
-	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-	if (fd < 0) {
-		fprintf(stderr, "wet: --tick: socket: %s\n", strerror(errno));
-		return 1;
-	}
-	struct sockaddr_un address = {0};
-	address.sun_family = AF_UNIX;
-	size_t path_length = strlen(path);
-	if (path_length >= sizeof(address.sun_path)) {
-		fprintf(stderr, "wet: --tick: %s: path too long\n", path);
-		close(fd);
-		return 1;
-	}
-	memcpy(address.sun_path, path, path_length + 1);
-	struct timeval timeout = { .tv_sec = 15 };
-	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-	if (connect(fd, (struct sockaddr *)&address, sizeof(address)) != 0) {
-		fprintf(stderr, "wet: --tick: %s: %s\n", path, strerror(errno));
-		if (getenv("UMBRELLA_CONTROL") == NULL
-				|| getenv("UMBRELLA_CONTROL")[0] == '\0') {
-			fprintf(stderr, "wet: --tick: a plain session has no control "
-				"channel; start wet with --control\n");
-		}
-		close(fd);
-		return 1;
-	}
-	const char request[] = "tick\n";
-	ssize_t sent = write(fd, request, sizeof(request) - 1);
-	if (sent != (ssize_t)(sizeof(request) - 1)) {
-		fprintf(stderr, "wet: --tick: %s: %s\n", path,
-			sent < 0 ? strerror(errno) : "the command was not sent");
-		close(fd);
-		return 1;
-	}
-	char reply[4096] = "";
-	size_t used = 0;
-	while (used + 1 < sizeof(reply)) {
-		ssize_t got = read(fd, reply + used, sizeof(reply) - 1 - used);
-		if (got < 0 && errno == EINTR) {
-			continue;
-		}
-		if (got <= 0) {
-			break;
-		}
-		used += (size_t)got;
-		reply[used] = '\0';
-		char *newline = strchr(reply, '\n');
-		if (newline != NULL) {
-			*newline = '\0';
-			break;
-		}
-	}
-	close(fd);
-	if (used == 0) {
-		fprintf(stderr, "wet: --tick: no reply from %s\n", path);
-		return 1;
-	}
-	if (strncmp(reply, "OK ", 3) == 0) {
-		return 0;
-	}
-	if (strncmp(reply, "ERR ", 4) == 0) {
-		const char *message = strstr(reply + 4, ": ");
-		fprintf(stderr, "wet: --tick: %s\n",
-			message != NULL ? message + 2 : reply + 4);
-		return 1;
-	}
-	fprintf(stderr, "wet: --tick: unexpected reply: %s\n", reply);
-	return 1;
-}
-
 static void usage(const char *program) {
 	fprintf(stderr,
 		"usage: %s [-d] [--control] [-s command] [--test] [-l | --ls] "
-		"[--tick] [--dump-config] [-h | --help]\n\n"
+		"[--dump-config] [-h | --help]\n\n"
 		"With no arguments it is a session: the backend WLR_BACKENDS names "
 		"(drm, wayland\n"
 		"or x11) and the seat's input, with no control channel.\n\n"
@@ -288,9 +198,6 @@ static void usage(const char *program) {
 		"                 — as the screens, their workspaces and their "
 		"windows, then\n"
 		"                 exits\n"
-		"  --tick         read settings and session now, as the second timer "
-		"would,\n"
-		"                 then exits; fails if a file does not apply\n"
 		"  --dump-config  the config that would be read, in the file's own "
 		"syntax, then\n"
 		"                 exits\n",
@@ -322,7 +229,6 @@ static const struct control_entry control_commands[] = {
 	{ "layout", cmd_layout, "layout <tile|float|monocle|grid|deck>" },
 	{ "animations", cmd_animations, "animations <ms>" },
 	{ "workspace", cmd_workspace, "workspace [n]" },
-	{ "tick", cmd_tick, "tick" },
 	{ "rules", cmd_rules, "rules [<client id>]" },
 	{ "reload", cmd_reload, "reload" },
 	{ "gaps", cmd_gaps, "gaps <px>" },
@@ -414,7 +320,6 @@ int main(int argc, char **argv) {
 	bool control_flag = false;
 	bool dump_config = false;
 	bool ls = false;
-	bool tick = false;
 	// dwl's -s: a program started with the session, once the socket a client
 	// needs is listening
 	const char *startup_command = NULL;
@@ -435,8 +340,6 @@ int main(int argc, char **argv) {
 			dump_config = true;
 		} else if (strcmp(argv[i], "--ls") == 0 || strcmp(argv[i], "-l") == 0) {
 			ls = true;
-		} else if (strcmp(argv[i], "--tick") == 0) {
-			tick = true;
 		} else {
 			usage(argv[0]);
 			return 1;
@@ -447,9 +350,6 @@ int main(int argc, char **argv) {
 	}
 	if (ls) {
 		return ls_main();
-	}
-	if (tick) {
-		return tick_main();
 	}
 	// The argument decides, not the environment: a nested session a scenario
 	// starts (test/nested.py) has a control channel too, and it is not a fixture

@@ -3,7 +3,7 @@
 
 A file put in the directory is shown as the WM's OSD and removed when its time
 is up. The watcher is inotify in the Wayland loop, not the one-second tick, so
-the plate is there without `wet --tick` and without waiting for a tick:
+the plate is there at once and not at the next tick:
 
 * a plain `>` write (IN_CLOSE_WRITE) and an atomic rename into the directory
   (IN_MOVED_TO) both show the plate;

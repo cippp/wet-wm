@@ -836,45 +836,36 @@ static bool session_apply(struct wm *wm, const char *path, char *err,
 /* The session file, read when the inotify watch says it changed or when the
  * one-second fallback timer runs: a stamp compare, so the file is only read when
  * somebody else wrote it. */
-static bool session_watch_check(struct wm *wm, char *error, size_t errorlen,
-		bool force) {
+static void session_watch_check(struct wm *wm) {
 	if (wm->session_path[0] == '\0') {
-		return true;
+		return;
 	}
 	struct config_stamp now;
 	config_stamp_get(wm->session_path, &now);
 	bool same = config_stamp_same(&now, &wm->session_stamp);
-	if (same && (!force || !wm->session_failed)) {
-		return true;
+	if (same) {
+		return;
 	}
 	// Taken before the read, so a file caught half-written is reported once and
 	// not once per tick until the next save
 	wm->session_stamp = now;
 	if (!now.present) {
-		wm->session_failed = false;
 		wlr_log(WLR_INFO, "wet: session file is gone, writing it again");
 		session_write(wm);
-		return true;
+		return;
 	}
 	if (now.size == 0) {
-		wm->session_failed = false;
 		wlr_log(WLR_INFO, "wet: session is empty, keeping what is on "
 			"screen");
-		return true;
+		return;
 	}
 	char err[256] = "";
 	if (!session_apply(wm, wm->session_path, err, sizeof(err))) {
-		wm->session_failed = true;
 		wlr_log(WLR_ERROR, "wet: session changed, keeping what is on "
 			"screen: %s", err);
-		if (error != NULL && errorlen > 0) {
-			snprintf(error, errorlen, "%s", err);
-		}
-		return false;
+		return;
 	}
-	wm->session_failed = false;
 	wlr_log(WLR_INFO, "wet: session applied from %s", wm->session_path);
-	return true;
 }
 
 /* The rules in force: the config file's first, the runtime file's after them
@@ -1007,30 +998,23 @@ bool rules_runtime_apply(struct wm *wm, char *err, size_t errlen) {
 
 /* The rules file, on the same watch and fallback timer as `settings`: a stamp
  * compare, so the file is only read when somebody else wrote it. */
-static bool rules_watch_check(struct wm *wm, char *error, size_t errorlen,
-		bool force) {
+static void rules_watch_check(struct wm *wm) {
 	if (wm->rules_path[0] == '\0') {
-		return true;
+		return;
 	}
 	struct config_stamp now;
 	config_stamp_get(wm->rules_path, &now);
 	bool same = config_stamp_same(&now, &wm->rules_stamp);
-	if (same && (!force || !wm->rules_failed)) {
-		return true;
+	if (same) {
+		return;
 	}
 	// Taken before the read, so a file caught half-written is reported once
 	wm->rules_stamp = now;
 	char err[256] = "";
 	if (!rules_runtime_apply(wm, err, sizeof(err))) {
-		wm->rules_failed = true;
-		if (error != NULL && errorlen > 0) {
-			snprintf(error, errorlen, "%s", err);
-		}
-		return false;
+		return;
 	}
-	wm->rules_failed = false;
 	wlr_log(WLR_INFO, "wet: rules applied from %s", wm->rules_path);
-	return true;
 }
 
 /* The state file's name, with or without a session behind it: `--ls` reads what
@@ -1056,14 +1040,13 @@ bool runtime_state_path(char *buffer, size_t size) {
  * safety net for what inotify missed, and the stamp is still the debounce */
 #define SETTINGS_WATCH_MS 1000
 
-static bool settings_watch_check(struct wm *wm, char *error, size_t errorlen,
-		bool force) {
+static void settings_watch_check(struct wm *wm) {
 	struct config_stamp now;
 
 	config_stamp_get(wm->settings_path, &now);
 	bool same = config_stamp_same(&now, &wm->settings_stamp);
-	if (same && (!force || !wm->settings_failed)) {
-		return true;
+	if (same) {
+		return;
 	}
 	// Taken before the read, so a file caught half-written is reported once and
 	// not once per tick until the next save
@@ -1073,64 +1056,37 @@ static bool settings_watch_check(struct wm *wm, char *error, size_t errorlen,
 	// for a moment would jump to the float layout. A save that is one is seen
 	// again at the next tick, with something in it
 	if (now.size == 0) {
-		wm->settings_failed = false;
 		wlr_log(WLR_INFO, "wet: settings is empty, keeping what is on "
 			"screen");
-		return true;
+		return;
 	}
 	char err[256] = "";
 	if (!config_apply_settings(wm, wm->settings_path, err, sizeof(err))) {
-		wm->settings_failed = true;
 		wlr_log(WLR_ERROR, "wet: settings changed, keeping what is on "
 			"screen: %s", err);
-		if (error != NULL && errorlen > 0) {
-			snprintf(error, errorlen, "%s", err);
-		}
-		return false;
+		return;
 	}
-	wm->settings_failed = false;
 	// Said at INFO because it is the only sign a person gets that their
 	// save was the one that moved the session, and it names the file
 	wlr_log(WLR_INFO, "wet: settings applied from %s",
 		wm->settings_path);
-	return true;
 }
 
-/* One pass of the watcher, for the timer, the inotify event and `wet --tick`:
- * both files are compared with the content hashes of the last write, so an
+/* One pass of the watcher, for the timer and the inotify event: the three
+ * files are compared with the content hashes of the last write, so an
  * unchanged file is skipped and an edit applies even when the timer has not
- * reached its second yet. `force` is `wet --tick`: read the files even if the
- * stamp says they were read, so a bad line still fails the command after the
- * inotify watcher has already reported and skipped it. The error names the line
- * that did not apply, for `--tick`. */
-bool runtime_watch_now(struct wm *wm, char *err, size_t errlen, bool force) {
-	char settings_err[256] = "";
-	char session_err[256] = "";
-	char rules_err[256] = "";
-	bool settings = settings_watch_check(wm, settings_err,
-					sizeof(settings_err), force);
-	bool session = session_watch_check(wm, session_err,
-					sizeof(session_err), force);
-	bool rules = rules_watch_check(wm, rules_err, sizeof(rules_err),
-			force);
+ * reached its second yet. */
+static void runtime_watch_now(struct wm *wm) {
+	settings_watch_check(wm);
+	session_watch_check(wm);
+	rules_watch_check(wm);
 	if (wm->settings_watch != NULL) {
 		wl_event_source_timer_update(wm->settings_watch, SETTINGS_WATCH_MS);
 	}
-	if (err != NULL && errlen > 0) {
-		err[0] = '\0';
-		if (!settings) {
-			snprintf(err, errlen, "settings: %s", settings_err);
-		} else if (!session) {
-			snprintf(err, errlen, "session: %s", session_err);
-		} else if (!rules) {
-			snprintf(err, errlen, "rules: %s", rules_err);
-		}
-	}
-	return settings && session && rules;
 }
 
 static int settings_watch_tick(void *data) {
-	runtime_watch_now(data, NULL, 0, false);
+	runtime_watch_now(data);
 	return 0;
 }
 
@@ -1161,7 +1117,7 @@ static int settings_watch_event(int fd, uint32_t mask, void *data) {
 		}
 	}
 	if (changed) {
-		runtime_watch_now(wm, NULL, 0, false);
+		runtime_watch_now(wm);
 	}
 	return 0;
 }

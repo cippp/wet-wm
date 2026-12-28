@@ -996,12 +996,6 @@ struct wm {
 	struct config_stamp settings_stamp;
 	struct config_stamp session_stamp;
 	struct config_stamp rules_stamp;
-	// The last read of the file failed to apply: the stamp says "seen" (a bad
-	// line is reported once, not once per tick), and this says a forced pass
-	// (`wet --tick`) must try the file again
-	bool settings_failed;
-	bool session_failed;
-	bool rules_failed;
 	struct wl_event_source *settings_watch;
 	int settings_watch_fd;
 	struct wl_event_source *settings_dir_watch;
@@ -2652,7 +2646,6 @@ void runtime_osd_fini(struct wm *wm);
 void runtime_changed(struct wm *wm);
 void runtime_state_changed(struct wm *wm);
 void runtime_session_changed(struct wm *wm);
-bool runtime_watch_now(struct wm *wm, char *err, size_t errlen, bool force);
 /* Where the state file is: the same name the compositor writes, for a reader that
  * is not a compositor */
 bool runtime_state_path(char *buffer, size_t size);
@@ -2688,7 +2681,6 @@ const struct keybinding *keybinding_find(struct wm *wm, xkb_keysym_t sym,
 /* control.c */
 void cmd_animations(struct control *control, int argc, char **argv,
 		void *data);
-void cmd_tick(struct control *control, int argc, char **argv, void *data);
 void cmd_rules(struct control *control, int argc, char **argv, void *data);
 void cmd_reload(struct control *control, int argc, char **argv, void *data);
 void cmd_layout(struct control *control, int argc, char **argv,

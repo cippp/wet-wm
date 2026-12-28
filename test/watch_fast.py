@@ -4,7 +4,7 @@
 `settings`, `session` and `rules` in `$XDG_RUNTIME_DIR/wet` are read back when
 somebody else writes them. That used to be a one-second timer (`SETTINGS_WATCH_MS`),
 so a keybind could wait up to a second and every sample script called
-`wet --tick` to skip it. The watch is on the directory: `IN_MOVED_TO` is an
+the one-second timer to skip. The watch is on the directory: `IN_MOVED_TO` is an
 atomic save (`sed -i`, vim, the scripts), `IN_CLOSE_WRITE` a plain `>` write and
 `IN_DELETE` a removed file, and the pass runs when the event arrives.
 
@@ -13,12 +13,12 @@ What it checks (each edit must apply well before the one-second timer could):
 * `session` replaced by a rename (`IN_MOVED_TO`) moves `mfact` twice in a row;
 * `settings` written with a plain `>` (`IN_CLOSE_WRITE`) is applied;
 * `rules` appended to with a plain `>>` is applied;
-* `send-window.py` moves a window without calling `wet --tick`: a fake `wet`
-  on PATH proves it is not run.
+* `send-window.py` moves a window without calling `wet`, and with `--follow` it
+  sends `workspace` only after `state` shows the window on the destination.
 
-Mutations caught: the inotify watch not started (the edits wait for the tick,
+Mutations caught: the inotify watch not started (the edits wait for the timer,
 past the deadline), the event handler not calling `runtime_watch_now()` (same),
-the script calling `wet --tick` again (the fake `wet` leaves its marker).
+the script calling the `wet` binary (the fake `wet` leaves its marker).
 """
 
 import os
@@ -64,7 +64,7 @@ def wait_for(predicate, what, timeout=DEADLINE):
             return last
         time.sleep(0.01)
     raise fx.ScenarioError("watch_fast: %s (not applied in %.2f s; the "
-                           "one-second tick is all that is left)" % (what,
+                           "one-second timer is all that is left)" % (what,
                                                                      timeout))
 
 
@@ -125,7 +125,7 @@ def main():
         wait_for(lambda: "rules applied from" in log_tail()[before:],
                  "rules applied")
 
-        # 4. send-window.py applies without `wet --tick`: a fake `wet` on PATH
+        # 4. send-window.py applies without calling `wet`: a fake `wet` on PATH
         # would leave a marker if the script called it
         fakebin = os.path.join(directory, "bin")
         os.makedirs(fakebin)
@@ -152,13 +152,45 @@ def main():
         expect(process.returncode == 0,
                "send-window.py failed: %s" % error.decode().strip())
         expect(not os.path.exists(marker),
-               "send-window.py called `wet --tick`")
+               "send-window.py called `wet`")
         wait_for(lambda: "client 1 workspace 2 " in read(state_path),
                  "send-window.py's session edit applied")
+
+        # 5. --follow: the workspace command comes after the window is on the
+        # destination, and the state read the moment the script returns has
+        # both the window and the screen there
+        compositor.channel.close()
+        compositor.channel = None
+        process = subprocess.Popen([sys.executable, script, "3", "1",
+                                    "--follow"], env=env,
+                                   stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE)
+        _, error = process.communicate(timeout=15)
+        expect(process.returncode == 0,
+               "send-window.py --follow failed: %s"
+               % error.decode().strip())
+        state = read(state_path)
+        expect("client 1 workspace 3 " in state
+               and "current workspace 3" in state,
+               "send-window.py --follow returned before the window and the "
+               "view were on 3: %s" % state.splitlines()[:8])
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                compositor.channel = fx.Channel(compositor.control_path)
+                compositor.ok("workspace")
+                break
+            except (OSError, fx.ScenarioError):
+                if compositor.channel is not None:
+                    compositor.channel.close()
+                    compositor.channel = None
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.02)
     finally:
         compositor.close()
     print("watch_fast: session, settings and rules apply at once; the "
-          "script needs no --tick")
+          "script moves windows without `wet`")
     return 0
 
 

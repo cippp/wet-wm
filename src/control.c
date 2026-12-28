@@ -2325,32 +2325,6 @@ void cmd_workspace(struct control *control, int argc, char **argv,
 	control_reply_ok(control, argv[0]);
 }
 
-/* tick: the watcher now, without waiting for the second. The same pass reads
- * `settings` and `session` and replies when an arrangement they asked for has
- * landed, so a script can follow an edit with `wet --tick` and then read state. */
-void cmd_tick(struct control *control, int argc, char **argv, void *data) {
-	struct wm *wm = data;
-
-	if (argc != 1) {
-		control_reply_err(control, argv[0], "usage: %s", argv[0]);
-		return;
-	}
-	char err[256] = "";
-	if (!runtime_watch_now(wm, err, sizeof(err), true)) {
-		control_reply_err(control, argv[0], "%s",
-			err[0] != '\0' ? err : "a runtime file did not apply");
-		return;
-	}
-	if (wm->arrange_pending > 0) {
-		// The same wait as `layout` and `reload`: the reply follows the last
-		// window's commit, so a state read after it has the new boxes
-		wm->arrange_reply_pending = true;
-		snprintf(wm->arrange_reply, sizeof(wm->arrange_reply), "%s", argv[0]);
-		return;
-	}
-	control_reply_ok(control, argv[0]);
-}
-
 /* reload: the config file again. Nothing changes unless all of it parses, and
  * the reply names the line that does not. */
 void cmd_reload(struct control *control, int argc, char **argv, void *data) {

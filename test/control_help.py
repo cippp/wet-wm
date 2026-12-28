@@ -9,8 +9,8 @@ are a table now (`control_commands[]` in `src/main.c`) and `help` prints it.
 What this checks:
 
 * `help` prints one usage line per command, with no name twice;
-* the commands this WM is built on are in it — `help`, `quit`, `tick`, `rules`
-  and the two words a script reaches for first;
+* the commands this WM is built on are in it — `help`, `quit`, `rules`,
+  `reload` and the two words a script reaches for first;
 * `help <command>` prints just that line, and the name is the first word of the
   usage it prints;
 * a name that is not a command is an `ERR`, not an empty list that reads as "no
@@ -59,7 +59,7 @@ def main():
         expect(len(set(names)) == len(names),
                "a command is in the table twice: %s"
                % sorted(n for n in set(names) if names.count(n) > 1))
-        for name in ("help", "quit", "tick", "rules", "reload", "settle",
+        for name in ("help", "quit", "rules", "reload", "settle",
                      "spawn_client", "dump_framebuffer", "dump"):
             expect(name in names,
                    "`%s` is not in the help list: %s" % (name, names))
