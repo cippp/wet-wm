@@ -10,6 +10,8 @@ the plate is there without `wet --tick` and without waiting for a tick:
 * `volume` with `70` draws `volume 70%` with a 70% bar; a `.txt` file shows its
   text and no bar;
 * the file stays while its OSD is on screen and is gone after `osd_timeout`;
+* writing the file that is on screen again updates its plate at once and
+  restarts its clock, instead of queueing behind itself;
 * two files dropped together are shown one after the other (the first is
   removed, the second still shows after it, then goes too);
 * a file that is not a value and not `.txt` is ignored and removed;
@@ -18,7 +20,9 @@ the plate is there without `wet --tick` and without waiting for a tick:
 Mutations caught: no IN_MOVED_TO (an atomic save never shows); no IN_CLOSE_WRITE
 (a plain `>` never shows); the file not unlinked at timeout (it is still there);
 a single slot without the queue (the second file is lost or both get removed at
-the first timeout).
+the first timeout); a rewrite of the visible file queued instead of updating the
+plate (the old value stays up); the runtime clock not restarted on that update
+(the file is unlinked early, while its plate is still up).
 """
 
 import os
@@ -155,6 +159,26 @@ def main():
         time.sleep(WAIT)
         expect(not os.path.exists(path),
                "the plain-written file is still there after its OSD ended")
+
+        # 2b. The same visible file written again: immediate update, new clock
+        drop_plain(osd_dir, "volume", "65\n")
+        check_bar(compositor, background, 65, "volume 65 before the rewrite")
+        time.sleep(0.45)
+        drop_plain(osd_dir, "volume", "60\n")
+        drop_plain(osd_dir, "volume", "55\n")
+        time.sleep(0.15)
+        check_bar(compositor, background, 55, "volume 55 after two quick rewrites")
+        path = os.path.join(osd_dir, "volume")
+        time.sleep(0.45)
+        expect(os.path.exists(path),
+               "the refreshed file was unlinked on its old clock")
+        check_bar(compositor, background, 55,
+                  "volume 55 still up on the restarted clock")
+        time.sleep(WAIT)
+        expect(not os.path.exists(path),
+               "the refreshed file is still there after its new osd_timeout")
+        expect(plate(compositor, background) is None,
+               "the refreshed OSD is still there after its new osd_timeout")
 
         # 3. Two files at once: shown one after the other, neither lost
         drop_atomic(osd_dir, runtime, "volume", "30\n")

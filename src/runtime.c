@@ -1250,6 +1250,28 @@ static void runtime_osd_add(struct wm *wm, const char *name) {
 		unlink(path);
 		return;
 	}
+	if (wm->osd_current != NULL && strcmp(wm->osd_current, path) == 0) {
+		// The file on screen was written again (`echo 60 > volume`, a key
+		// repeat): update that plate now and restart both clocks. Queueing
+		// it would leave the old value up until its timeout, and the
+		// timeout would unlink the file before the queued entry is read
+		if (wm->config.osd_timeout == 0) {
+			unlink(wm->osd_current);
+			free(wm->osd_current);
+			wm->osd_current = NULL;
+			if (wm->osd_timer != NULL) {
+				wl_event_source_timer_update(wm->osd_timer, 0);
+			}
+			runtime_osd_show_next(wm);
+			return;
+		}
+		notify_osd(wm, text, value);
+		if (wm->osd_timer != NULL) {
+			wl_event_source_timer_update(wm->osd_timer,
+				wm->config.osd_timeout);
+		}
+		return;
+	}
 	for (int i = 0; i < wm->osd_queue_count; i++) {
 		if (strcmp(wm->osd_queue[i], path) == 0) {
 			return;
