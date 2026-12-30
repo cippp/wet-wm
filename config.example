@@ -988,6 +988,7 @@ shot_dir = ~/Pictures
 
 # What a window gets, by what it says about itself: `rule = <app_id> "<title>"`
 # and then the actions, `float` or `tile`, `workspace <1..9>`, `sendfollow`,
+# `switchurgent`,
 # `titlebar <none|float|all>`, `tiled_first`,
 # `inhibit_idle <visible|focus|always>`, `follow`, `exact`, `size <WxH>`,
 # `pos <x> <y>` or `center`, `blur <0|1>`, `shadow <0|1>`,
@@ -1024,6 +1025,13 @@ shot_dir = ~/Pictures
 # screen it stays there instead of toggling back. A late title still waits
 # hidden for the same workspace rule, then appears on the destination.
 # rule = firefox "Private Browsing" workspace 4 tile sendfollow
+#
+# `switchurgent` is for the window that asks to be activated from another
+# workspace (xdg-activation: a link clicked in a terminal, a browser's
+# notification): instead of only marking it urgent, the view switches to its
+# workspace and the window takes the focus. Without the rule the window only
+# becomes urgent and the infobar's cell offers the move.
+# rule = firefox * switchurgent
 #
 # A rule that says nothing about a field leaves that field alone, the rules
 # apply in the order of the file, and the last one that speaks wins (a window is

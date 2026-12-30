@@ -64,6 +64,28 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
 		return;
 	}
 	if (!client_visible(wm, client)) {
+		// A rule can ask for the screen to follow the window: the same move
+		// the infobar's cell offers, made for the person when a window's
+		// app_id/title matches a `switchurgent` rule (click on a link in a
+		// terminal, browser on another workspace)
+		const char *app_id = client_app_id(client);
+		const char *title = client_title(client);
+		bool follow = false;
+		for (int i = 0; i < wm->rules_count; i++) {
+			const struct rule *rule = &wm->rules[i];
+			if (rule->switch_urgent && rule_matches(rule, app_id, title)) {
+				follow = true;
+				break;
+			}
+		}
+		if (follow) {
+			wlr_log(WLR_INFO, "wet: client %d activated on another "
+				"workspace, switching to it", client->id);
+			client_set_urgent(wm, client, false);
+			workspace_switch(wm, client->workspace);
+			wm_set_focus(wm, client->id);
+			return;
+		}
 		// On another workspace: the window keeps the focus it had there, and
 		// the screen is not taken from whoever is typing. What it asked for
 		// is a place in the infobar: a cell that brings its workspace, and

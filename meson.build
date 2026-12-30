@@ -334,7 +334,7 @@ if test_client != ''
 	endif
 	foreach scenario : ['config', 'config_spawn', 'config_effects', 'nested',
 		'config_autostart', 'config_wallpaper', 'startup_command',
-		'config_duplicate_bind', 'tiled_state', 'protocols',
+		'config_duplicate_bind', 'tiled_state', 'protocols', 'urgent_switch',
 		'workspace_swap', 'dialog', 'toplevel_list',
 		'fullscreen', 'maximize', 'gaps', 'snap', 'snap_window', 'tile_smaller',
 		'tile_even', 'damage',

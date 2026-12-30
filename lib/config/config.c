@@ -740,7 +740,7 @@ static const struct key keys[] = {
 			true },
 	{ "rule", KEY_RULE, 0, 0, 0, 0, 0, 0,
 			"rule = <app_id|*> \"<title|*>\" [float|tile] "
-			"[workspace <n>] [sendfollow] [titlebar <none|float|all>] "
+			"[workspace <n>] [sendfollow] [switchurgent] [titlebar <none|float|all>] "
 			"[tiled_first] [inhibit_idle <visible|focus|always>] [follow] "
 			"[exact] [size <WxH>] [pos <x> <y>|center] [blur <0|1>] "
 			"[shadow <0|1>] [opacity <0..100>] [invert <0|1>] [sticky] "
@@ -1839,6 +1839,7 @@ bool rule_same(const struct rule *a, const struct rule *b) {
 		&& a->tiled_first == b->tiled_first
 		&& a->follow == b->follow
 		&& a->sendfollow == b->sendfollow
+		&& a->switch_urgent == b->switch_urgent
 		&& a->exact == b->exact
 		&& a->width == b->width
 		&& a->height == b->height
@@ -2780,6 +2781,8 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 				rule.follow = true;
 			} else if (strcmp(tokens[i], "sendfollow") == 0) {
 				rule.sendfollow = true;
+			} else if (strcmp(tokens[i], "switchurgent") == 0) {
+				rule.switch_urgent = true;
 			} else if (strcmp(tokens[i], "exact") == 0) {
 				rule.exact = true;
 			} else if (strcmp(tokens[i], "size") == 0
@@ -3618,6 +3621,9 @@ void config_dump(const struct config *config,
 				}
 				if (rule->sendfollow) {
 					fprintf(out, " sendfollow");
+				}
+				if (rule->switch_urgent) {
+					fprintf(out, " switchurgent");
 				}
 				if (rule->titlebar >= 0) {
 					fprintf(out, " titlebar %s",

@@ -1639,6 +1639,49 @@ static void test_rule_sendfollow(void) {
 	free(dumped);
 }
 
+/* `switchurgent` takes any matching window's activation request from another
+ * workspace to that workspace: it parses, it is its own rule (a line with it
+ * and a line without it are two rules), and the dump writes it back. */
+static void test_rule_switch_urgent(void) {
+	char err[256] = "";
+	struct config config;
+	const char *text = "rule = firefox * switchurgent\n"
+		"rule = firefox *\n";
+	if (!parse_inline(text, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: a switchurgent rule: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("switchurgent parses and is distinct from the plain rule",
+			config.rules_count == 2 && config.rules[0].switch_urgent
+			&& !config.rules[1].switch_urgent);
+
+	char *dumped = NULL;
+	size_t dumped_len = 0;
+	FILE *stream = open_memstream(&dumped, &dumped_len);
+	if (stream == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	struct config_location location = { .inline_text = true,
+		.text = "$WET_CONFIG" };
+	config_dump(&config, &location, stream);
+	fclose(stream);
+	CHECK("the dump keeps switchurgent", dumped != NULL
+			&& strstr(dumped, "rule = firefox \"*\" switchurgent") != NULL);
+	struct config again;
+	if (!parse_inline(settings_lines(dumped != NULL ? dumped : ""),
+			&again, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: switchurgent dump does not parse: %s\n", err);
+		failures++;
+	} else {
+		CHECK("the switchurgent dump reads back", again.rules_count == 2
+				&& again.rules[0].switch_urgent);
+	}
+	free(dumped);
+}
+
 /* A rule matches a substring, so a line written as a pattern is a line that
  * matches nothing: it still parses, and the warning says why nothing happened. */
 static void test_rule_pattern_warning(void) {
@@ -1850,6 +1893,7 @@ int main(void) {
 	test_rule_pattern_warning();
 	test_long_rule_title();
 	test_rule_sendfollow();
+	test_rule_switch_urgent();
 	test_workspace_transition();
 	test_warp_springs();
 	test_blur_style();

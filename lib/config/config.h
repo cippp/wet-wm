@@ -474,6 +474,10 @@ struct rule {
 	// With `workspace <n>`: switch the view to that workspace when the rule
 	// moves the window there (the `sendfollow` keybinding, as a rule)
 	bool sendfollow;
+	// An activation request (xdg-activation) for a window matching this rule
+	// switches to its workspace and focuses it instead of only marking it
+	// urgent (`switchurgent`)
+	bool switch_urgent;
 	bool exact;
 	// Initial float geometry (`size WxH`, `pos X Y`, `center`); 0/NONE is
 	// "the placement the file's `placement` asks for"
