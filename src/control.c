@@ -1813,7 +1813,7 @@ void cmd_osd(struct control *control, int argc, char **argv, void *data) {
 	} else {
 		snprintf(text, sizeof(text), "%s %ld%%", argv[1], value);
 	}
-	notify_osd(wm, text, (int)value);
+	notify_osd(wm, argv[1], text, (int)value);
 	control_reply_ok(control, argv[0]);
 }
 

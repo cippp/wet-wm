@@ -1306,6 +1306,8 @@ struct wm {
 		struct {
 			struct wlr_scene_tree *tree;
 			struct wlr_scene_buffer *scene_buffer;
+			// The plate's blur node, under the plate, when blur is on
+			struct wlr_scene_blur *blur;
 			int width;
 			int height;
 			struct wlr_scene_rect *bar;
@@ -2181,7 +2183,7 @@ void notify_show(struct wm *wm, const char *text, enum notify_urgency urgency,
  * no sound — and `osd_timeout = 0` draws nothing. A second call replaces the
  * plate and restarts its clock */
 #define OSD_VALUE_MAX 150
-void notify_osd(struct wm *wm, const char *text, int value);
+void notify_osd(struct wm *wm, const char *name, const char *text, int value);
 /* An error of the WM's own (a config line that does not parse): a plate like
  * the toast but with no clock — it stays until a click on it or a message that
  * replaces it — and one copy on every enabled output. Never recorded in the

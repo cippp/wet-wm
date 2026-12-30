@@ -1201,7 +1201,7 @@ void runtime_watch_fini(struct wm *wm) {
 #define OSD_TEXT_MAX 256
 
 static bool osd_file_read(const char *path, char *text, size_t textlen,
-		int *value) {
+		char *name, size_t namelen, int *value) {
 	struct stat st;
 
 	if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode)
@@ -1232,9 +1232,11 @@ static bool osd_file_read(const char *path, char *text, size_t textlen,
 	}
 	const char *base = strrchr(path, '/');
 	base = base != NULL ? base + 1 : path;
-	size_t namelen = strlen(base);
-	if (namelen > 4 && strcmp(base + namelen - 4, ".txt") == 0) {
-		// A free message: one line on the plate, newlines folded to spaces
+	size_t baselen = strlen(base);
+	if (baselen > 4 && strcmp(base + baselen - 4, ".txt") == 0) {
+		// A free message: one line on the plate, newlines folded to spaces,
+		// and no name behind an icon: the file says a sentence, not a value
+		name[0] = '\0';
 		size_t out = 0;
 		for (const char *c = start; *c != '\0' && out + 1 < textlen; c++) {
 			text[out++] = (*c == '\n' || *c == '\r') ? ' ' : *c;
@@ -1256,6 +1258,7 @@ static bool osd_file_read(const char *path, char *text, size_t textlen,
 		return false;
 	}
 	snprintf(text, textlen, "%s %ld%%", base, parsed);
+	snprintf(name, namelen, "%s", base);
 	*value = (int)parsed;
 	return true;
 }
@@ -1281,8 +1284,10 @@ static void runtime_osd_show_next(struct wm *wm) {
 		memmove(wm->osd_queue, wm->osd_queue + 1,
 			(size_t)wm->osd_queue_count * sizeof(wm->osd_queue[0]));
 		char text[OSD_TEXT_MAX];
+		char name[OSD_TEXT_MAX];
 		int value = 0;
-		if (!osd_file_read(path, text, sizeof(text), &value)) {
+		if (!osd_file_read(path, text, sizeof(text), name, sizeof(name),
+				&value)) {
 			unlink(path);
 			free(path);
 			continue;
@@ -1295,7 +1300,7 @@ static void runtime_osd_show_next(struct wm *wm) {
 			continue;
 		}
 		wm->osd_current = path;
-		notify_osd(wm, text, value);
+		notify_osd(wm, name, text, value);
 		if (wm->osd_timer != NULL) {
 			wl_event_source_timer_update(wm->osd_timer,
 				wm->config.osd_timeout);
@@ -1315,8 +1320,10 @@ static void runtime_osd_add(struct wm *wm, const char *name) {
 		return;
 	}
 	char text[OSD_TEXT_MAX];
+	char osd_name[OSD_TEXT_MAX];
 	int value = 0;
-	if (!osd_file_read(path, text, sizeof(text), &value)) {
+	if (!osd_file_read(path, text, sizeof(text), osd_name, sizeof(osd_name),
+			&value)) {
 		wlr_log(WLR_INFO, "wet: osd: ignoring %s (not a value or .txt)",
 			path);
 		unlink(path);
@@ -1337,7 +1344,7 @@ static void runtime_osd_add(struct wm *wm, const char *name) {
 			runtime_osd_show_next(wm);
 			return;
 		}
-		notify_osd(wm, text, value);
+		notify_osd(wm, osd_name, text, value);
 		if (wm->osd_timer != NULL) {
 			wl_event_source_timer_update(wm->osd_timer,
 				wm->config.osd_timeout);

@@ -463,6 +463,17 @@ if test_client != ''
 			suite: 'gpu',
 			timeout: 120,
 		)
+		# The OSD over a blurred backdrop, and its icon (test/osd_blur.py)
+		test(
+			'osd_blur',
+			python3,
+			args: [
+				files('test/osd_blur.py'),
+				wet_exe.full_path(),
+			],
+			suite: 'gpu',
+			timeout: 120,
+		)
 		# The font, which is the one setting whose value is prose: a pattern
 		# with a space in it, which no other key here takes
 		test(

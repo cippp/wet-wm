@@ -226,7 +226,7 @@ static bool notify_icon(struct wm *wm, const char *app_id, const char *app_icon,
 static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
 		enum notify_urgency urgency, const struct notify_detail *detail,
 		const uint32_t *own_foreground, const uint32_t *own_background,
-		int max_width) {
+		int max_width, const char *own_icon) {
 	bool critical = urgency >= NOTIFY_CRITICAL;
 	// The OSD has colours of its own; a toast's are the urgency's
 	uint32_t foreground = own_foreground != NULL ? *own_foreground
@@ -253,6 +253,11 @@ static struct wlr_buffer *notify_draw(struct wm *wm, const char *text,
 		icon.width = detail->image_width;
 		icon.height = detail->image_height;
 		has_icon = true;
+	} else if (icon_size > 0 && own_icon != NULL && own_icon[0] != '\0') {
+		// The OSD names its icon directly (`volume`, `brightness`): it
+		// has no client and no desktop entry to ask
+		has_icon = notify_icon(wm, NULL, own_icon, icon_size, &icon);
+		moved = has_icon;
 	} else if (icon_size > 0) {
 		has_icon = notify_icon(wm, detail != NULL ? detail->app_id : NULL,
 			detail != NULL ? detail->app_icon : NULL, icon_size, &icon);
@@ -459,6 +464,12 @@ static void notify_stack_place(struct wm *wm) {
 		wm->notify.osd.has_box = true;
 		// The bar is a node of the same tree, not part of the buffer: it
 		// moves with the plate when the stack puts the OSD in a new row
+		if (wm->notify.osd.blur != NULL) {
+			wlr_scene_blur_set_size(wm->notify.osd.blur,
+				wm->notify.osd.box.width, wm->notify.osd.box.height);
+			wlr_scene_node_set_position(&wm->notify.osd.blur->node,
+				wm->notify.osd.box.x, wm->notify.osd.box.y);
+		}
 		if (wm->notify.osd.bar != NULL) {
 			wlr_scene_node_set_position(&wm->notify.osd.bar->node,
 				wm->notify.osd.box.x + NOTIFY_PAD,
@@ -565,7 +576,7 @@ void notify_show(struct wm *wm, const char *text,
 	}
 
 	struct wlr_buffer *buffer = notify_draw(wm, text, urgency, detail, NULL,
-		NULL, (int)(box.width * NOTIFY_MAX_WIDTH));
+		NULL, (int)(box.width * NOTIFY_MAX_WIDTH), NULL);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the message: %s", text);
 		return;
@@ -633,6 +644,7 @@ static void notify_osd_dismiss(struct wm *wm) {
 		wm->notify.osd.tree = NULL;
 	}
 	wm->notify.osd.scene_buffer = NULL;
+	wm->notify.osd.blur = NULL;
 	wm->notify.osd.bar = NULL;
 	wm->notify.osd.has_box = false;
 	// The toast, if it is up, moves up into the place the OSD left
@@ -646,7 +658,7 @@ static int notify_osd_timeout(void *data) {
 	return 0;
 }
 
-void notify_osd(struct wm *wm, const char *text, int value) {
+void notify_osd(struct wm *wm, const char *name, const char *text, int value) {
 	if (value < 0) {
 		value = 0;
 	}
@@ -665,13 +677,34 @@ void notify_osd(struct wm *wm, const char *text, int value) {
 		return;
 	}
 	notify_osd_dismiss(wm);
+	bool blur = wm->blur_passes > 0 && wm->blur_radius > 0;
+	// With the blur on, an opaque plate would hide it: the default colour
+	// gets an alpha a person can see the backdrop through, and a colour the
+	// config already gave an alpha keeps its own
+	uint32_t background = wm->config.osd_color;
+	if (blur && (background >> 24) == 0xff) {
+		background = (0xc7u << 24) | (background & 0x00ffffffu);
+	}
 	struct wlr_buffer *buffer = notify_draw(wm, text, NOTIFY_NORMAL, NULL,
-		&wm->config.osd_text_color, &wm->config.osd_color, -1);
+		&wm->config.osd_text_color, &background, -1, name);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the OSD: %s", text);
 		return;
 	}
 	struct wlr_scene_tree *tree = wlr_scene_tree_create(&wm->scene->tree);
+	// The OSD's own radius, or the windows' when none was set
+	struct fx_corner_radii osd_radii = wm->config.osd_radius < 0
+		? wm->corner_radii : corner_radii_all(wm->config.osd_radius);
+	// The blur node is the first child of the tree, so it is under the plate,
+	// and the same size and corners: what shows through the plate is blurred
+	struct wlr_scene_blur *osd_blur = NULL;
+	if (tree != NULL && blur) {
+		osd_blur = wlr_scene_blur_create(tree, buffer->width,
+			buffer->height);
+		if (osd_blur != NULL && !fx_corner_radii_is_empty(&osd_radii)) {
+			wlr_scene_blur_set_corner_radii(osd_blur, osd_radii);
+		}
+	}
 	struct wlr_scene_buffer *scene_buffer = tree != NULL
 		? wlr_scene_buffer_create(tree, buffer) : NULL;
 	wlr_buffer_drop(buffer);
@@ -682,14 +715,12 @@ void notify_osd(struct wm *wm, const char *text, int value) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the OSD: %s", text);
 		return;
 	}
-	// The OSD's own radius, or the windows' when none was set
-	struct fx_corner_radii osd_radii = wm->config.osd_radius < 0
-		? wm->corner_radii : corner_radii_all(wm->config.osd_radius);
 	if (!fx_corner_radii_is_empty(&osd_radii)) {
 		wlr_scene_buffer_set_corner_radii(scene_buffer, osd_radii);
 	}
 	wm->notify.osd.tree = tree;
 	wm->notify.osd.scene_buffer = scene_buffer;
+	wm->notify.osd.blur = osd_blur;
 	wm->notify.osd.width = scene_buffer->buffer != NULL
 		? scene_buffer->buffer->width : 0;
 	wm->notify.osd.height = scene_buffer->buffer != NULL
@@ -866,7 +897,7 @@ void notify_error(struct wm *wm, const char *text) {
 	}
 #ifdef HAVE_FCFT
 	struct wlr_buffer *buffer = notify_draw(wm, text, NOTIFY_CRITICAL, NULL,
-		NULL, NULL, -1);
+		NULL, NULL, -1, NULL);
 	if (buffer == NULL) {
 		wlr_log(WLR_ERROR, "wet: cannot draw the error: %s", text);
 		return;
