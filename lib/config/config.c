@@ -84,6 +84,7 @@ enum key_type {
 	// the three numeric warp fields
 	KEY_WARP_PRESET,
 	KEY_BLUR_STYLE,
+	KEY_BLUR_KIND,
 	// `float`, `all` or `none`: where a title bar of the WM's own is drawn
 	KEY_TITLEBAR,
 	// `bar` and `menu_prefer`: the names a launcher shows, separated by spaces.
@@ -531,6 +532,12 @@ static const struct key keys[] = {
 	{ "blur_style", KEY_BLUR_STYLE, offsetof(struct config, blur_style), 0,
 			0, 0, BLUR_STYLE_KAWASE, 0,
 			"blur_style = <kawase|win11|macos>", false, true },
+	// The blur's kernel, not its thickness or its look: `kawase` (the default)
+	// is the dual-Kawase chain, `box` resamples down and up plain and takes a
+	// mean over three boxes each way at the deepest level, with the same reach
+	{ "blur_kind", KEY_BLUR_KIND, offsetof(struct config, blur_kind), 0,
+			0, 0, BLUR_KERNEL_KAWASE, 0,
+			"blur_kind = <kawase|box>", false, true },
 	{ "shadow", KEY_FLOAT, offsetof(struct config, shadow_sigma), 0, 0, 200,
 			0, 0, "shadow = <sigma 0..200>", false, true },
 	// The wobble of a dragged window: how far it may trail behind the pointer,
@@ -861,6 +868,10 @@ void config_defaults(struct config *config) {
 		case KEY_BLUR_STYLE:
 			*(enum blur_style *)(base + key->offset) =
 				(enum blur_style)key->def_a;
+			break;
+		case KEY_BLUR_KIND:
+			*(enum blur_kernel *)(base + key->offset) =
+				(enum blur_kernel)key->def_a;
 			break;
 		case KEY_TITLEBAR:
 			*(enum titlebar *)(base + key->offset) =
@@ -1354,6 +1365,30 @@ const char *blur_style_to_name(enum blur_style style) {
 		return "?";
 	}
 	return blur_style_names[style];
+}
+
+static const char *const blur_kind_names[] = {
+	[BLUR_KERNEL_KAWASE] = "kawase",
+	[BLUR_KERNEL_BOX] = "box",
+};
+
+bool blur_kind_from_name(const char *name, enum blur_kernel *kind) {
+	for (size_t i = 0; i < sizeof(blur_kind_names)
+			/ sizeof(blur_kind_names[0]); i++) {
+		if (strcmp(name, blur_kind_names[i]) == 0) {
+			*kind = (enum blur_kernel)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *blur_kind_to_name(enum blur_kernel kind) {
+	if (kind < 0 || (size_t)kind >= sizeof(blur_kind_names)
+			/ sizeof(blur_kind_names[0])) {
+		return "?";
+	}
+	return blur_kind_names[kind];
 }
 
 static const char *const titlebar_names[] = {
@@ -2233,6 +2268,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum blur_style *)(base + key->offset) = style;
+		return true;
+	}
+	case KEY_BLUR_KIND: {
+		enum blur_kernel kind;
+		if (!blur_kind_from_name(value, &kind)) {
+			break;
+		}
+		*(enum blur_kernel *)(base + key->offset) = kind;
 		return true;
 	}
 	case KEY_TITLEBAR: {
@@ -3507,6 +3550,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, blur_style_to_name(
 					*(const enum blur_style *)(base + key->offset)));
+			break;
+		case KEY_BLUR_KIND:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, blur_kind_to_name(
+					*(const enum blur_kernel *)(base + key->offset)));
 			break;
 		case KEY_FOCUS_TRANSITION:
 			dump_origin(out, config, key);

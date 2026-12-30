@@ -1503,6 +1503,8 @@ void effects_refresh(struct wm *wm) {
 	struct blur_style_values blur = blur_style_values(wm->blur_style);
 	wlr_scene_set_blur_data(wm->scene, wm->blur_passes, wm->blur_radius,
 		blur.noise, blur.brightness, blur.contrast, blur.saturation);
+	wlr_scene_set_blur_kind(wm->scene,
+		wm->blur_kind == BLUR_KERNEL_BOX ? BLUR_KIND_BOX : BLUR_KIND_KAWASE);
 	wlr_scene_set_blur_tint(wm->scene, blur.tint[0], blur.tint[1],
 		blur.tint[2], blur.tint_amount);
 	// The scene draws the popups' content, so their corners are its setting and

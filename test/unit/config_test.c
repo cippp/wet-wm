@@ -120,6 +120,8 @@ static void test_defaults(void) {
 			&& config.blur_radius == 0 && config.shadow_sigma == 0.0f);
 	CHECK("the blur look is the plain chain by default",
 			config.blur_style == BLUR_STYLE_KAWASE);
+	CHECK("the blur kernel is kawase by default",
+			config.blur_kind == BLUR_KERNEL_KAWASE);
 	CHECK("the cache is off by default", !config.blur_cache);
 	CHECK("a window is opaque by default, and its frame with it",
 			config.opacity == 100 && !config.opacity_effects);
@@ -1993,6 +1995,65 @@ static void test_blur_style(void) {
 			&& config.blur_style == BLUR_STYLE_KAWASE);
 }
 
+/* The blur's kernel: default is kawase, both names read and write back through
+ * the dump, and an unknown one is a warning that leaves the default. */
+static void test_blur_kind(void) {
+	char err[256] = "";
+	struct config config;
+	if (!parse("", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: blur kind default: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the blur kind starts at kawase",
+			config.blur_kind == BLUR_KERNEL_KAWASE);
+
+	for (int k = BLUR_KERNEL_KAWASE; k <= BLUR_KERNEL_BOX; k++) {
+		char line[64];
+		snprintf(line, sizeof(line), "blur_kind = %s\n",
+				blur_kind_to_name((enum blur_kernel)k));
+		if (!parse(line, &config, err, sizeof(err), NULL)
+				|| config.blur_kind != (enum blur_kernel)k) {
+			fprintf(stderr, "config: blur kind %s failed\n", line);
+			failures++;
+		}
+	}
+
+	if (!parse("blur_kind = box\n", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: blur kind box: %s\n", err);
+		failures++;
+		return;
+	}
+	char *text = NULL;
+	size_t size = 0;
+	FILE *out = open_memstream(&text, &size);
+	if (out == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	struct config_location location = { .inline_text = true,
+		.text = "$WET_CONFIG" };
+	config_dump(&config, &location, out);
+	fclose(out);
+	CHECK("the dump keeps blur_kind = box",
+			text != NULL && strstr(text, "blur_kind = box\n") != NULL);
+	free(text);
+
+	struct warnings warnings = {0};
+	if (!parse("blur_kind = gaussian\n", &config, err, sizeof(err),
+			&warnings)) {
+		fprintf(stderr, "config: unknown blur kind: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("an unknown blur kind is a warning and leaves the default",
+			warnings.count == 1
+			&& strstr(warnings.text[0], "line 1") != NULL
+			&& strstr(warnings.text[0], "blur_kind") != NULL
+			&& config.blur_kind == BLUR_KERNEL_KAWASE);
+}
+
 int main(void) {
 	test_defaults();
 	test_every_key();
@@ -2020,6 +2081,7 @@ int main(void) {
 	test_window_transition();
 	test_warp_springs();
 	test_blur_style();
+	test_blur_kind();
 
 	if (failures != 0) {
 		fprintf(stderr, "config: %d check(s) failed\n", failures);

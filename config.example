@@ -555,6 +555,12 @@ blur = 2 4
 # line's choice, and `0` there is still no blur node at all.
 blur_style = kawase
 
+# The blur's kernel: `kawase` (the default) is the dual-Kawase chain, `box`
+# resamples down and up plain and takes a mean over three box passes each way
+# at the deepest level, with the same reach. Not the thickness (`blur`) and not
+# the look (`blur_style`). `0` on the `blur` line is still no blur at all.
+blur_kind = kawase
+
 # A window's blur samples the cached backdrop instead of re-blurring the
 # wallpaper every frame. 0 or 1, default 0. Measured in tiling (a window
 # over the whole output, December 2026): the blur's own GPU cost drops by

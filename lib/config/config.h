@@ -113,6 +113,16 @@ enum blur_style {
 	BLUR_STYLE_MACOS,
 };
 
+/* Which kernel the blur chain runs (wlrain's enum blur_kind): `kawase`, the
+ * default and the frame without this line, is the dual-Kawase chain; `box`
+ * resamples down and up plain and runs three box passes each way at the
+ * deepest level, with the same reach. The thickness (`blur = passes radius`)
+ * is a separate choice. */
+enum blur_kernel {
+	BLUR_KERNEL_KAWASE,
+	BLUR_KERNEL_BOX,
+};
+
 /* Where the WM draws a title bar of its own: on the floating windows only, which
  * is the default — a tiled window has no pixel to spare and nothing to drag it
  * by, a floating one has both — or on every window, or nowhere. `none` is the
@@ -630,6 +640,8 @@ struct config {
 	int blur_radius;
 	// The blur's post-processing: see enum blur_style
 	enum blur_style blur_style;
+	// The blur's kernel: see enum blur_kernel
+	enum blur_kernel blur_kind;
 	float shadow_sigma;
 	int border_width;
 	// The floating window's border, when it differs from `border`'s: a float
@@ -1031,6 +1043,8 @@ void warp_preset_values(enum warp_preset preset, float *stiffness,
 		float *drag, float *move_factor);
 bool blur_style_from_name(const char *name, enum blur_style *style);
 const char *blur_style_to_name(enum blur_style style);
+bool blur_kind_from_name(const char *name, enum blur_kernel *kind);
+const char *blur_kind_to_name(enum blur_kernel kind);
 bool titlebar_from_name(const char *name, enum titlebar *titlebar);
 const char *titlebar_to_name(enum titlebar titlebar);
 bool rule_inhibit_from_name(const char *name, enum rule_inhibit *inhibit);
