@@ -227,6 +227,18 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	wm->scroll_speed = config->scroll_speed;
 	wm->focus_on_scroll = config->focus_on_scroll;
 	wm->sloppy_focus = config->sloppy_focus;
+	// The pointer device settings are libinput's, so a reload walks the
+	// pointers that exist; one that arrives later is given them where it is
+	// created
+	wm->tap_to_click = config->tap_to_click;
+	wm->tap_and_drag = config->tap_and_drag;
+	wm->natural_scroll = config->natural_scroll;
+	wm->left_handed = config->left_handed;
+	wm->accel_profile = config->accel_profile;
+	wm->accel_speed = config->accel_speed;
+	if (!startup) {
+		pointer_devices_apply(wm);
+	}
 	wm->gradient = config->gradient;
 	wm->gradient_angle = config->gradient_angle;
 	wm->gradient_from = config->gradient_from;

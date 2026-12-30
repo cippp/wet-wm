@@ -248,6 +248,15 @@ enum frame_box {
 	FRAME_GEOMETRY,
 };
 
+/* A pointer device's acceleration profile: the device's own (NONE, the
+ * default — the file says nothing), adaptive or flat. Translated to
+ * libinput's own enum where the device is configured (src/wm.c). */
+enum accel_profile {
+	ACCEL_PROFILE_NONE = 0,
+	ACCEL_PROFILE_ADAPTIVE,
+	ACCEL_PROFILE_FLAT,
+};
+
 /* How the ring's colour gets from one window to another: mixed over the whole
  * frame (`mix`), or wiped across it by a front that runs left to right (`sweep`).
  * The duration is `animations[focus]` either way; a duration of 0 is the colour
@@ -409,7 +418,7 @@ enum opacity_mode {
  * longest the theme ships, and a path is not what this is */
 #define NOTIFY_SOUND_NAME 64
 
-#define CONFIG_KEY_MAX 128
+#define CONFIG_KEY_MAX 160
 
 /* The files a config was read from: the one that was named, and the fragments it
  * includes, in the order the parser met them. `origin.file` indexes this, and 0
@@ -665,6 +674,18 @@ struct config {
 	// Whether a window takes the focus when the pointer enters it, without a
 	// click (dwl's `sloppyfocus`). Off: the focus is what a click decides
 	bool sloppy_focus;
+	// The pointer device's own settings, applied through libinput when a
+	// device arrives and again on reload: -1 is "the file says nothing, keep
+	// the device's default". `tap_to_click` and `tap_and_drag` apply only to
+	// touchpads (libinput refuses them on a mouse); `natural_scroll` and
+	// `left_handed` where the device has them; `accel_profile` None is unset
+	// and `accel_speed` 0 is libinput's neutral speed
+	int tap_to_click;
+	int tap_and_drag;
+	int natural_scroll;
+	int left_handed;
+	enum accel_profile accel_profile;
+	float accel_speed;
 	// The launcher bar: the names it shows (empty is no bar — no plate, no
 	// icons, no work), the size of a resting icon in px, and the edge it is
 	// drawn on. The names are resolved through `lib/desktop` when the WM starts
@@ -1005,6 +1026,8 @@ bool bar_position_from_name(const char *name, enum bar_position *position);
 const char *bar_position_to_name(enum bar_position position);
 bool frame_from_name(const char *name, enum frame_box *frame);
 const char *frame_to_name(enum frame_box frame);
+bool accel_profile_from_name(const char *name, enum accel_profile *profile);
+const char *accel_profile_to_name(enum accel_profile profile);
 bool shot_target_from_name(const char *name, enum shot_target *target);
 const char *shot_target_to_name(enum shot_target target);
 bool layout_from_name(const char *name, enum layout *layout);

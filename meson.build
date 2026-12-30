@@ -36,6 +36,9 @@ if not wlroots_dep.found()
 	endif
 endif
 wayland_server_dep = dependency('wayland-server')
+# libinput's own device settings (tap-to-click, natural scroll, acceleration)
+# are applied through wlr_libinput_get_device_handle() in src/wm.c
+libinput_dep = dependency('libinput')
 pixman_dep = dependency('pixman-1')
 xkbcommon_dep = dependency('xkbcommon')
 # Text for the WM's own messages: fcft is the rasterizer a bar in this family of
@@ -237,8 +240,9 @@ wet_exe = executable(
 		'lib/config', 'lib/background', 'lib/icon', 'lib/menu', 'lib/desktop',
 		'lib/thumbnail', umbrella_rel / 'lib/control'),
 	link_with: [lib_monitor, lib_config, lib_desktop, lib_menu],
-	dependencies: [wlroots_dep, wayland_server_dep, pixman_dep, xkbcommon_dep,
-		background_dep, icon_dep, fcft_dep, dbus_dep, thumbnail_dep],
+	dependencies: [wlroots_dep, wayland_server_dep, libinput_dep, pixman_dep,
+		xkbcommon_dep, background_dep, icon_dep, fcft_dep, dbus_dep,
+		thumbnail_dep],
 	install: true,
 )
 

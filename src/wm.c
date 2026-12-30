@@ -12,6 +12,7 @@
 #include "menu.h"
 #include "welcome.h"
 #include "protocols/protocols.h"
+#include <wlr/backend/libinput.h>
 
 // The band around a float's edge the pointer is in, and the shape it gives it:
 // defined below the drag, called from every motion
@@ -2447,6 +2448,94 @@ void keyboards_repeat_apply(struct wm *wm) {
 	}
 }
 
+/* A pointer's own settings, through libinput: the touchpad's tap switch and
+ * tap-drag, natural scroll, left-handed buttons and acceleration. -1 in the
+ * file is unset and the device keeps libinput's default; tap functions are
+ * applied only where the device says it is a touchpad (a finger count), so a
+ * mouse never gets a tap from a touchpad line. */
+static void pointer_device_apply(struct wm *wm, struct wlr_input_device *device) {
+	if (!wlr_input_device_is_libinput(device)) {
+		return;
+	}
+	struct libinput_device *libinput = wlr_libinput_get_device_handle(device);
+	if (libinput == NULL) {
+		return;
+	}
+	const bool touchpad =
+		libinput_device_config_tap_get_finger_count(libinput) > 0;
+	if (touchpad && wm->tap_to_click >= 0
+			&& libinput_device_config_tap_set_enabled(libinput,
+				wm->tap_to_click ? LIBINPUT_CONFIG_TAP_ENABLED
+					: LIBINPUT_CONFIG_TAP_DISABLED) != LIBINPUT_CONFIG_STATUS_SUCCESS) {
+		wlr_log(WLR_ERROR, "wet: cannot set tap-to-click on %s", device->name);
+	}
+	if (touchpad && wm->tap_and_drag >= 0
+			&& libinput_device_config_tap_set_drag_enabled(libinput,
+				wm->tap_and_drag ? LIBINPUT_CONFIG_DRAG_ENABLED
+					: LIBINPUT_CONFIG_DRAG_DISABLED) != LIBINPUT_CONFIG_STATUS_SUCCESS) {
+		wlr_log(WLR_ERROR, "wet: cannot set tap-and-drag on %s", device->name);
+	}
+	if (wm->natural_scroll >= 0
+			&& libinput_device_config_scroll_has_natural_scroll(libinput)
+			&& libinput_device_config_scroll_set_natural_scroll_enabled(libinput,
+				wm->natural_scroll) != LIBINPUT_CONFIG_STATUS_SUCCESS) {
+		wlr_log(WLR_ERROR, "wet: cannot set natural scroll on %s", device->name);
+	}
+	if (wm->left_handed >= 0
+			&& libinput_device_config_left_handed_is_available(libinput)
+			&& libinput_device_config_left_handed_set(libinput,
+				wm->left_handed) != LIBINPUT_CONFIG_STATUS_SUCCESS) {
+		wlr_log(WLR_ERROR, "wet: cannot set left-handed on %s", device->name);
+	}
+	if (libinput_device_config_accel_is_available(libinput)) {
+		if (wm->accel_profile != ACCEL_PROFILE_NONE
+				&& libinput_device_config_accel_set_profile(libinput,
+					wm->accel_profile == ACCEL_PROFILE_FLAT
+						? LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT
+						: LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE)
+					!= LIBINPUT_CONFIG_STATUS_SUCCESS) {
+			wlr_log(WLR_ERROR, "wet: cannot set accel profile on %s",
+				device->name);
+		}
+		if (libinput_device_config_accel_set_speed(libinput,
+				wm->accel_speed) != LIBINPUT_CONFIG_STATUS_SUCCESS) {
+			wlr_log(WLR_ERROR, "wet: cannot set accel speed on %s",
+				device->name);
+		}
+	}
+}
+
+static void handle_pointer_device_destroy(struct wl_listener *listener,
+		void *data) {
+	struct pointer_device *pointer = wl_container_of(listener, pointer,
+		destroy);
+	wl_list_remove(&pointer->destroy.link);
+	wl_list_remove(&pointer->link);
+	free(pointer);
+}
+
+void pointer_device_create(struct wm *wm, struct wlr_input_device *device) {
+	struct pointer_device *pointer = calloc(1, sizeof(*pointer));
+	if (pointer == NULL) {
+		return;
+	}
+	pointer->wm = wm;
+	pointer->device = device;
+	pointer->destroy.notify = handle_pointer_device_destroy;
+	wl_signal_add(&device->events.destroy, &pointer->destroy);
+	wl_list_insert(&wm->pointer_devices, &pointer->link);
+	pointer_device_apply(wm, device);
+}
+
+/* A reload that changes a pointer setting walks the devices that exist; one
+ * that arrives later is given the settings where it is created. */
+void pointer_devices_apply(struct wm *wm) {
+	struct pointer_device *pointer;
+	wl_list_for_each(pointer, &wm->pointer_devices, link) {
+		pointer_device_apply(wm, pointer->device);
+	}
+}
+
 void handle_new_input(struct wl_listener *listener, void *data) {
 	struct wm *wm = wl_container_of(listener, wm, new_input);
 	struct wlr_input_device *device = data;
@@ -2461,6 +2550,9 @@ void handle_new_input(struct wl_listener *listener, void *data) {
 		seat_set_focus_keyboard(wm, find_client(wm, wm->focused));
 		break;
 	case WLR_INPUT_DEVICE_POINTER:
+		wlr_cursor_attach_input_device(wm->cursor, device);
+		pointer_device_create(wm, device);
+		break;
 	case WLR_INPUT_DEVICE_TOUCH:
 	case WLR_INPUT_DEVICE_TABLET:
 		wlr_cursor_attach_input_device(wm->cursor, device);

@@ -915,6 +915,15 @@ struct wm {
 	// Whether the pointer entering a window gives it the keyboard focus without
 	// a click (dwl's `sloppyfocus`), read where the pointer moves
 	bool sloppy_focus;
+	// The pointer device's own settings, as the file gives them: -1 is unset
+	// (the device keeps libinput's default). Applied where a pointer arrives
+	// and again when the config reloads (`pointer_devices_apply()`)
+	int tap_to_click;
+	int tap_and_drag;
+	int natural_scroll;
+	int left_handed;
+	enum accel_profile accel_profile;
+	float accel_speed;
 	// The window the pointer is over, for the focus a click gives, 0 for none,
 	// and whether the point was over one of its surfaces rather than over a
 	// decoration (a border, a shadow): over a surface the client gets the events
@@ -925,6 +934,8 @@ struct wm {
 	// focused gives it the keyboard
 	int pointer_layer;
 	struct wl_list keyboards; // struct keyboard.link
+	// The pointers, for the libinput settings a reload has to reapply
+	struct wl_list pointer_devices; // struct pointer_device.link
 	// What a Super-drag is doing, the window it grabbed and the geometry that
 	// window had when the grab began
 	enum cursor_mode cursor_mode;
@@ -1823,6 +1834,13 @@ struct keyboard {
 	struct wl_list link; // wm.keyboards
 };
 
+struct pointer_device {
+	struct wm *wm;
+	struct wlr_input_device *device;
+	struct wl_listener destroy;
+	struct wl_list link; // wm.pointer_devices
+};
+
 /* ---- what each file offers the others ---- */
 
 /* main.c */
@@ -2424,6 +2442,7 @@ void seat_scroll(struct wm *wm, uint32_t time_msec,
 // The config's autorepeat, on every keyboard that exists: at its creation and on
 // a reload, since the numbers are the keyboard's and not the file's
 void keyboards_repeat_apply(struct wm *wm);
+void pointer_devices_apply(struct wm *wm);
 void handle_cursor_frame(struct wl_listener *listener, void *data);
 // `ext-idle-notify-v1`: the global, and the one place that says "somebody
 // touched something" — every input path calls this, and a client that asked
@@ -2519,6 +2538,7 @@ void handle_keyboard_modifiers(struct wl_listener *listener,
 void handle_keyboard_key(struct wl_listener *listener, void *data);
 void handle_keyboard_destroy(struct wl_listener *listener, void *data);
 void keyboard_create(struct wm *wm, struct wlr_input_device *device);
+void pointer_device_create(struct wm *wm, struct wlr_input_device *device);
 void handle_new_input(struct wl_listener *listener, void *data);
 bool wm_input_init(struct wm *wm);
 void place_client(struct wm *wm, struct client *client);

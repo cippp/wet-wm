@@ -878,6 +878,20 @@ mod = super
 # their own answer whatever this says.
 # sloppy_focus = 0
 
+# The pointer device's own settings, through libinput: -1 (the default) is
+# unset, which keeps the device's own default, and 0/1 turns the switch off/on.
+# `tap_to_click` and `tap_and_drag` apply only to a touchpad (the device's
+# finger count says which; a mouse never gets a tap); `natural_scroll` and
+# `left_handed` where the device has them; `accel_profile` is `adaptive` or
+# `flat` (`default` is the device's own) and `accel_speed` is -1..1, 0 being
+# libinput's neutral speed.
+# tap_to_click = 1
+# tap_and_drag = 1
+# natural_scroll = 0
+# left_handed = 0
+# accel_profile = adaptive
+# accel_speed = 0
+
 # Whether the defaults above exist at all. 1, the default, is the table just
 # described; 0 leaves this file's `bind` lines and nothing else, so a key that is
 # not written here does nothing at all — the lines below are the whole table.

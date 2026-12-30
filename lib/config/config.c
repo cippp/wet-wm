@@ -107,6 +107,8 @@ enum key_type {
 	KEY_BAR_HOVER,
 	// `extents` or `geometry`: what the ring around a window goes around
 	KEY_FRAME,
+	// `adaptive` or `flat`: a pointer device's acceleration profile
+	KEY_ACCEL_PROFILE,
 	// `mix` or `sweep`: how the ring's colour moves to the window that has the
 	// focus, over `animations[focus]`
 	KEY_FOCUS_TRANSITION,
@@ -465,6 +467,23 @@ static const struct key keys[] = {
 	// is passing over it is the session changing what it types into
 	{ "sloppy_focus", KEY_BOOL, offsetof(struct config, sloppy_focus), 0, 0, 1, 0,
 			0, "sloppy_focus = <0|1>", false, true },
+	// The pointer device's own settings, through libinput: -1 is unset, which
+	// keeps the device's default; tap-to-click and tap-and-drag apply only to
+	// a touchpad (libinput refuses them on a mouse). `accel_speed` is -1..1,
+	// 0 is libinput's neutral speed
+	{ "tap_to_click", KEY_INT, offsetof(struct config, tap_to_click), 0, -1, 1,
+			-1, 0, "tap_to_click = <0|1, -1 unset>", false, true },
+	{ "tap_and_drag", KEY_INT, offsetof(struct config, tap_and_drag), 0, -1, 1,
+			-1, 0, "tap_and_drag = <0|1, -1 unset>", false, true },
+	{ "natural_scroll", KEY_INT, offsetof(struct config, natural_scroll), 0, -1,
+			1, -1, 0, "natural_scroll = <0|1, -1 unset>", false, true },
+	{ "left_handed", KEY_INT, offsetof(struct config, left_handed), 0, -1, 1,
+			-1, 0, "left_handed = <0|1, -1 unset>", false, true },
+	{ "accel_profile", KEY_ACCEL_PROFILE, offsetof(struct config, accel_profile),
+			0, 0, 0, ACCEL_PROFILE_NONE, 0,
+			"accel_profile = <adaptive|flat>", false, true },
+	{ "accel_speed", KEY_FLOAT, offsetof(struct config, accel_speed), 0, -1, 1,
+			0, 0, "accel_speed = <-1..1>", false, true },
 	// How many workspaces the session has: the digits that show one and the
 	// dots the infobar draws. `WORKSPACES` is the ceiling the arrays are sized
 	// for and what a file that says nothing gets, which is dwl's row of digits.
@@ -858,6 +877,10 @@ void config_defaults(struct config *config) {
 		case KEY_FRAME:
 			*(enum frame_box *)(base + key->offset) =
 				(enum frame_box)key->def_a;
+			break;
+		case KEY_ACCEL_PROFILE:
+			*(enum accel_profile *)(base + key->offset) =
+				(enum accel_profile)key->def_a;
 			break;
 		case KEY_FOCUS_TRANSITION:
 			*(enum focus_transition *)(base + key->offset) =
@@ -1464,6 +1487,34 @@ const char *frame_to_name(enum frame_box frame) {
 		return "?";
 	}
 	return frame_names[frame];
+}
+
+static const char *const accel_profile_names[] = {
+	[ACCEL_PROFILE_NONE] = "default",
+	[ACCEL_PROFILE_ADAPTIVE] = "adaptive",
+	[ACCEL_PROFILE_FLAT] = "flat",
+};
+
+bool accel_profile_from_name(const char *name, enum accel_profile *profile) {
+	for (size_t i = 0;
+			i < sizeof(accel_profile_names) / sizeof(accel_profile_names[0]);
+			i++) {
+		if (accel_profile_names[i] != NULL
+				&& strcmp(name, accel_profile_names[i]) == 0) {
+			*profile = (enum accel_profile)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *accel_profile_to_name(enum accel_profile profile) {
+	if (profile < 0
+			|| (size_t)profile >= sizeof(accel_profile_names)
+				/ sizeof(accel_profile_names[0])) {
+		return "?";
+	}
+	return accel_profile_names[profile];
 }
 
 bool new_window_from_name(const char *name, enum new_window *place) {
@@ -2338,6 +2389,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum frame_box *)(base + key->offset) = frame;
+		return true;
+	}
+	case KEY_ACCEL_PROFILE: {
+		enum accel_profile profile;
+		if (!accel_profile_from_name(value, &profile)) {
+			break;
+		}
+		*(enum accel_profile *)(base + key->offset) = profile;
 		return true;
 	}
 	case KEY_FOCUS_TRANSITION: {
@@ -3379,6 +3438,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, frame_to_name(
 					*(const enum frame_box *)(base + key->offset)));
+			break;
+		case KEY_ACCEL_PROFILE:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, accel_profile_to_name(
+					*(const enum accel_profile *)(base + key->offset)));
 			break;
 		case KEY_PLACEMENT:
 			dump_origin(out, config, key);

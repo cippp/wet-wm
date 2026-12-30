@@ -1682,6 +1682,77 @@ static void test_rule_switch_urgent(void) {
 	free(dumped);
 }
 
+/* The pointer device keys: unset by default (-1, the device's own default),
+ * parsed across the whole range, and the dump writes back what a file would
+ * have to say. `accel_profile` is a word and is not dumped when unset. */
+static void test_pointer_device_keys(void) {
+	struct config config;
+	char err[256] = "";
+	config_defaults(&config);
+	CHECK("pointer device keys start unset", config.tap_to_click == -1
+			&& config.tap_and_drag == -1 && config.natural_scroll == -1
+			&& config.left_handed == -1
+			&& config.accel_profile == ACCEL_PROFILE_NONE);
+	CHECK("accel speed starts neutral", config.accel_speed == 0.0f);
+
+	const char *text = "tap_to_click = 1\ntap_and_drag = 0\n"
+		"natural_scroll = 1\nleft_handed = 0\n"
+		"accel_profile = flat\naccel_speed = -0.25\n";
+	if (!parse_inline(text, &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: pointer device keys: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("the pointer device keys parse", config.tap_to_click == 1
+			&& config.tap_and_drag == 0 && config.natural_scroll == 1
+			&& config.left_handed == 0
+			&& config.accel_profile == ACCEL_PROFILE_FLAT);
+	CHECK("accel speed parses", config.accel_speed > -0.26f
+			&& config.accel_speed < -0.24f);
+
+	char *dumped = NULL;
+	size_t dumped_len = 0;
+	FILE *stream = open_memstream(&dumped, &dumped_len);
+	if (stream == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	struct config_location location = { .inline_text = true,
+		.text = "$WET_CONFIG" };
+	config_dump(&config, &location, stream);
+	fclose(stream);
+	CHECK("the dump writes the pointer device keys", dumped != NULL
+			&& strstr(dumped, "tap_to_click = 1\n") != NULL
+			&& strstr(dumped, "natural_scroll = 1\n") != NULL
+			&& strstr(dumped, "accel_profile = flat\n") != NULL
+			&& strstr(dumped, "accel_speed = -0.25\n") != NULL);
+	struct config again;
+	if (dumped != NULL && parse_inline(settings_lines(dumped), &again, err,
+			sizeof(err), NULL)) {
+		CHECK("the pointer device dump reads back", again.tap_to_click == 1
+				&& again.accel_profile == ACCEL_PROFILE_FLAT
+				&& again.accel_speed > -0.26f
+				&& again.accel_speed < -0.24f);
+	} else {
+		fprintf(stderr, "config: pointer device dump does not parse: %s\n",
+				err);
+		failures++;
+	}
+	free(dumped);
+
+	// A value outside -1..1 is the line's and leaves the default
+	struct warnings warnings = {0};
+	if (!parse_inline("tap_to_click = 2\n", &config, err, sizeof(err),
+			&warnings)) {
+		fprintf(stderr, "config: tap_to_click = 2: %s\n", err);
+		failures++;
+	} else {
+		CHECK("a value outside the range is a warning", warnings.count == 1
+				&& config.tap_to_click == -1);
+	}
+}
+
 /* A rule matches a substring, so a line written as a pattern is a line that
  * matches nothing: it still parses, and the warning says why nothing happened. */
 static void test_rule_pattern_warning(void) {
@@ -1894,6 +1965,7 @@ int main(void) {
 	test_long_rule_title();
 	test_rule_sendfollow();
 	test_rule_switch_urgent();
+	test_pointer_device_keys();
 	test_workspace_transition();
 	test_warp_springs();
 	test_blur_style();

@@ -373,6 +373,7 @@ int main(int argc, char **argv) {
 	wl_list_init(&wm.unmanaged);
 	wl_list_init(&wm.focus_order);
 	wl_list_init(&wm.keyboards);
+	wl_list_init(&wm.pointer_devices);
 	wl_list_init(&wm.layer_surfaces);
 	wl_list_init(&wm.popup_watches);
 	wl_list_init(&wm.fading);
