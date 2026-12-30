@@ -114,6 +114,9 @@ enum key_type {
 	KEY_FOCUS_TRANSITION,
 	// `slide` or `fade`: how a workspace switch moves, over `animations[slide]`
 	KEY_WORKSPACE_TRANSITION,
+	// `fade` or `zoom`: what a window's open and close do, over
+	// `animations[open]` / `animations[close]`
+	KEY_WINDOW_TRANSITION,
 	// `off` or `weld`: what a window that sticks to another draws on the seam
 	KEY_SNAP_ANIM,
 	// A path, `~` and `$HOME` expanded by the reader: the rest of the line, so a
@@ -687,6 +690,10 @@ static const struct key keys[] = {
 			offsetof(struct config, workspace_transition), 0, 0, 0,
 			WORKSPACE_SLIDE, 0,
 			"workspace_transition = <slide|fade>", false, true },
+	{ "window_transition", KEY_WINDOW_TRANSITION,
+			offsetof(struct config, window_transition), 0, 0, 0,
+			WINDOW_FADE, 0,
+			"window_transition = <fade|zoom>", false, true },
 	{ "gradient_to", KEY_COLOR, offsetof(struct config, gradient_to), 0, 0,
 			0, 0xff444444, 0, "gradient_to = <#RRGGBB[AA]>", false, true },
 	// The ring on a window that does not have the focus: the same grey the
@@ -889,6 +896,10 @@ void config_defaults(struct config *config) {
 		case KEY_WORKSPACE_TRANSITION:
 			*(enum workspace_transition *)(base + key->offset) =
 				(enum workspace_transition)key->def_a;
+			break;
+		case KEY_WINDOW_TRANSITION:
+			*(enum window_transition *)(base + key->offset) =
+				(enum window_transition)key->def_a;
 			break;
 		case KEY_SNAP_ANIM:
 			*(enum snap_anim *)(base + key->offset) =
@@ -1377,6 +1388,11 @@ static const char *const workspace_transition_names[] = {
 	[WORKSPACE_FADE] = "fade",
 };
 
+static const char *const window_transition_names[] = {
+	[WINDOW_FADE] = "fade",
+	[WINDOW_ZOOM] = "zoom",
+};
+
 static const char *const frame_names[] = {
 	[FRAME_EXTENTS] = "extents",
 	[FRAME_GEOMETRY] = "geometry",
@@ -1469,6 +1485,26 @@ const char *workspace_transition_to_name(enum workspace_transition transition) {
 		return "?";
 	}
 	return workspace_transition_names[transition];
+}
+
+bool window_transition_from_name(const char *name,
+		enum window_transition *transition) {
+	for (size_t i = 0; i < sizeof(window_transition_names)
+			/ sizeof(window_transition_names[0]); i++) {
+		if (strcmp(name, window_transition_names[i]) == 0) {
+			*transition = (enum window_transition)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *window_transition_to_name(enum window_transition transition) {
+	if (transition < 0 || (size_t)transition >= sizeof(window_transition_names)
+			/ sizeof(window_transition_names[0])) {
+		return "?";
+	}
+	return window_transition_names[transition];
 }
 
 bool frame_from_name(const char *name, enum frame_box *frame) {
@@ -2413,6 +2449,14 @@ static bool key_set(const struct key *key, const char *subkey, const char *value
 			break;
 		}
 		*(enum workspace_transition *)(base + key->offset) = transition;
+		return true;
+	}
+	case KEY_WINDOW_TRANSITION: {
+		enum window_transition transition;
+		if (!window_transition_from_name(value, &transition)) {
+			break;
+		}
+		*(enum window_transition *)(base + key->offset) = transition;
 		return true;
 	}
 	case KEY_SNAP_ANIM: {
@@ -3473,6 +3517,11 @@ void config_dump(const struct config *config,
 			dump_origin(out, config, key);
 			fprintf(out, "%s = %s\n", key->name, workspace_transition_to_name(
 					*(const enum workspace_transition *)(base + key->offset)));
+			break;
+		case KEY_WINDOW_TRANSITION:
+			dump_origin(out, config, key);
+			fprintf(out, "%s = %s\n", key->name, window_transition_to_name(
+					*(const enum window_transition *)(base + key->offset)));
 			break;
 		case KEY_SNAP_ANIM:
 			dump_origin(out, config, key);

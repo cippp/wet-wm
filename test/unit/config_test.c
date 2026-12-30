@@ -1553,6 +1553,56 @@ static void test_workspace_transition(void) {
 			config.workspace_transition == WORKSPACE_SLIDE);
 }
 
+/* A window's open and close have two shapes, `fade` (the default) and `zoom`;
+ * the line chooses one, an unknown name is a bad line, and the dump keeps it. */
+static void test_window_transition(void) {
+	char err[256] = "";
+	struct config config;
+	if (!parse("", &config, err, sizeof(err), NULL)) {
+		fprintf(stderr, "config: window_transition default: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("a window fades by default",
+			config.window_transition == WINDOW_FADE);
+	if (!parse("window_transition = zoom\n", &config, err, sizeof(err),
+			NULL)) {
+		fprintf(stderr, "config: window_transition: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("window_transition = zoom", config.window_transition
+			== WINDOW_ZOOM);
+	char *text = NULL;
+	size_t size = 0;
+	FILE *out = open_memstream(&text, &size);
+	if (out == NULL) {
+		fprintf(stderr, "config: cannot open a memory stream\n");
+		failures++;
+		return;
+	}
+	struct config_location location = { .inline_text = true,
+		.text = "$WET_CONFIG" };
+	config_dump(&config, &location, out);
+	fclose(out);
+	CHECK("the dump keeps window_transition = zoom",
+			text != NULL && strstr(text, "window_transition = zoom\n") != NULL);
+	free(text);
+	struct warnings warnings = {0};
+	if (!parse("window_transition = spin\n", &config, err, sizeof(err),
+			&warnings)) {
+		fprintf(stderr, "config: the unknown window_transition: %s\n", err);
+		failures++;
+		return;
+	}
+	CHECK("an unknown window_transition is a warning on its line",
+			warnings.count == 1
+			&& strstr(warnings.text[0], "line 1") != NULL
+			&& strstr(warnings.text[0], "window_transition") != NULL);
+	CHECK("the unknown name leaves the window's animation as it was",
+			config.window_transition == WINDOW_FADE);
+}
+
 /* Browser titles run past 128 characters, and a rule that trims the tail is a
  * rule that silently matches nothing there: the title buffer holds 512. */
 static void test_long_rule_title(void) {
@@ -1967,6 +2017,7 @@ int main(void) {
 	test_rule_switch_urgent();
 	test_pointer_device_keys();
 	test_workspace_transition();
+	test_window_transition();
 	test_warp_springs();
 	test_blur_style();
 

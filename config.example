@@ -586,6 +586,15 @@ focus_transition = mix
 # at all
 workspace_transition = slide
 
+# What a window does as it appears and as it closes: `fade` (the default) fades
+# it in from black and out to black; `zoom` draws it magnified 12% about its
+# middle at the start of the open and at the end of the close, settling on the
+# window's own frame at the other end (the renderer's built-in zoom, the same
+# picture on GLES2 and Vulkan). `animations[open]` and `animations[close]` are
+# the duration either way, and 0 is no animation at all, so `animations = 0` is
+# the frame with nothing on it
+window_transition = fade
+
 # The tile changes can move on a spring instead of the eased clock: an arc
 # with its own feel, settled on the box it was given to the pixel. The
 # animation's duration does not enter it, and it still runs when `animations`

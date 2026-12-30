@@ -290,6 +290,7 @@ void config_apply(struct wm *wm, const struct config *config, bool startup) {
 	// whole file
 	wm->focus_transition = config->focus_transition;
 	wm->workspace_transition = config->workspace_transition;
+	wm->window_transition = config->window_transition;
 	wm->tile_spring = config->tile_spring;
 	wm->tile_spring_speed = config->tile_spring_speed;
 	wm->startup_inhibit = config->startup_inhibit;

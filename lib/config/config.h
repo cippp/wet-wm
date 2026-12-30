@@ -276,6 +276,17 @@ enum workspace_transition {
 	WORKSPACE_FADE,
 };
 
+/* What a window that maps or closes does: fade in or out of black (`fade`, the
+ * default and what it always did) or zoom about its middle (`zoom`, the
+ * renderer's built-in zoom, 12% magnified at the start of an open and at the
+ * end of a close). The duration is `animations[open]` / `animations[close]`
+ * either way; 0 turns the animation off whatever this says, and with it off
+ * the frame is the one the window has with no animation at all. */
+enum window_transition {
+	WINDOW_FADE,
+	WINDOW_ZOOM,
+};
+
 /* What a dragged window that sticks to another window draws along the shared
  * edge: nothing (`off`, the default) or the weld seam (`weld`). The clock is
  * `animations[snap]`, and 0 is no animation either way. */
@@ -823,6 +834,8 @@ struct config {
 	enum focus_transition focus_transition;
 	// `slide` or `fade`, what a workspace switch does
 	enum workspace_transition workspace_transition;
+	// `fade` or `zoom`, what a window's open and close do
+	enum window_transition window_transition;
 	// Where a screenshot goes, `~` and `$HOME` expanded: empty is `$HOME` itself
 	char shot_dir[SHOT_DIR];
 	int animations_ms;

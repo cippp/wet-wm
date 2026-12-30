@@ -1544,6 +1544,9 @@ struct wm {
 	enum focus_transition focus_transition;
 	// How a workspace switch moves: sideways, or through black
 	enum workspace_transition workspace_transition;
+	// What a window's open and close do: fade from black, or zoom about the
+	// middle (see enum window_transition)
+	enum window_transition window_transition;
 	// How long a window's open animation runs when it maps, 0 for none. The same
 	// duration is every other animation unless the file gave one its own line
 	int animations_ms;

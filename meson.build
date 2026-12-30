@@ -346,7 +346,7 @@ if test_client != ''
 		'workspace_layout', 'workspace_settings', 'workspaces_count', 'layouts',
 		'focus_walk',
 		'effects_release', 'layer_corners', 'border_gradient',
-		'smart_border', 'squircle', 'close_animation', 'slide', 'state_slide', 'frame_follow',
+		'smart_border', 'squircle', 'close_animation', 'zoom_animation', 'slide', 'state_slide', 'frame_follow',
 		'animation_choice', 'startup_inhibit', 'focus_fade', 'focus_sweep', 'vignette', 'warp',
 		'warp_rotated', 'warp_resize', 'warp_smoothing', 'tile_spring',
 		'vignette_pointer',

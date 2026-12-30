@@ -704,9 +704,19 @@ int64_t animation_now(struct wm *wm) {
  * compositor only keeps the progress. */
 /* The slot for a running animation: the compositor's own program where the
  * renderer compiles one, the built-in fade where the renderer draws the
- * built-ins itself (Vulkan). The parameters are the same either way. */
+ * built-ins itself (Vulkan). The parameters are the same either way. With
+ * `window_transition = zoom` both renderers draw the built-in zoom, so no
+ * program of the compositor's is involved and the two cannot disagree. */
 void animation_set_slot(struct wm *wm, struct wlr_scene_node *node,
 		bool closing, const struct fx_animation_parameters *parameters) {
+	if (wm->window_transition == WINDOW_ZOOM) {
+		wlr_scene_node_set_animation_zoom(node,
+			closing ? WLR_SCENE_ANIMATION_ZOOM_OUT :
+				WLR_SCENE_ANIMATION_ZOOM_IN,
+			parameters->linear_progress);
+		return;
+	}
+
 	if (wm->animation_shader != NULL) {
 		wlr_scene_node_set_animation(node,
 			closing ? FX_SLOT_WINDOWS_OUT : FX_SLOT_WINDOWS_IN,

@@ -350,6 +350,7 @@ static const struct effective_field effective_fields[] = {
 	EFFECTIVE(animations_ms),
 	EFFECTIVE(focus_transition),
 	EFFECTIVE(workspace_transition),
+	EFFECTIVE(window_transition),
 	EFFECTIVE(animation_ms),
 	EFFECTIVE(blur_cache),
 };
